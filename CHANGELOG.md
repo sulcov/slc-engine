@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.11.0] - 2026-12-12
+
+Make the engine yours: themes and a theme designer. 🎨
+
+### ✨ Added
+- **SETTINGS** in the launcher sidebar and in the editor top bar. Both share the same settings.
+- **Themes**: pick one of nine ready-made themes, each with a small preview:
+  - **SLC DARK** (the look so far), **LIGHT**, **MIDNIGHT**, **FOREST**, **SUNSET**, **OCEAN**, **CANDY**, **TERMINAL** and **CONTRAST**.
+- **Theme designer**: a **CUSTOM** theme with red, green and blue sliders for each of its 11 colors. **START FROM** + **COPY IT** begins from any ready-made theme.
+- Everything is saved at once in `settings.json`, with colors as `#RRGGBB`, so it can be edited by hand.
+- New documentation page: [Settings and themes](docs/settings.md).
+
+### 🔄 Changed
+- Text on colored buttons and selected rows turns white or black, whichever reads better.
+- The code editor picks deeper syntax colors on light themes.
+- Project cards, the update banner, the output panel and the Claude light follow the theme.
+
 ## [0.10.1] - 2026-12-12
 
 ### 🔄 Changed
@@ -257,7 +274,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/sulcov/slc-engine/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.1
 [0.10.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.0
 [0.9.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.9.0

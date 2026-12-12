@@ -20,6 +20,7 @@ The full documentation is in [`docs/`](docs/README.md):
 [Getting started](docs/getting-started.md) ·
 [Launcher](docs/launcher.md) ·
 [Building with Claude](docs/mcp.md) ·
+[Settings and themes](docs/settings.md) ·
 [Editor](docs/editor.md) ·
 [Explorer](docs/explorer.md) ·
 [Object reference](docs/objects.md) ·

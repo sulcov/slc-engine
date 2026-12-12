@@ -6,13 +6,14 @@
 
 namespace {
 
-const vec3 C_KEYWORD{0.80f, 0.52f, 0.98f};
-const vec3 C_BUILTIN{0.40f, 0.82f, 0.98f};
-const vec3 C_STRING {0.98f, 0.70f, 0.40f};
-const vec3 C_NUMBER {0.62f, 0.90f, 0.52f};
-const vec3 C_COMMENT{0.47f, 0.55f, 0.47f};
-const vec3 C_CALL   {0.98f, 0.90f, 0.55f};
-const vec3 C_TEXT   {0.88f, 0.89f, 0.92f};
+// syntax colors: bright ones for dark themes, deeper ones for light themes
+#define C_KEYWORD (theme::light ? vec3{0.55f, 0.20f, 0.75f} : vec3{0.80f, 0.52f, 0.98f})
+#define C_BUILTIN (theme::light ? vec3{0.05f, 0.45f, 0.65f} : vec3{0.40f, 0.82f, 0.98f})
+#define C_STRING  (theme::light ? vec3{0.70f, 0.35f, 0.05f} : vec3{0.98f, 0.70f, 0.40f})
+#define C_NUMBER  (theme::light ? vec3{0.15f, 0.52f, 0.15f} : vec3{0.62f, 0.90f, 0.52f})
+#define C_COMMENT (theme::light ? vec3{0.45f, 0.50f, 0.45f} : vec3{0.47f, 0.55f, 0.47f})
+#define C_CALL    (theme::light ? vec3{0.55f, 0.42f, 0.00f} : vec3{0.98f, 0.90f, 0.55f})
+#define C_TEXT    (theme::text)
 
 bool isKeyword(const std::string& w) {
     static const char* k[] = {"and", "break", "continue", "do", "else", "elseif", "end", "false", "for", "function",
@@ -491,8 +492,8 @@ bool CodeEditor::frame(UI& ui, const plat::Input& in, float x0, float y0, float 
     }
 
     // --- drawing
-    ui.rect(x0, y0, w, h, {0.10f, 0.105f, 0.12f});
-    ui.rect(x0, y0, gutter, h - statusH, {0.13f, 0.135f, 0.155f});
+    ui.rect(x0, y0, w, h, theme::codeBg);
+    ui.rect(x0, y0, gutter, h - statusH, theme::codeGutter);
     ui.setClip(x0, y0, w, h - statusH);
     int first = std::max(0, (int)(scrollY / lh));
     int last = std::min((int)lines.size() - 1, (int)((scrollY + viewH) / lh) + 1);
@@ -601,7 +602,7 @@ bool CodeEditor::frame(UI& ui, const plat::Input& in, float x0, float y0, float 
     // cursor
     if (focused && std::fmod(clock, 1.0) < 0.6) {
         float px = tx + cc * cw - scrollX, py = ty + cl * lh - scrollY;
-        ui.rect(px - s * 0.5f, py - s, s, lh, {1, 1, 1});
+        ui.rect(px - s * 0.5f, py - s, s, lh, theme::text);
     }
     ui.clearClip();
 

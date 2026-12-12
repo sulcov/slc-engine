@@ -10,7 +10,7 @@
 class Launcher {
 public:
     enum class Action { None, OpenProject };
-    enum class Page { Projects, WhatsNew, Claude };
+    enum class Page { Projects, WhatsNew, Claude, Settings };
 
     void init(Renderer* r, Updater* u, project::Library* lib);
     Action frame(const plat::Input& in, float dt, int winW, int winH);
@@ -63,6 +63,8 @@ private:
     void drawProjects(float x, float y, float w, float h);
     void drawWhatsNew(float x, float y, float w, float h);
     void drawClaude(float x, float y, float w, float h);
+    void drawSettings(float x, float y, float w, float h);
+    float settingsScroll = 0;
     int  claudeStatus = -1;
     double claudeLive = 10;          // seconds since the MCP heartbeat files were read
     bool claudeOnline = false;

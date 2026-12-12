@@ -5,22 +5,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace theme {
-const vec3 bg       {0.16f, 0.17f, 0.19f};
-const vec3 bgDark   {0.11f, 0.12f, 0.13f};
-const vec3 header   {0.20f, 0.21f, 0.24f};
-const vec3 widget   {0.24f, 0.25f, 0.28f};
-const vec3 hover    {0.31f, 0.32f, 0.36f};
-const vec3 pressed  {0.38f, 0.40f, 0.45f};
-const vec3 accent   {0.26f, 0.56f, 0.96f};
-const vec3 text     {0.90f, 0.91f, 0.93f};
-const vec3 dim      {0.56f, 0.58f, 0.63f};
-const vec3 axisX    {0.92f, 0.33f, 0.33f};
-const vec3 axisY    {0.45f, 0.86f, 0.38f};
-const vec3 axisZ    {0.33f, 0.55f, 0.96f};
-const vec3 play     {0.30f, 0.75f, 0.40f};
-const vec3 danger   {0.85f, 0.30f, 0.30f};
-}
+#include "theme.h"   // the colors (theme::bg, theme::accent, ...)
 
 class UI {
 public:

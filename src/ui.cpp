@@ -79,7 +79,7 @@ bool UI::button(const char* idStr, float x, float y, float w, float h, const cha
     if (active == id) c = base * 1.25f;
     else if (over) c = base * 1.15f + vec3(0.03f, 0.03f, 0.03f);
     rect(x, y, w, h, c);
-    labelCentered(x, y, w, h, text, theme::text);
+    labelCentered(x, y, w, h, text, (color || highlighted) ? theme::textOn(c) : theme::text);
     return clicked;
 }
 
@@ -92,7 +92,7 @@ bool UI::selectable(const char* idStr, float x, float y, float w, float h, const
     if (over && in->mousePressed[plat::MOUSE_LEFT] && active == 0) { active = id; clicked = true; }
     if (selected) rect(x, y, w, h, theme::accent * 0.75f);
     else if (over) rect(x, y, w, h, theme::hover);
-    label(x + pad(), y + (h - textH()) * 0.5f, text, selected ? vec3(1, 1, 1) : theme::text);
+    label(x + pad(), y + (h - textH()) * 0.5f, text, selected ? theme::textOn(theme::accent * 0.75f) : theme::text);
     return clicked;
 }
 

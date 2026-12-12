@@ -298,6 +298,12 @@ private:
     void drawOutput(const plat::Input& in);
     void drawMenu(const plat::Input& in);
     void openMenu(int target, float x, float y);
+    bool showSettings = false;        // the SETTINGS window (themes)
+    float settingsScroll = 0;
+    void drawSettings();
+public:
+    bool settingsOpen() const { return showSettings; }
+private:
     void runMenuItem(const std::string& item);
 
     void playUpdate(const plat::Input& in, float dt);

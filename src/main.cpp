@@ -2,6 +2,8 @@
 //   SLCEngine.exe                         -> launcher (projects and updates), then the editor
 //   SLCEngine.exe --project "C:\My Game"  -> opens that project in the editor right away
 //   SLCEngine.exe --play map.slc          -> game only, no editor
+#include "theme.h"
+#include <cctype>
 #include "platform.h"
 #include "gl.h"
 #include "editor.h"
@@ -1257,6 +1259,56 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.frame(2);
     t.shot("21_launcher");
 
+    // ---------------- 0.11: settings, themes
+    std::printf("themes\n");
+    {
+        lclick("nav_settings");
+        t.check(app.launcher.page == Launcher::Page::Settings, "SETTINGS page");
+        t.check(theme::current() == 0 && theme::active().name == "SLC DARK", "SLC DARK is the theme at first");
+        t.shot("33_settings");
+        lclick("theme_LIGHT");
+        t.check(theme::current() == 1 && theme::light && theme::bg.x > 0.8f, "LIGHT applies at once");
+        t.shot("34_settings_light");
+        // saved, and read back at the next start
+        theme::use(0);
+        theme::load();
+        t.check(theme::active().name == "LIGHT", "the chosen theme is saved and loaded again");
+        lclick("nav_projects");
+        t.shot("35_projects_light");
+        const char* more[] = {"MIDNIGHT", "FOREST", "SUNSET", "OCEAN", "CANDY", "TERMINAL", "CONTRAST"};
+        int n = 0;
+        for (const char* name : more) {
+            lclick("nav_settings");
+            lclick(std::string("theme_") + name);
+            t.check(theme::active().name == name, (std::string(name) + " applies").c_str());
+            lclick("nav_projects");
+            char shotName[64];
+            std::snprintf(shotName, sizeof(shotName), "36_projects_%d_%s", ++n, name);
+            for (char* c = shotName; *c; ++c) *c = (char)std::tolower((unsigned char)*c);
+            t.shot(shotName);
+        }
+        // the designer: CUSTOM starts as a copy, the sliders change one color
+        lclick("nav_settings");
+        lclick("theme_SUNSET");
+        lclick("theme_CUSTOM");
+        t.check(theme::current() == -1, "CUSTOM is chosen");
+        lclick("td_copy");
+        t.check(theme::custom().accent.x == theme::presets()[4].accent.x, "COPY IT starts the custom theme from SUNSET");
+        UI::Rect sr;
+        if (lrect("td_ACCENT2", sr)) t.drag(sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, sr.x + sr.w - 2, sr.y + sr.h * 0.5f);
+        t.frame(2);
+        t.check(theme::custom().accent.z > 0.95f && theme::accent.z > 0.95f, "a slider changes the custom color at once");
+        theme::customMut().accent.z = 0;
+        theme::load();
+        t.check(theme::current() == -1 && theme::custom().accent.z > 0.95f, "the custom colors are saved");
+        t.check(theme::textOn(vec3{1, 0.9f, 0.2f}).x < 0.2f && theme::textOn(vec3{0.1f, 0.2f, 0.5f}).x > 0.9f,
+                "text on a colored button picks black or white");
+        t.shot("37_theme_designer");
+        theme::use(0);
+        theme::save();
+        lclick("nav_projects");
+    }
+
     // the updater reads GitHub's answer
     {
         std::string json = "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://x\",\"body\":\"Hi\\n- a \\u2014 b\",\"assets\":[{\"name\":\"README.md\",\"size\":5,\"browser_download_url\":\"https://a\"},{\"name\":\"SLCEngine.exe\",\"size\":1234,\"browser_download_url\":\"https://b/SLCEngine.exe\"}]}";
@@ -1267,6 +1319,32 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.check(Updater::compareVersions("0.10.0", "0.9.9") > 0 && Updater::compareVersions("v0.6.0", "0.6.0") == 0, "versions compare as numbers");
     }
     t.draw = nullptr;
+
+    // the editor has the same settings in a window
+    {
+        app.inEditor = false;
+        ed.scene.makeDefault();
+        ed.markSaved();
+        t.frame(3);
+        clickId("settings");
+        t.check(ed.settingsOpen(), "SETTINGS opens the window in the editor");
+        clickId("theme_LIGHT");
+        t.check(theme::active().name == "LIGHT", "the editor changes the theme too");
+        t.frame(2);
+        t.shot("38_editor_settings_light");
+        clickId("set_close");
+        t.check(!ed.settingsOpen(), "X closes the settings");
+        t.frame(2);
+        t.shot("39_editor_light");
+        clickId("settings");
+        clickId("theme_MIDNIGHT");
+        clickId("set_close");
+        t.frame(2);
+        t.shot("40_editor_midnight");
+        theme::use(0);
+        theme::save();
+        t.frame(2);
+    }
 
     std::printf("Test finished: %d failures\n", t.fails);
     return t.fails;
@@ -1317,6 +1395,8 @@ int main(int argc, char** argv) {
     }
     std::printf("SLC Engine " SLC_VERSION " | OpenGL %s | %s\n", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
 
+    if (test) theme::setSettingsFile((std::filesystem::u8path(testDir) / "settings.json").u8string());
+    theme::load();   // the user's colors
     Editor editor;
     if (!editor.init()) return 1;
     App app(editor);

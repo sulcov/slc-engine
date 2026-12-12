@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.10.1**.
+This documentation describes **version 0.11.0**.
 
 ## Contents
 
@@ -21,6 +21,7 @@ This documentation describes **version 0.10.1**.
 | [Getting started](getting-started.md) | Installing, the editor window, building your first level |
 | [Launcher, projects and updates](launcher.md) | The start screen, project folders, templates, automatic updates |
 | [Building with Claude (MCP)](mcp.md) | Connecting Claude so it can build, script and test in the engine |
+| [Settings and themes](settings.md) | Ready-made color themes and designing your own |
 | [Editor](editor.md) | Viewport, camera, gizmos, selection, shortcuts |
 | [Explorer and the scene tree](explorer.md) | Services, parents and children, Models, Folders, GameStorage |
 | [Object reference](objects.md) | Every class and every property: Part, MeshPart, Light, Model, Folder, Workspace, Lighting, GameStorage |
@@ -90,6 +91,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
 | `player.*` | First-person physics: axis-separated movement, step-up, ramps |
 | `ui.*` | Immediate-mode UI: buttons, drag fields, sliders, text fields, checkboxes, clipping, blocking for menus |
+| `theme.*` | The UI colors in use, the ready-made themes, the custom theme, `settings.json` |
+| `settingsui.*` | The theme picker and theme designer, shared by the launcher and the editor |
 | `script.*` | The SLC language: lexer, parser (syntax tree), tree-walking interpreter, values, built-in functions. Knows nothing about scenes. |
 | `scriptapi.*` | `ScriptRuntime`: runs Scripts in play mode and implements `slc::Host`: object properties and methods, events (`Touched`, `game.Update`), timers, the player |
 | `codeedit.*` | The built-in code editor: highlighting, selection, clipboard, undo, auto-indent, live syntax check |
@@ -517,6 +520,7 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `E` | Rotate | Rotates around that axis |
 | `R` | Scale | Resizes along the object's own axes; hold `Shift` to scale all axes |
 
+- **SETTINGS** (top bar, **SET** on smaller screens) opens the theme settings: see [Settings and themes](settings.md).
 - **SNAP** (top bar) rounds moves to 0.25 m, rotations to 15° and sizes to 0.25 m.
 - With **several objects or a Model** selected, the gizmo sits at the center of the group:
   - Move moves everything together.
@@ -2405,6 +2409,84 @@ Common messages:
 - Vectors and colors are made with `Vector(x, y, z)`, `Color(r, g, b)` and `rgb(r, g, b)`; objects with `new("Part")`.
 )SLCDOC";
         list.push_back({"scripting", t});
+    }
+    {
+        std::string t;
+        t += R"SLCDOC(# Settings and themes
+
+SLC Engine lets you choose its colors. The launcher and the editor share the same settings, so a theme you pick in one shows up in the other.
+
+## Where to find them
+
+- **Launcher:** **SETTINGS** in the sidebar.
+- **Editor:** the **SETTINGS** button in the top bar (**SET** on smaller screens). It opens a window; close it with **X** or `Esc`.
+
+Every change applies at once and is saved at once. There is no *Save* button.
+
+## Ready-made themes
+
+| Theme | Look |
+|---|---|
+| **SLC DARK** | The default: dark gray with a blue accent |
+| **LIGHT** | Light gray panels, dark text |
+| **MIDNIGHT** | Deep blue with violet |
+| **FOREST** | Dark green with lime |
+| **SUNSET** | Dark plum with orange |
+| **OCEAN** | Dark teal with cyan |
+| **CANDY** | Light pink with raspberry |
+| **TERMINAL** | Black with bright green |
+| **CONTRAST** | Pure black, white text and a yellow accent, for the best readability |
+
+Each theme is shown as a small preview. Click one to use it.
+
+## Your own theme
+
+Click **CUSTOM** and the **THEME DESIGNER** opens below the themes.
+
+1. **START FROM**: pick a ready-made theme with **<** and **>**, then **COPY IT**. Your custom theme now has its colors.
+2. Change any color with its three sliders: red, green and blue (0 to 255). The square next to the name shows the color.
+
+| Color | Used for |
+|---|---|
+| **BACKGROUND** | Panels |
+| **DARK** | Edges, bars, the code editor and the output |
+| **HEADERS** | Panel titles and sections |
+| **BUTTONS** | Buttons and fields |
+| **HOVER** | A button under the mouse |
+| **PRESSED** | A button held down |
+| **ACCENT** | The selection and highlights |
+| **TEXT** | Text |
+| **DIM TEXT** | Hints and labels |
+| **TEST** | The **TEST** button and *OK* messages |
+| **DANGER** | Errors and deleting |
+
+Tips:
+- Keep **TEXT** far from **BACKGROUND** so everything stays easy to read.
+- Text on colored buttons switches between white and black by itself, whichever reads better.
+- On a light theme (a light **BACKGROUND**), the code editor uses deeper syntax colors.
+
+Your custom colors are kept even when you switch to another theme, so **CUSTOM** brings them back.
+
+## Where settings are saved
+
+In `settings.json` in the engine's settings folder (`%APPDATA%\SLC Engine` on Windows, `~/.config/slc-engine` on Linux, next to `launcher.ini`):
+
+```json
+{
+  "theme": "LIGHT",
+  "customTheme": {
+    "BACKGROUND": "#2E1F24",
+    "ACCENT": "#FF85FD",
+    "TEXT": "#FAEBE0"
+  }
+}
+```
+
+`theme` is the name of a ready-made theme or `CUSTOM`. Colors are written as `#RRGGBB`. You can edit the file by hand; a color that can't be read keeps its old value. Deleting the file brings back **SLC DARK**.
+
+Themes only change the editor and the launcher. Your games look the same whatever theme you use.
+)SLCDOC";
+        list.push_back({"settings", t});
     }
     {
         std::string t;

@@ -1,4 +1,5 @@
 #include "editor.h"
+#include "settingsui.h"
 #include "assets.h"
 #include "script.h"
 #include "version.h"
@@ -611,7 +612,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         if (in.pressed[plat::KEY_ESC]) { menu.open = false; in.pressed[plat::KEY_ESC] = false; }
     }
 
-    bool modal = askExit != Exit::None;
+    bool modal = askExit != Exit::None || showSettings;
     if (!playing && !modal) handleSplitters(in);
     else plat::setCursor(plat::CURSOR_ARROW);
 
@@ -1464,7 +1465,7 @@ void Editor::drawGizmo() {
 void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
     if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
-    if (askExit != Exit::None) ui.setBlock(0, 0, (float)winW, (float)winH);
+    if (askExit != Exit::None || showSettings) ui.setBlock(0, 0, (float)winW, (float)winH);
     if (!(showCode && code.isOpen())) drawGui(true);
     drawTopBar();
     drawLeftPanel(in);
@@ -1496,6 +1497,7 @@ void Editor::drawUI(const plat::Input& in) {
     if (showCode && code.isOpen()) {
         ui.clearBlock();
         if (menu.open) drawMenu(in);
+        if (showSettings) drawSettings();
         if (askExit != Exit::None) drawSavePrompt();
         ui.end();
         return;
@@ -1521,8 +1523,26 @@ void Editor::drawUI(const plat::Input& in) {
     }
     ui.clearBlock();
     if (menu.open) drawMenu(in);
+    if (showSettings) drawSettings();
     if (askExit != Exit::None) drawSavePrompt();
     ui.end();
+}
+
+void Editor::drawSettings() {
+    float s = ui.s;
+    ui.rect(0, 0, (float)winW, (float)winH, {0, 0, 0}, 0.55f);
+    float w = std::fmin(560 * s, winW - 20 * s), h = std::fmin(380 * s, winH - 20 * s);
+    float x = (winW - w) * 0.5f, y = (winH - h) * 0.5f;
+    ui.rect(x, y, w, h, theme::bg);
+    ui.outline(x, y, w, h, theme::header, s);
+    ui.rect(x, y, w, ui.rowH() + 4 * s, theme::header);
+    ui.label(x + ui.pad(), y + (ui.rowH() + 4 * s - ui.textH()) * 0.5f, "SETTINGS", theme::text);
+    float bw = ui.rowH() + 4 * s;
+    bool close = ui.button("set_close", x + w - bw, y, bw, ui.rowH() + 4 * s, "X", false, &theme::header);
+    if (ui.in && ui.in->pressed[plat::KEY_ESC]) close = true;
+    float top = y + ui.rowH() + 12 * s;
+    settingsui::drawTheme(ui, x + 10 * s, top, w - 20 * s, y + h - top - 8 * s, settingsScroll);
+    if (close) showSettings = false;
 }
 
 void Editor::drawTopBar() {
@@ -1572,6 +1592,8 @@ void Editor::drawTopBar() {
     x += 4 * s;
     if (btn("undo", "<-")) undo();
     if (btn("redo", "->")) redo();
+    x += 4 * s;
+    if (btn("settings", wide ? "SETTINGS" : "SET")) { showSettings = true; settingsScroll = 0; }
 
     // TEST with a menu arrow (TEST HERE), above the properties; the AI light on the right
     const char* pt = rightW >= 150 * s ? "> TEST  F5" : "> TEST";
@@ -1610,7 +1632,7 @@ void Editor::drawClaudeBadge(float x, float y, float h, bool compact) {
     float s = ui.s;
     bool on = claude.connected;
     bool busy = on && claude.here && (claude.busy || claudeFlash > 0);
-    vec3 col = on ? vec3(0.36f, 0.82f, 0.45f) : vec3(0.92f, 0.30f, 0.30f);
+    vec3 col = on ? theme::play : theme::danger;
     float pulse = busy ? 0.45f + 0.55f * (0.5f + 0.5f * std::sin((float)clock * 7.0f)) : 1.0f;
     std::string t = compact ? "AI"
                             : !on ? std::string("CLAUDE DISCONNECTED")
@@ -1791,7 +1813,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
         if (rowDragging && r.id == dropTarget) ui.outline(x0 + s, ry, w - 3 * s, rowH, theme::accent, s);
 
         float x = x0 + 4 * s + r.depth * 8 * s;
-        if (r.hasKids) arrowIcon(ui, x, ry + 3 * s, !collapsed.count(r.id), sel ? vec3(1, 1, 1) : theme::dim);
+        if (r.hasKids) arrowIcon(ui, x, ry + 3 * s, !collapsed.count(r.id), sel ? theme::textOn(theme::accent * 0.75f) : theme::dim);
         x += 7 * s;
 
         // icon
@@ -1834,7 +1856,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
         ui.rect(x, ry + (rowH - isz) * 0.5f, isz, isz, ic);
         if (*letter) ui.labelCentered(x, ry + (rowH - isz) * 0.5f, isz, isz, letter, {0.08f, 0.08f, 0.1f});
         x += isz + 4 * s;
-        vec3 tc = sel ? vec3(1, 1, 1) : (dim ? theme::dim : theme::text);
+        vec3 tc = sel ? theme::textOn(theme::accent * 0.75f) : (dim ? theme::dim : theme::text);
         ui.label(x, ry + (rowH - ui.textH()) * 0.5f, name.c_str(), tc);
     }
     ui.clearClip();
@@ -2790,7 +2812,7 @@ void Editor::drawOutput(const plat::Input& in) {
     float s = ui.s;
     float x0 = (float)vx, y0 = outY, w = (float)vw, h = outH;
     float rh = ui.rowH(), p = ui.pad();
-    ui.rect(x0, y0, w, h, {0.09f, 0.095f, 0.105f});
+    ui.rect(x0, y0, w, h, theme::codeBg);
     ui.rect(x0, y0, w, rh, theme::header);
     // header: click to open / close
     bool overHead = ui.mouseIn(x0, y0, w - 50 * s, rh);
@@ -3493,7 +3515,7 @@ void Editor::drawKeepBanner() {
     float bx = vx + 6 * s;
     float w1 = ui.textW("KEEP ALL") + 14 * s, w2 = selection.empty() ? -4 * s : ui.textW("KEEP SELECTED") + 14 * s, w3 = 14 * s;
     float total = ui.textW(t.c_str()) + 16 * s + w1 + w2 + w3 + 12 * s;
-    ui.rect(bx, by, total, bh, {0.16f, 0.12f, 0.26f}, 0.95f);
+    ui.rect(bx, by, total, bh, theme::bgDark, 0.95f);
     ui.outline(bx, by, total, bh, {0.55f, 0.35f, 0.85f}, s * 0.5f);
     ui.label(bx + 8 * s, by + (bh - ui.textH()) * 0.5f, t.c_str(), theme::text);
     float x = bx + ui.textW(t.c_str()) + 16 * s;

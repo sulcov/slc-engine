@@ -1,4 +1,5 @@
 #include "launcher.h"
+#include "settingsui.h"
 #include "claudeconnect.h"
 #include "mcpstatus.h"
 #include "platform.h"
@@ -11,10 +12,11 @@
 
 namespace fs = std::filesystem;
 
-static const vec3 cardBg   {0.19f, 0.20f, 0.23f};
-static const vec3 cardHover{0.23f, 0.24f, 0.28f};
-static const vec3 green    {0.36f, 0.80f, 0.45f};
-static const vec3 warn     {0.95f, 0.70f, 0.30f};
+// cards follow the theme
+#define cardBg (theme::bg * 0.55f + theme::widget * 0.45f)
+#define cardHover (theme::hover)
+#define green (theme::play)
+#define warn (theme::light ? vec3{0.78f, 0.48f, 0.02f} : vec3{0.95f, 0.70f, 0.30f})
 
 // text that fits in `w` pixels (ends with ".." when cut)
 static std::string fit(const UI& ui, const std::string& t, float w) {
@@ -156,7 +158,8 @@ Launcher::Action Launcher::frame(const plat::Input& in, float dt, int w, int h) 
     drawSidebar(side);
     if (page == Page::Projects) drawProjects(side, 0, winW - side, (float)winH);
     else if (page == Page::WhatsNew) drawWhatsNew(side, 0, winW - side, (float)winH);
-    else drawClaude(side, 0, winW - side, (float)winH);
+    else if (page == Page::Claude) drawClaude(side, 0, winW - side, (float)winH);
+    else drawSettings(side, 0, winW - side, (float)winH);
 
     ui.clearBlock();
     if (menu.open) drawMenu();
@@ -204,6 +207,11 @@ void Launcher::drawSidebar(float w) {
         claudeStatus = -1;
         claudeMsg.clear();
     }
+    y += bh + 2 * s;
+    if (ui.selectable("nav_settings", 6 * s, y, w - 12 * s, bh, "  SETTINGS", page == Page::Settings)) {
+        page = Page::Settings;
+        settingsScroll = 0;
+    }
     // a light when Claude is connected right now (an MCP server is running)
     claudeLive += 1.0 / 60.0;
     if (claudeLive > 1.0) {
@@ -215,8 +223,7 @@ void Launcher::drawSidebar(float w) {
     {
         // the AI light: green = connected, red = not connected
         y += bh + 4 * s;
-        static const vec3 red{0.92f, 0.30f, 0.30f};
-        const vec3& c = claudeOnline ? green : red;
+        const vec3 c = claudeOnline ? green : theme::danger;
         ui.rect(14 * s, y + 4 * s, 5 * s, 5 * s, c);
         ui.label(23 * s, y + 3 * s, claudeOnline ? "AI CONNECTED" : "AI NOT CONNECTED", c);
         if (claudeOnline && !claudeOnProject.empty()) ui.label(23 * s, y + 13 * s, fit(ui, claudeOnProject, w - 30 * s).c_str(), theme::dim);
@@ -286,7 +293,7 @@ void Launcher::drawUpdateBanner(float x, float& y, float w) {
     if (updater->state() != Updater::State::Available) return;
     float s = ui.s;
     float h = 20 * s;
-    ui.rect(x, y, w, h, {0.17f, 0.30f, 0.52f});
+    ui.rect(x, y, w, h, theme::accent * 0.4f + theme::bgDark * 0.6f);
     std::string t = "SLC Engine " + updater->latestVersion() + " is available. You have " + SLC_VERSION + ".";
     ui.label(x + 8 * s, y + (h - ui.textH()) * 0.5f, t.c_str(), theme::text);
     float bw1 = ui.textW("UPDATE NOW") + 14 * s, bw2 = ui.textW("WHAT'S NEW") + 14 * s;
@@ -481,7 +488,7 @@ void Launcher::drawNewDialog() {
         bool sel = newTemplate == t;
         ui.record(id, tx, yy, tw, th);
         bool over = ui.mouseIn(tx, yy, tw, th);
-        ui.rect(tx, yy, tw, th, sel ? vec3{0.20f, 0.30f, 0.46f} : (over ? cardHover : cardBg));
+        ui.rect(tx, yy, tw, th, sel ? theme::accent * 0.35f + theme::bg * 0.65f : (over ? cardHover : cardBg));
         if (sel) ui.outline(tx, yy, tw, th, theme::accent, s);
         // little picture of the template
         float ix = tx + 6 * s, iy = yy + 8 * s;
@@ -688,4 +695,16 @@ void Launcher::drawClaude(float x0, float y0, float w, float h) {
         for (const std::string& l : wrap(t, chars - 2)) { ui.label(x + 6 * s, y, l.c_str(), theme::text); y += 11 * s; }
         y += 3 * s;
     }
+}
+
+void Launcher::drawSettings(float x0, float y0, float w, float h) {
+    float s = ui.s;
+    float m = 14 * s;
+    float x = x0 + m, y = y0 + 12 * s, iw = w - 2 * m;
+    drawUpdateBanner(x, y, iw);
+    ui.label(x, y + 2 * s, "SETTINGS", theme::text, s * 1.6f);
+    y += 22 * s;
+    ui.label(x, y, "These settings are shared by the launcher and the editor.", theme::dim);
+    y += 16 * s;
+    settingsui::drawTheme(ui, x, y, iw, y0 + h - y - 8 * s, settingsScroll);
 }
