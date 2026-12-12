@@ -54,10 +54,18 @@ public:
     const Player& playerState() const { return player; }
     const UI& uiState() const { return ui; }
     bool menuOpen() const { return menu.open; }
+    float explorerFraction() const { return explorerFrac; }
+    float propertiesTop() const { return propY; }
+    void setLayout(float leftUnits_, float rightUnits_, float explorerFrac_);
 
 private:
-    // layout
+    // layout (panel sizes are in UI units, so they scale with the UI)
     float topH = 0, leftW = 0, rightW = 0, statusH = 0;
+    float leftUnits = 118, rightUnits = 170, explorerFrac = 0.42f;
+    float expH = 0, propY = 0, propH = 0;   // right column: Explorer on top, Properties below
+    int   splitDrag = 0, splitHover = 0;   // 1 = Insert | view, 2 = view | right column, 3 = Explorer / Properties
+    float splitGrab = 0;
+    float propScroll = 0, propContentH = 0;
     int   vx = 0, vy = 0, vw = 1, vh = 1;     // viewport
     int   winW = 1, winH = 1;
 
@@ -119,6 +127,9 @@ private:
     bool  flashlight = false;
 
     void layout();
+    void handleSplitters(plat::Input& in);
+    void loadLayout();
+    void saveLayout() const;
     void editorUpdate(const plat::Input& in, float dt);
     void handleShortcuts(const plat::Input& in);
     void updateHistory(const plat::Input& in);
@@ -139,7 +150,8 @@ private:
     void drawTopBar();
     void drawLeftPanel(const plat::Input& in);
     void drawExplorer(const plat::Input& in, float x0, float y0, float w, float h);
-    void drawProperties();
+    void drawProperties(const plat::Input& in);
+    void drawPropertiesContent(float x, float& y, float iw);
     void drawEntityProperties(Entity& e, float x, float& y, float iw);
     void drawLightingProperties(float x, float& y, float iw);
     void drawStatusBar();

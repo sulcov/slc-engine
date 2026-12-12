@@ -157,6 +157,24 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     t.frame(3);
     t.shot("01_editor");
 
+    // drag the border between Explorer and Properties
+    {
+        float frac0 = ed.explorerFraction();
+        float y = ed.propertiesTop();
+        t.drag(1450, y, 1450, y + 120, 10);
+        t.check(ed.explorerFraction() > frac0 + 0.1f, "dragging the Explorer/Properties border resizes them");
+        UI::Rect before{}, after{};
+        rect(rowId(WORKSPACE), before);
+        float x = 1600 - 170 * 2;
+        t.drag(x, 500, x - 60, 500, 10);
+        t.frame(2);
+        rect(rowId(WORKSPACE), after);
+        t.check(after.w > before.w + 50, "dragging the left edge of the right column makes it wider");
+        t.shot("01b_resized");
+        ed.setLayout(118, 170, 0.55f);
+        t.frame(2);
+    }
+
     // explorer: select Platform
     int platform = findName("Platform");
     clickRow(platform);
@@ -173,7 +191,9 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     t.key(plat::KEY_Z, true);
     t.check(std::fabs(ed.scene.find(platform)->pos.x - before) < 0.01f, "Ctrl+Z undid the move");
 
-    // insert a cube, rename it, type a scale
+    // insert a cube, rename it, type a scale (Properties made tall for these steps)
+    ed.setLayout(118, 170, 0.12f);
+    t.frame(2);
     size_t n0 = ed.scene.entities.size();
     t.key(plat::KEY_ESC);
     clickId("ins:CUBE");
@@ -199,6 +219,8 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     t.check(ed.scene.entities.size() == n1, "Delete removed the object");
 
     // multi-select with Ctrl+click, group with Ctrl+G, move the group, ungroup
+    ed.setLayout(118, 170, 0.62f);
+    t.frame(2);
     int sphere = findName("Sphere 1");
     clickRow(crate);
     clickRow(sphere, true);
@@ -276,10 +298,15 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     clickRow(findName("Ground"));
     ed.importFiles({"crate.tga"});
     t.check(ed.scene.find(findName("Ground"))->texture == "assets/textures/crate.tga", "import an image applies it to the selection");
+    ed.setLayout(118, 170, 0.12f);
+    t.frame(2);
     clickId("tiling");
     for (int i = 0; i < 8; ++i) t.type("\b");
     t.type("0.25");
     t.key(plat::KEY_ENTER);
+    t.check(std::fabs(ed.scene.find(findName("Ground"))->texScale - 0.25f) < 0.001f, "tiling typed in Properties");
+    ed.setLayout(118, 170, 0.45f);
+    t.frame(2);
     t.shot("10_texture");
 
     // save and load everything back

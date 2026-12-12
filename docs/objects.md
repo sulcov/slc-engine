@@ -8,7 +8,7 @@ For each property you'll find:
 - **Panel**: the label in the Properties panel
 - **File key**: the key in the [`.slc` file](scene-format.md)
 
-Positions and sizes are in meters (1 unit = 1 m). Rotations are in degrees. Colors are RGB values from 0 to 1 (the panel shows 0–255).
+Positions and sizes are in meters (1 unit = 1 m). Rotations are in degrees. Colors are stored as RGB values from 0 to 1. The panel shows them as 0–255.
 
 ## Properties every object has
 
@@ -114,20 +114,22 @@ Like a Model, but only for organizing: clicking a child in the viewport selects 
 
 ## Lighting (service)
 
+In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY AND FOG and SHADOWS.
+
 | Property | Panel | File key | Default (Day) | Description |
 |---|---|---|---|---|
 | `Preset` | PRESET | `lighting preset` | Day | Day, Sunset, Night or Fog. Choosing one resets every value below. |
-| `SunHeight` | SUN HEIGHT | `lighting sun` (2nd value) | 41° | Sun elevation: 90 = straight up, 0 = horizon, below 0 = no sun shadows |
-| `SunAngle` | SUN ANGLE | `lighting sun` (1st value) | 129° | Compass direction of the sun |
-| `SunPower` | SUN POWER | `lighting sun` (3rd value) | 1 | Sun brightness multiplier |
-| `SunColor` | SUN COLOR | `lighting sunColor` | warm white | |
+| `SunHeight` | HEIGHT | `lighting sun` (2nd value) | 41° | Sun elevation: 90 = straight up, 0 = horizon, below 0 = no sun shadows |
+| `SunAngle` | ANGLE | `lighting sun` (1st value) | 129° | Compass direction of the sun |
+| `SunPower` | POWER | `lighting sun` (3rd value) | 1 | Sun brightness multiplier |
+| `SunColor` | COLOR (Sun) | `lighting sunColor` | warm white | |
 | `Ambient` | AMBIENT | `lighting ambient` | blue-grey | Light that reaches everywhere, including shadows |
-| `SkyTop` | SKY TOP | `lighting skyTop` | blue | Sky color straight up |
-| `SkyHorizon` | SKY HORIZON | `lighting skyHorizon` | light blue | Sky color at the horizon |
-| `FogColor` | FOG COLOR | `lighting fogColor` | light blue | |
-| `FogDensity` | FOG | `lighting fogDensity` | 0.012 | 0 = no fog. Higher values make distant objects fade sooner. |
+| `SkyTop` | SKY | `lighting skyTop` | blue | Sky color straight up |
+| `SkyHorizon` | HORIZON | `lighting skyHorizon` | light blue | Sky color at the horizon |
+| `FogColor` | FOG | `lighting fogColor` | light blue | |
+| `FogDensity` | DENSITY | `lighting fogDensity` | 0.012 | 0 = no fog. Higher values make distant objects fade sooner. |
 | `Shadows` | SHADOWS | `lighting shadows` (1st value) | on | Sun shadows |
-| `ShadowDarkness` | SHADOW DARK | `lighting shadows` (2nd value) | 0.85 | 0 = invisible shadows, 1 = no sunlight at all in shadow |
+| `ShadowDarkness` | DARKNESS | `lighting shadows` (2nd value) | 0.85 | 0 = invisible shadows, 1 = no sunlight at all in shadow |
 | `SunDisc` | SUN DISC | `lighting sunDisc` | on | Draws the sun in the sky |
 
 See [Lighting and shadows](lighting.md) for the presets.

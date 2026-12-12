@@ -4,6 +4,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <X11/cursorfont.h>
 #include <X11/XKBlib.h>
 #include <dlfcn.h>
 #include <time.h>
@@ -254,7 +255,7 @@ void setMouseLocked(bool locked) {
         static char empty[8] = {0};
         Pixmap bm = XCreateBitmapFromData(g_dpy, g_win, empty, 8, 8);
         XColor black = {};
-        Cursor inv = XCreatePixmapCursor(g_dpy, bm, bm, &black, &black, 0, 0);
+        ::Cursor inv = XCreatePixmapCursor(g_dpy, bm, bm, &black, &black, 0, 0);
         XDefineCursor(g_dpy, g_win, inv);
         XGrabPointer(g_dpy, g_win, True, PointerMotionMask | ButtonPressMask | ButtonReleaseMask,
                      GrabModeAsync, GrabModeAsync, g_win, None, CurrentTime);
@@ -293,6 +294,15 @@ void setVsync(bool on) {
 // no native file dialog or drag and drop on Linux (yet)
 bool openFileDialog(std::vector<std::string>& files) { files.clear(); return false; }
 bool takeDroppedFiles(std::vector<std::string>& files) { files.clear(); return false; }
+
+void setCursor(Cursor c) {
+    static int current = -1;
+    static ::Cursor shapes[3] = {0, 0, 0};
+    if (!g_dpy || current == (int)c || g_locked) return;
+    current = (int)c;
+    if (!shapes[c]) shapes[c] = XCreateFontCursor(g_dpy, c == CURSOR_RESIZE_H ? XC_sb_h_double_arrow : (c == CURSOR_RESIZE_V ? XC_sb_v_double_arrow : XC_left_ptr));
+    XDefineCursor(g_dpy, g_win, shapes[c]);
+}
 
 } // namespace plat
 

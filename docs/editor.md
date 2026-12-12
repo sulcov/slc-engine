@@ -1,5 +1,22 @@
 # Editor
 
+## Panels
+
+| Panel | Where | Content |
+|---|---|---|
+| Insert | Left | Buttons that add objects |
+| Viewport | Middle | The 3D view |
+| Explorer | Right, top | The scene tree ([Explorer](explorer.md)) |
+| Properties | Right, bottom | Properties of the selection, in sections (Data, Shape, Transform, Appearance, Physics, Behavior…). Scroll with the mouse wheel. |
+
+**Resizing:** move the mouse over the border between two panels. The cursor changes and the border lights up blue. Then drag:
+
+- the border between **Insert** and the viewport changes the Insert width (narrow = one column of buttons),
+- the border between the viewport and the **right column** changes the width of Explorer and Properties,
+- the border between **Explorer** and **Properties** changes how the column is shared.
+
+The layout is saved to `slc_editor.ini` in the project folder and restored on the next start. Delete that file to go back to the default layout.
+
 ## Camera
 
 | Input | Action |

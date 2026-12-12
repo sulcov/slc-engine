@@ -2,7 +2,7 @@
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Play** to walk through it in first person.
 
-This documentation describes **version 0.3.0**.
+This documentation describes **version 0.4.0**.
 
 ## Contents
 

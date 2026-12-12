@@ -34,7 +34,8 @@ The full documentation is in [`docs/`](docs/README.md):
   - **Lighting**: sun, sky, fog and shadows
   - **GameStorage**: objects kept out of the world, ready to be spawned
 - **Models and Folders** to group objects. Drag and drop in the Explorer, plus a right-click menu.
-- **Properties** panel for everything: transform, color, texture, collisions, behavior, light settings.
+- **Properties** panel under the Explorer, with sections for everything: transform, color, texture, collisions, behavior, light settings.
+- **Resizable panels**: drag any border between panels. The layout is remembered.
 - **Multi-select** (`Ctrl`/`Shift` + click). Gizmos move, rotate and scale the whole selection.
 - **Move / rotate / scale gizmos** with snapping.
 - **Import** `.obj` models and PNG/JPG/BMP/TGA textures with a button or by dragging files into the window.

@@ -45,6 +45,9 @@ void   setTitle(const char* title);
 void   toggleFullscreen();
 void   setVsync(bool on);
 
+enum Cursor { CURSOR_ARROW, CURSOR_RESIZE_H, CURSOR_RESIZE_V };
+void   setCursor(Cursor c);   // mouse pointer shape (e.g. while hovering a panel border)
+
 // files: a native "open file" dialog (Windows) and files dropped onto the window
 bool   openFileDialog(std::vector<std::string>& files);   // false if cancelled / not available
 bool   takeDroppedFiles(std::vector<std::string>& files); // true if any files were dropped since the last call

@@ -13,26 +13,29 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 ```
 +------------------------------------------------------------------------+
 | SLC ENGINE  NEW SAVE OPEN  FILE:[scene].SLC  IMPORT  MOVE ROTATE SCALE |  top bar
-+--------------+------------------------------------------+--------------+
-| INSERT       |                                          | PROPERTIES   |
-|  CUBE SPHERE |                                          |              |
-|  ...         |            3D viewport                   |  Name        |
-+--------------+                                          |  Position    |
-| EXPLORER     |                                          |  Color ...   |
-|  Workspace   |                                          |              |
-|  Lighting    |                                          |              |
-|  GameStorage |                                          |              |
-+--------------+------------------------------------------+--------------+
++------------+------------------------------------------+----------------+
+| INSERT     |                                          | EXPLORER       |
+|  CUBE      |                                          |  Workspace     |
+|  SPHERE    |                                          |  Lighting      |
+|  ...       |            3D viewport                   |  GameStorage   |
+|            |                                          +----------------+
+|            |                                          | PROPERTIES     |
+|            |                                          |  Part  Crate 1 |
+|            |                                          |  DATA          |
+|            |                                          |  TRANSFORM ... |
++------------+------------------------------------------+----------------+
 | status messages                          scene.slc | OBJECTS | FPS     |  status bar
 +------------------------------------------------------------------------+
 ```
 
 - **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo and **Play**.
-- **Insert**: buttons that add objects to the scene.
-- **Explorer**: the tree of everything in the scene. See [Explorer](explorer.md).
-- **Viewport**: the 3D view of Workspace.
-- **Properties**: the properties of whatever is selected. See [Object reference](objects.md).
+- **Insert** (left): buttons that add objects to the scene.
+- **Viewport** (middle): the 3D view of Workspace.
+- **Explorer** (right, top): the tree of everything in the scene. See [Explorer](explorer.md).
+- **Properties** (right, bottom): the properties of whatever is selected, grouped into sections. See [Object reference](objects.md).
 - **Status bar**: what just happened (on the left), the file name (`*` = unsaved changes), object count and FPS.
+
+Every panel can be **resized**: drag the border between two panels. See [Editor → Panels](editor.md#panels).
 
 ## Your first level in five minutes
 

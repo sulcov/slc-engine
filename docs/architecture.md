@@ -59,6 +59,7 @@ Textures use mode 1 (mesh UVs, for MeshParts) or mode 2 (box mapping in object s
 - **Undo** stores whole-scene text snapshots (`Scene::serialize`). After each frame, if no mouse button or text field is active and the text differs from the last committed state, the old state is pushed. Simple and robust. Scenes are small.
 - **Selection** is `std::vector<int>`. The last item is the primary selection. Services can't be mixed with objects.
 - **Gizmo targets**: `transformTargets()` returns the live, transformable entities affected (a single object, or every descendant of the selected roots) and the pivot.
+- **Panels**: `layout()` computes the Insert, viewport, Explorer and Properties rectangles from sizes in UI units (`leftUnits`, `rightUnits`, `explorerFrac`). `handleSplitters()` runs before the rest of the editor input, so a press on a panel border is consumed by the resize. The sizes are stored in `slc_editor.ini`.
 - **UI blocking**: an open context menu registers its rectangle with `UI::setBlock`, so widgets underneath ignore the mouse.
 
 ## Automatic test

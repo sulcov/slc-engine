@@ -3,3 +3,4 @@ build/
 *.ppm
 *.png
 test_scena.slc
+slc_editor.ini

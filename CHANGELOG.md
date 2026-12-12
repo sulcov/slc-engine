@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.4.0] - 2026-12-12
+
+A Roblox Studio–style layout with resizable panels. 🪟
+
+### ✨ Added
+- **Resizable panels**: drag the border between Insert and the viewport, between the viewport and the right column, or between Explorer and Properties. The border lights up and the cursor changes when it can be dragged.
+- The panel layout is **remembered** between sessions (`slc_editor.ini` in the project folder).
+- **Properties** is now its own window with a title line showing the selected class and name (for example `PART  Crate 1`), a scroll bar and **sections**: Data, Shape / Mesh, Transform, Appearance, Physics, Behavior for parts; Transform and Light for lights; Preset, Sun, Ambient / Sky / Fog and Shadows for Lighting.
+- The Insert panel switches to a single column of buttons when it is made narrow.
+
+### 🔄 Changed
+- **Explorer moved to the right**, above Properties, so both share one column like in Roblox Studio. The left side now holds only the Insert panel.
+- Lighting colors are shown as 0–255, like object colors, and the Lighting labels are shorter (Height, Angle, Power, Horizon, Density, Darkness…).
+- Visible and Shadow are now in the Appearance section. Solid has its own Physics section.
+- Documentation updated for the new layout.
+
 ## [0.3.0] - 2026-12-12
 
 The "Explorer" update: a Roblox Studio–style scene tree, real lighting with shadows, and your own models and textures. 🌗
@@ -78,7 +94,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.3.0
 [0.2.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sulcov/slc-engine/commit/6de3157

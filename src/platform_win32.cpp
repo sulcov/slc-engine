@@ -37,6 +37,12 @@ WINDOWPLACEMENT g_prevPlacement = {sizeof(WINDOWPLACEMENT)};
 int     g_width = 0, g_height = 0;
 LARGE_INTEGER g_freq, g_start;
 std::vector<std::string> g_dropped;
+int g_cursor = 0;
+
+void applyCursor() {
+    LPCTSTR c = g_cursor == plat::CURSOR_RESIZE_H ? IDC_SIZEWE : (g_cursor == plat::CURSOR_RESIZE_V ? IDC_SIZENS : IDC_ARROW);
+    SetCursor(LoadCursor(nullptr, c));
+}
 
 std::string toUtf8(const wchar_t* w) {
     int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
@@ -97,6 +103,12 @@ void mouseButton(int b, bool down) {
 
 LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT) {
+                if (!g_locked) applyCursor();
+                return TRUE;
+            }
+            break;
         case WM_DROPFILES: {
             HDROP drop = (HDROP)wp;
             UINT n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
@@ -382,6 +394,12 @@ bool openFileDialog(std::vector<std::string>& files) {
         }
     }
     return !files.empty();
+}
+
+void setCursor(Cursor c) {
+    if (g_cursor == (int)c) return;
+    g_cursor = (int)c;
+    if (!g_locked) applyCursor();
 }
 
 bool takeDroppedFiles(std::vector<std::string>& files) {

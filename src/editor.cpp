@@ -21,7 +21,66 @@ bool Editor::init() {
     edCam.yaw = -0.55f;
     edCam.pitch = -0.38f;
     textureList = assets::listTextures();
+    loadLayout();
     return true;
+}
+
+// ---------------------------------------------------------------- panel layout (saved in slc_editor.ini)
+
+void Editor::loadLayout() {
+    std::ifstream f("slc_editor.ini");
+    std::string key;
+    float v;
+    while (f >> key >> v) {
+        if (key == "insertWidth") leftUnits = v;
+        else if (key == "rightWidth") rightUnits = v;
+        else if (key == "explorerHeight") explorerFrac = v;
+    }
+}
+
+void Editor::saveLayout() const {
+    std::ofstream f("slc_editor.ini");
+    f << "insertWidth " << leftUnits << "\nrightWidth " << rightUnits << "\nexplorerHeight " << explorerFrac << "\n";
+}
+
+void Editor::setLayout(float l, float r, float frac) {
+    leftUnits = l;
+    rightUnits = r;
+    explorerFrac = frac;
+}
+
+// Panel borders can be dragged to resize: Insert | viewport, viewport | right column, Explorer / Properties.
+void Editor::handleSplitters(plat::Input& in) {
+    float s = ui.s;
+    float grab = 3 * s;
+    float mx = in.mouseX, my = in.mouseY;
+    bool inBody = my > topH && my < winH - statusH;
+    float rightX = winW - rightW;
+    splitHover = 0;
+    if (!menu.open && !flying && gizmoDrag < 0 && !rowDragging) {
+        if (inBody && std::fabs(mx - leftW) <= grab) splitHover = 1;
+        else if (inBody && std::fabs(mx - rightX) <= grab) splitHover = 2;
+        else if (mx > rightX && std::fabs(my - propY) <= grab) splitHover = 3;
+    }
+    if (in.mousePressed[plat::MOUSE_LEFT] && splitHover && !ui.busy()) {
+        splitDrag = splitHover;
+        splitGrab = splitDrag == 3 ? my - propY : (splitDrag == 1 ? mx - leftW : mx - rightX);
+        in.mousePressed[plat::MOUSE_LEFT] = false;  // the press belongs to the splitter
+    }
+    if (splitDrag) {
+        if (!in.mouseDown[plat::MOUSE_LEFT]) {
+            splitDrag = 0;
+            saveLayout();
+        } else {
+            if (splitDrag == 1) leftUnits = (mx - splitGrab) / s;
+            if (splitDrag == 2) rightUnits = (winW - (mx - splitGrab)) / s;
+            if (splitDrag == 3) explorerFrac = (my - splitGrab - topH) / (winH - topH - statusH);
+            layout();
+        }
+        in.mousePressed[plat::MOUSE_LEFT] = in.mouseReleased[plat::MOUSE_LEFT] = false;
+    }
+    int cur = splitDrag ? splitDrag : splitHover;
+    plat::setCursor(cur == 3 ? plat::CURSOR_RESIZE_V : (cur ? plat::CURSOR_RESIZE_H : plat::CURSOR_ARROW));
 }
 
 void Editor::shutdown() {
@@ -77,9 +136,23 @@ void Editor::layout() {
     ui.s = winH >= 1300 ? 3.0f : 2.0f;
     float s = ui.s;
     topH = 16 * s;
-    leftW = 132 * s;
-    rightW = (winW >= 1500 ? 170 : 150) * s;
     statusH = 11 * s;
+    // keep every panel and the viewport usable at any window size
+    leftUnits = clampf(leftUnits, 60, 200);
+    rightUnits = clampf(rightUnits, 110, 330);
+    explorerFrac = clampf(explorerFrac, 0.08f, 0.92f);
+    leftW = leftUnits * s;
+    rightW = rightUnits * s;
+    float minView = 160 * s;
+    if (winW - leftW - rightW < minView) {
+        float over = minView - (winW - leftW - rightW);
+        rightW = std::fmax(110 * s, rightW - over);
+        leftW = std::fmax(60 * s, winW - rightW - minView);
+    }
+    float colH = winH - topH - statusH;
+    expH = std::round(clampf(colH * explorerFrac, 3 * ui.rowH(), colH - 4 * ui.rowH()));
+    propY = topH + expH;
+    propH = colH - expH;
     if (playing) {
         vx = 0; vy = 0; vw = winW; vh = winH;
     } else {
@@ -204,6 +277,9 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         }
         if (in.pressed[plat::KEY_ESC]) { menu.open = false; in.pressed[plat::KEY_ESC] = false; }
     }
+
+    if (!playing) handleSplitters(in);
+    else plat::setCursor(plat::CURSOR_ARROW);
 
     scene.refresh();
     if (playing) playUpdate(in, dt);
@@ -916,8 +992,20 @@ void Editor::drawUI(const plat::Input& in) {
     if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
     drawTopBar();
     drawLeftPanel(in);
-    drawProperties();
+    drawExplorer(in, winW - rightW, topH, rightW, expH);
+    drawProperties(in);
     drawStatusBar();
+
+    // splitters: a thin line that lights up when it can be dragged
+    {
+        float s = ui.s;
+        int sp = splitDrag ? splitDrag : splitHover;
+        vec3 hl = theme::accent;
+        float colH = winH - topH - statusH;
+        if (sp == 1) ui.rect(leftW - s, topH, 2 * s, colH, hl);
+        if (sp == 2) ui.rect(winW - rightW - s, topH, 2 * s, colH, hl);
+        if (sp == 3) ui.rect(winW - rightW, propY - s, rightW, 2 * s, hl);
+    }
 
     // hint in the viewport corner
     float s = ui.s;
@@ -992,15 +1080,16 @@ void Editor::drawTopBar() {
 }
 
 void Editor::drawLeftPanel(const plat::Input& in) {
+    (void)in;
     float s = ui.s;
     float x0 = 0, y0 = topH, w = leftW, h = winH - topH - statusH;
     ui.rect(x0, y0, w, h, theme::bg);
     ui.rect(x0 + w - s * 0.5f, y0, s * 0.5f, h, theme::bgDark);
     float p = ui.pad();
-    float y = y0 + p;
+    ui.rect(x0, y0, w, ui.rowH(), theme::header);
+    ui.label(x0 + p, y0 + (ui.rowH() - ui.textH()) * 0.5f, "INSERT", theme::text);
+    float y = y0 + ui.rowH() + p;
 
-    ui.label(x0 + p, y, "INSERT", theme::dim);
-    y += ui.textH() + p;
     struct B { const char* t; Kind kind; Shape sh; int preset; };
     const B buttons[] = {
         {"CUBE", Kind::Part, Shape::Cube, 0},      {"SPHERE", Kind::Part, Shape::Sphere, 0},
@@ -1011,15 +1100,17 @@ void Editor::drawLeftPanel(const plat::Input& in) {
         {"MODEL", Kind::Model, Shape::Cube, 0},    {"FOLDER", Kind::Folder, Shape::Cube, 0},
     };
     const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
-    float bw = (w - 3 * p) / 2, bh = ui.rowH();
+    // one column when the panel is narrow, two when there is room for the labels
+    int cols = w >= ui.textW("CYLINDER") * 2 + 8 * s + 3 * p ? 2 : 1;
+    float bw = (w - (cols + 1) * p) / cols, bh = ui.rowH();
+    ui.setClip(x0, y, w, y0 + h - y);
     for (int i = 0; i < nb; ++i) {
-        float bx = x0 + p + (i % 2) * (bw + p);
-        float by = y + (i / 2) * (bh + s * 2);
+        float bx = x0 + p + (i % cols) * (bw + p);
+        float by = y + (i / cols) * (bh + s * 2);
         std::string id = std::string("ins:") + buttons[i].t;
         if (ui.button(id.c_str(), bx, by, bw, bh, buttons[i].t)) addObject(buttons[i].kind, buttons[i].sh, buttons[i].preset);
     }
-    y += ((nb + 1) / 2) * (bh + s * 2) + p;
-    drawExplorer(in, x0, y, w, y0 + h - y);
+    ui.clearClip();
 }
 
 // small triangle for the explorer: pointing right (collapsed) or down (expanded)
@@ -1034,9 +1125,11 @@ static void arrowIcon(UI& ui, float x, float y, bool expanded, const vec3& c) {
 void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, float h) {
     float s = ui.s;
     float p = ui.pad();
+    ui.rect(x0, y0, w, h, theme::bg);
+    ui.rect(x0, y0, s * 0.5f, h, theme::bgDark);
     ui.rect(x0, y0, w, ui.rowH(), theme::header);
     ui.label(x0 + p, y0 + (ui.rowH() - ui.textH()) * 0.5f, "EXPLORER", theme::text);
-    float listY = y0 + ui.rowH() + s, listH = h - ui.rowH() - s - p;
+    float listY = y0 + ui.rowH() + s, listH = h - ui.rowH() - s - s;
     float rowH = 11 * s;
 
     // visible rows
@@ -1307,28 +1400,77 @@ static float wrapText(UI& ui, float x, float y, float w, const std::string& text
     return yy - y;
 }
 
-void Editor::drawProperties() {
+// a category row inside Properties, like "TRANSFORM" or "APPEARANCE"
+static void sectionRow(UI& ui, float x, float& y, float w, const char* title) {
     float s = ui.s;
-    float x0 = winW - rightW, y0 = topH, w = rightW, h = winH - topH - statusH;
+    y += s;
+    ui.rect(x - ui.pad(), y, w + 2 * ui.pad(), ui.rowH() * 0.85f, theme::bgDark);
+    ui.label(x, y + (ui.rowH() * 0.85f - ui.textH()) * 0.5f, title, theme::accent);
+    y += ui.rowH() * 0.85f + ui.pad();
+}
+
+void Editor::drawProperties(const plat::Input& in) {
+    float s = ui.s;
+    float x0 = winW - rightW, y0 = propY, w = rightW, h = propH;
+    float p = ui.pad();
+    float rh = ui.rowH();
     ui.rect(x0, y0, w, h, theme::bg);
     ui.rect(x0, y0, s * 0.5f, h, theme::bgDark);
+    ui.rect(x0, y0, w, s * 0.5f, theme::bgDark);
+    ui.rect(x0, y0, w, rh, theme::header);
+    ui.label(x0 + p, y0 + (rh - ui.textH()) * 0.5f, "PROPERTIES", theme::text);
+
+    // what is shown: the class and name of the selection, like in Roblox Studio
+    pruneSelection();
+    std::string what;
+    vec3 whatCol = theme::dim;
+    if (selection.size() > 1) what = std::to_string(selection.size()) + " OBJECTS";
+    else if (!selection.empty()) {
+        int id = primary();
+        if (isService(id)) { what = serviceName(id); whatCol = theme::text; }
+        else if (const Entity* e = scene.find(id)) {
+            std::string k = kindName(e->kind);
+            if (e->kind == Kind::Part && e->shape == Shape::Spawn) k = "SPAWN";
+            what = k + "  " + e->name;
+            whatCol = theme::text;
+        }
+    }
+    float ty = y0 + rh;
+    if (!what.empty()) {
+        float maxW = w - 2 * p;
+        while (what.size() > 3 && ui.textW(what.c_str()) > maxW) what = what.substr(0, what.size() - 3) + "..";
+        ui.label(x0 + p, ty + (rh - ui.textH()) * 0.5f, what.c_str(), whatCol);
+        ty += rh;
+    }
+
+    // scrollable content
+    float cy0 = ty + p, ch = y0 + h - cy0 - s;
+    if (ch < 1) return;
+    bool over = ui.mouseIn(x0, cy0, w, ch);
+    if (over && in.wheel != 0) propScroll -= in.wheel * rh * 3;
+    propScroll = clampf(propScroll, 0, std::fmax(0.0f, propContentH - ch));
+    ui.setClip(x0, cy0, w - s, ch);
+    float y = cy0 - propScroll;
+    float startY = y;
+    drawPropertiesContent(x0 + p, y, w - 2 * p - 3 * s);
+    propContentH = y - startY + p;
+    ui.clearClip();
+    if (propContentH > ch) {
+        float bh2 = ch * ch / propContentH;
+        float by = cy0 + (ch - bh2) * (propScroll / (propContentH - ch));
+        ui.rect(x0 + w - 2.5f * s, by, 1.5f * s, bh2, theme::hover);
+    }
+}
+
+void Editor::drawPropertiesContent(float x, float& y, float iw) {
+    float s = ui.s;
     float p = ui.pad();
-    float x = x0 + p;
-    float iw = w - 2 * p;
     float rh = ui.rowH();
 
-    auto header = [&](const std::string& t) {
-        ui.rect(x0, y0, w, rh, theme::header);
-        ui.label(x, y0 + (rh - ui.textH()) * 0.5f, t.c_str(), theme::text);
-    };
-    float y = y0 + rh + p;
-
-    pruneSelection();
     if (selection.empty()) {
-        header("PROPERTIES");
-        y += wrapText(ui, x, y, iw, "SELECT SOMETHING IN THE EXPLORER OR CLICK AN OBJECT IN THE VIEW.", theme::dim) + 2 * p;
+        y += wrapText(ui, x, y, iw, "SELECT SOMETHING IN THE EXPLORER OR CLICK AN OBJECT IN THE VIEW.", theme::dim) + p;
+        sectionRow(ui, x, y, iw, "EDITOR CONTROLS");
         const char* help[] = {
-            "EDITOR CONTROLS", "",
             "RIGHT MOUSE + WASD = FLY",
             "Q / E = DOWN / UP",
             "WHEEL = ZOOM, MIDDLE = PAN", "",
@@ -1346,10 +1488,11 @@ void Editor::drawProperties() {
             "CTRL+Z / Y = UNDO / REDO",
             "CTRL+I = IMPORT .OBJ/IMAGE",
             "CTRL+S = SAVE",
-            "F = FOCUS, F5 = PLAY",
+            "F = FOCUS, F5 = PLAY", "",
+            "DRAG PANEL EDGES TO RESIZE",
         };
         for (const char* l : help) {
-            ui.label(x, y, l, l == help[0] ? theme::accent : theme::dim);
+            ui.label(x, y, l, theme::dim);
             y += ui.textH() + 3 * s;
         }
         return;
@@ -1357,8 +1500,8 @@ void Editor::drawProperties() {
 
     int id = primary();
     if (id == WORKSPACE) {
-        header("WORKSPACE");
         float labelW = ui.textW("POSITION") + 5 * s;
+        sectionRow(ui, x, y, iw, "PHYSICS");
         ui.label(x, y + (rh - ui.textH()) * 0.5f, "GRAVITY", theme::dim);
         if (ui.dragFloat("gravity", x + labelW, y, iw - labelW, rh, scene.gravity, 0.1f, 1)) scene.gravity = clampf(scene.gravity, 0, 200);
         y += rh + 2 * p;
@@ -1366,31 +1509,26 @@ void Editor::drawProperties() {
         for (const Entity& e : scene.entities) if (e.live) ++live;
         y += wrapText(ui, x, y, iw, "THE 3D WORLD. EVERYTHING INSIDE WORKSPACE IS DRAWN AND TAKES PART IN THE GAME.", theme::dim) + p;
         ui.label(x, y, ("OBJECTS: " + std::to_string(live)).c_str(), theme::text);
+        y += rh;
         return;
     }
     if (id == LIGHTING) {
-        header("LIGHTING");
         drawLightingProperties(x, y, iw);
         return;
     }
     if (id == GAMESTORAGE) {
-        header("GAMESTORAGE");
         int n = 0;
         for (const Entity& e : scene.entities) if (scene.rootService(e.id) == GAMESTORAGE) ++n;
         y += wrapText(ui, x, y, iw, "OBJECTS HERE ARE KEPT OUT OF THE WORLD: THEY ARE NOT DRAWN AND DON'T COLLIDE. "
                                     "SCRIPTS WILL BE ABLE TO MOVE THEM INTO WORKSPACE (E.G. TO SPAWN THEM).", theme::dim) + p;
         y += wrapText(ui, x, y, iw, "DRAG OBJECTS HERE IN THE EXPLORER, OR RIGHT CLICK > MOVE TO GAMESTORAGE.", theme::dim) + p;
         ui.label(x, y, ("OBJECTS: " + std::to_string(n)).c_str(), theme::text);
+        y += rh;
         return;
     }
 
-    std::vector<int> roots = selectionRoots(scene, selection);
     if (selection.size() > 1) {
-        header("PROPERTIES");
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "%d OBJECTS SELECTED", (int)selection.size());
-        ui.label(x, y, buf, theme::text);
-        y += rh + p;
+        sectionRow(ui, x, y, iw, "ACTIONS");
         float bw = (iw - p) / 2;
         if (ui.button("mgroup", x, y, bw, rh, "GROUP")) groupSelected(Kind::Model);
         if (ui.button("mfolder", x + bw + p, y, bw, rh, "AS FOLDER")) groupSelected(Kind::Folder);
@@ -1398,15 +1536,12 @@ void Editor::drawProperties() {
         if (ui.button("mdup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
         if (ui.button("mdel", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) { deleteSelected(); return; }
         y += rh + 2 * p;
-        wrapText(ui, x, y, iw, "THE GIZMO MOVES, TURNS (AROUND Y) AND SCALES ALL SELECTED OBJECTS TOGETHER.", theme::dim);
+        y += wrapText(ui, x, y, iw, "THE GIZMO MOVES, TURNS (AROUND Y) AND SCALES ALL SELECTED OBJECTS TOGETHER.", theme::dim);
         return;
     }
 
     Entity* e = scene.find(id);
     if (!e) return;
-    std::string kind = kindName(e->kind);
-    if (e->kind == Kind::Part && e->shape == Shape::Spawn) kind = "PLAYER START";
-    header(kind);
     unsigned saved = ui.idState();
     ui.pushId(e->id);
     drawEntityProperties(*e, x, y, iw);
@@ -1423,6 +1558,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, t, theme::dim); };
     const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
 
+    sectionRow(ui, x, y, iw, "DATA");
     rowLabel("NAME");
     ui.textField("name", fx, y, fw, rh, e0.name);
     y += rh + p;
@@ -1485,6 +1621,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     if (e0.isGroup()) {
         std::vector<int> all;
         scene.descendants(id, all);
+        sectionRow(ui, x, y, iw, e0.kind == Kind::Model ? "MODEL" : "FOLDER");
         ui.label(x, y + (rh - ui.textH()) * 0.5f, ("CONTAINS " + std::to_string(all.size()) + " OBJECTS").c_str(), theme::text);
         y += rh + p;
         AABB b;
@@ -1513,8 +1650,9 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
 
     // --- lights
     if (e0.kind == Kind::Light) {
+        sectionRow(ui, x, y, iw, "TRANSFORM");
         vecRow("POSITION", "pos", e0.pos, 0.02f, 2, -1e9f);
-        y += p;
+        sectionRow(ui, x, y, iw, "LIGHT");
         colorEditor(scene.find(id)->color);
         Entity& e = *scene.find(id);
         rowLabel("BRIGHTNESS");
@@ -1534,6 +1672,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
 
     // --- parts and mesh parts
     bool spawn = e0.kind == Kind::Part && e0.shape == Shape::Spawn;
+    sectionRow(ui, x, y, iw, e0.kind == Kind::Part ? "SHAPE" : "MESH");
     if (e0.kind == Kind::Part) {
         if (spawn) {
             rowLabel("SHAPE");
@@ -1558,10 +1697,11 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         y += rh + p;
     }
     Entity& e = *scene.find(id);
+    sectionRow(ui, x, y, iw, "TRANSFORM");
     vecRow("POSITION", "pos", e.pos, 0.02f, 2, -1e9f);
     vecRow("ROTATION", "rot", e.rot, 0.5f, 0, -1e9f);
     vecRow("SCALE", "scl", e.scale, 0.02f, 2, 0.01f);
-    y += p;
+    sectionRow(ui, x, y, iw, "APPEARANCE");
     colorEditor(e.color);
 
     // texture picker: the images in the project's assets folder
@@ -1587,17 +1727,19 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
 
     // toggles
     float half = iw / 2;
-    ui.checkbox("solid", x, y, half, "SOLID", e.solid);
-    ui.checkbox("vis", x + half, y, half, "VISIBLE", e.visible);
-    y += rh + s;
     bool chk = e.checker > 0;
     ui.checkbox("glow", x, y, half, "GLOW", e.glow);
     if (ui.checkbox("chk", x + half, y, half, "CHECKER", chk)) e.checker = chk ? 1.0f : 0.0f;
     y += rh + s;
-    ui.checkbox("shadow", x, y, iw, "CASTS SHADOW", e.castShadow);
-    y += rh + 2 * p;
+    ui.checkbox("vis", x, y, half, "VISIBLE", e.visible);
+    ui.checkbox("shadow", x + half, y, half, "SHADOW", e.castShadow);
+    y += rh + p;
+    sectionRow(ui, x, y, iw, "PHYSICS");
+    ui.checkbox("solid", x, y, iw, "SOLID (PLAYER COLLIDES)", e.solid);
+    y += rh + p;
 
     // behavior
+    sectionRow(ui, x, y, iw, "BEHAVIOR");
     if (spawn) {
         y += wrapText(ui, x, y, iw, "PLAYER STARTS HERE. ROTATION Y = FACING.", theme::dim) + p;
     } else {
@@ -1628,7 +1770,7 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     float s = ui.s;
     float p = ui.pad();
     float rh = ui.rowH();
-    float labelW = ui.textW("SKY HORIZON") + 5 * s;
+    float labelW = ui.textW("DARKNESS") + 5 * s;
     float fx = x + labelW, fw = iw - labelW;
     Lighting& l = scene.lighting;
     const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
@@ -1646,34 +1788,38 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
         for (int a = 0; a < 3; ++a) {
             char fid[24];
             std::snprintf(fid, sizeof(fid), "%s%d", id, a);
-            float& f = (&c.x)[a];
-            if (ui.dragFloat(fid, fx + sw + s + a * (cw + s), y, cw, rh, f, 0.005f, 2, &axisCol[a])) f = clampf(f, 0, 4);
+            float v = (&c.x)[a] * 255.0f;  // shown as 0-255, like the object colors
+            if (ui.dragFloat(fid, fx + sw + s + a * (cw + s), y, cw, rh, v, 1.0f, 0, &axisCol[a]))
+                (&c.x)[a] = clampf(v, 0, 255) / 255.0f;
         }
         y += rh + p;
     };
 
+    sectionRow(ui, x, y, iw, "PRESET");
     rowLabel("PRESET");
     if (ui.button("lt<", fx, y, rh, rh, "<")) applyPreset(l, (l.preset + PRESET_COUNT - 1) % PRESET_COUNT);
     ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, presetName(l.preset));
     if (ui.button("lt>", fx + fw - rh, y, rh, rh, ">")) applyPreset(l, (l.preset + 1) % PRESET_COUNT);
     y += rh + 2 * p;
 
-    num("SUN HEIGHT", "sunp", l.sunPitch, 0.3f, 0, -10, 90);
-    num("SUN ANGLE", "suny", l.sunYaw, 0.5f, 0, -360, 360);
-    num("SUN POWER", "sunb", l.sunBrightness, 0.01f, 2, 0, 5);
-    color("SUN COLOR", "sunc", l.sunColor);
+    sectionRow(ui, x, y, iw, "SUN");
+    num("HEIGHT", "sunp", l.sunPitch, 0.3f, 0, -10, 90);
+    num("ANGLE", "suny", l.sunYaw, 0.5f, 0, -360, 360);
+    num("POWER", "sunb", l.sunBrightness, 0.01f, 2, 0, 5);
+    color("COLOR", "sunc", l.sunColor);
+    sectionRow(ui, x, y, iw, "AMBIENT, SKY AND FOG");
     color("AMBIENT", "amb", l.ambient);
-    color("SKY TOP", "skyt", l.skyTop);
-    color("SKY HORIZON", "skyh", l.skyHorizon);
-    color("FOG COLOR", "fogc", l.fogColor);
-    num("FOG", "fogd", l.fogDensity, 0.0002f, 4, 0, 0.5f);
-    y += p;
+    color("SKY", "skyt", l.skyTop);
+    color("HORIZON", "skyh", l.skyHorizon);
+    color("FOG", "fogc", l.fogColor);
+    num("DENSITY", "fogd", l.fogDensity, 0.0002f, 4, 0, 0.5f);
+    sectionRow(ui, x, y, iw, "SHADOWS");
     ui.checkbox("shadows", x, y, iw / 2, "SHADOWS", l.shadows);
     ui.checkbox("disc", x + iw / 2, y, iw / 2, "SUN DISC", l.sunDisc);
     y += rh + p;
-    num("SHADOW DARK", "shs", l.shadowStrength, 0.005f, 2, 0, 1);
+    num("DARKNESS", "shs", l.shadowStrength, 0.005f, 2, 0, 1);
     y += p;
-    wrapText(ui, x, y, iw, "A PRESET RESETS ALL VALUES. THEN TUNE THEM HERE - THE VIEW UPDATES LIVE.", theme::dim);
+    y += wrapText(ui, x, y, iw, "A PRESET RESETS ALL VALUES. THEN TUNE THEM HERE - THE VIEW UPDATES LIVE.", theme::dim);
 }
 
 void Editor::drawStatusBar() {
