@@ -1,0 +1,25 @@
+# Pri kazde zmene kodu GitHub sam sestavi SLCEngine.exe
+# Najdes ho v zalozce Actions -> posledni beh -> Artifacts
+name: Build Windows exe
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfigurace
+        run: cmake -B build -A x64
+
+      - name: Sestaveni
+        run: cmake --build build --config Release
+
+      - name: Nahrani exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: SLCEngine-Windows
+          path: build/Release/SLCEngine.exe

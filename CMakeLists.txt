@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.16)
+project(SLCEngine CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+file(GLOB SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
+
+if(WIN32)
+    # WIN32 = okenni aplikace bez cerne konzole
+    add_executable(slc WIN32 ${SOURCES})
+    target_link_libraries(slc PRIVATE opengl32 gdi32 user32)
+    if(MSVC)
+        # staticky runtime: .exe pujde spustit i bez instalace Visual C++ Redistributable
+        set_property(TARGET slc PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(slc PRIVATE /W3 /utf-8)
+        target_compile_definitions(slc PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_link_options(slc PRIVATE -static)
+    endif()
+else()
+    add_executable(slc ${SOURCES})
+    find_package(X11 REQUIRED)
+    target_link_libraries(slc PRIVATE X11::X11 ${CMAKE_DL_LIBS})
+endif()
+
+set_target_properties(slc PROPERTIES OUTPUT_NAME "SLCEngine")

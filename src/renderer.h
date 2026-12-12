@@ -1,0 +1,97 @@
+// SLC Engine - vykreslovani (shadery, meshe, obloha, cary, 2D a pismo)
+#pragma once
+#include "gl.h"
+#include "kmath.h"
+#include <vector>
+
+struct Vertex {
+    vec3 pos;
+    vec3 normal;
+    vec3 color;
+};
+
+struct Mesh {
+    GLuint vao = 0, vbo = 0, ebo = 0;
+    GLsizei indexCount = 0;
+};
+
+Mesh meshUpload(const std::vector<Vertex>& verts, const std::vector<unsigned>& idx);
+Mesh meshBox();                  // krychle 1x1x1 se stredem v nule
+Mesh meshSphere(int segments);   // koule o prumeru 1
+Mesh meshCylinder(int segments); // valec o prumeru 1 a vysce 1
+Mesh meshPyramid();              // jehlan 1x1x1
+Mesh meshRamp();                 // klin (rampa) 1x1x1, stoupa smerem k -Z
+void meshFree(Mesh& m);
+
+struct Camera {
+    vec3  pos{0, 1.6f, 0};
+    float yaw = 0;      // otoceni doleva/doprava (radiany)
+    float pitch = 0;    // nahoru/dolu
+    float fov = 70.0f * PI / 180.0f;
+
+    vec3 forward() const {
+        return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
+    }
+    vec3 right() const { return {std::cos(yaw), 0, std::sin(yaw)}; }
+};
+
+struct Light {
+    vec3 sunDir     = normalize(vec3(0.4f, 0.8f, 0.3f)); // smer KE slunci
+    vec3 sunColor   = {1.0f, 0.95f, 0.85f};
+    vec3 ambient    = {0.38f, 0.42f, 0.50f};
+    vec3 skyTop     = {0.30f, 0.52f, 0.85f};
+    vec3 skyHorizon = {0.78f, 0.85f, 0.92f};
+    vec3 fogColor   = {0.75f, 0.82f, 0.90f};
+    float fogDensity = 0.012f;
+    bool  flashlight = false;
+    bool  sunDisc = true;
+};
+
+struct DrawParams {
+    vec3  tint{1, 1, 1};
+    float checker = 0.0f;   // 0 = bez sachovnice, jinak pocet poli na metr
+    float emissive = 0.0f;  // 1 = sviti samo (neni ovlivneno svetlem)
+    float alpha = 1.0f;
+};
+
+struct LineVert {
+    vec3 pos;
+    vec3 color;
+};
+
+class Renderer {
+public:
+    bool init();
+    void shutdown();
+
+    void clear(int winW, int winH, const vec3& color);
+    // 3D do obdelniku okna (x, y = levy horni roh v pixelech)
+    void begin3D(int x, int y, int w, int h, int winH, const Camera& cam, const Light& light);
+    void drawSky();
+    void drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p = {});
+    void drawLines(const std::vector<LineVert>& lines, bool depthTest);
+    void setDepthTest(bool on);
+    const mat4& viewProjection() const { return viewProj; }
+
+    // 2D prekryv pres cele okno, souradnice v pixelech
+    void begin2D(int winW, int winH);
+    void rect2D(float x, float y, float w, float h, const vec3& color, float alpha = 1.0f);
+    void text2D(float x, float y, float size, const char* text, const vec3& color, float alpha = 1.0f);
+    static float textWidth(const char* text, float size);
+    void end2D();
+
+private:
+    GLuint meshProg = 0, skyProg = 0, uiProg = 0, lineProg = 0;
+    GLuint emptyVao = 0, lineVao = 0, lineVbo = 0;
+    GLint uModel = -1, uNormalMat = -1, uViewProj = -1, uCamPos = -1, uSunDir = -1, uSunColor = -1, uAmbient = -1;
+    GLint uFogColor = -1, uFogDensity = -1, uTint = -1, uChecker = -1, uEmissive = -1, uAlpha = -1;
+    GLint uFlashOn = -1, uFlashDir = -1;
+    GLint uSkyInvVP = -1, uSkyTop = -1, uSkyHorizon = -1, uSkySun = -1, uSkyCam = -1, uSkyDisc = -1;
+    GLint uUiRect = -1, uUiColor = -1;
+    GLint uLineVP = -1;
+
+    mat4   viewProj = mat4::identity();
+    Camera cam;
+    Light  light;
+    int    width = 1, height = 1;  // 2D: velikost okna
+};

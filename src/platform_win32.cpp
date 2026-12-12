@@ -1,0 +1,329 @@
+// SLC Engine - Windows: okno (Win32), OpenGL kontext (WGL), klavesnice a mys
+#if defined(_WIN32)
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#include <cstring>
+#include "platform.h"
+
+#define WGL_CONTEXT_MAJOR_VERSION_ARB    0x2091
+#define WGL_CONTEXT_MINOR_VERSION_ARB    0x2092
+#define WGL_CONTEXT_PROFILE_MASK_ARB     0x9126
+#define WGL_CONTEXT_CORE_PROFILE_BIT_ARB 0x00000001
+
+typedef HGLRC (WINAPI *PFNWGLCREATECONTEXTATTRIBSARB)(HDC, HGLRC, const int*);
+typedef BOOL  (WINAPI *PFNWGLSWAPINTERVALEXT)(int);
+
+namespace {
+HWND    g_hwnd = nullptr;
+HDC     g_hdc = nullptr;
+HGLRC   g_glrc = nullptr;
+HMODULE g_opengl32 = nullptr;
+bool    g_quit = false;
+bool    g_locked = false;
+POINT   g_lockPos = {0, 0};
+bool    g_fullscreen = false;
+WINDOWPLACEMENT g_prevPlacement = {sizeof(WINDOWPLACEMENT)};
+int     g_width = 0, g_height = 0;
+LARGE_INTEGER g_freq, g_start;
+
+plat::Input g_in;  // stav, ktery se plni ze zprav Windows
+
+int mapKey(WPARAM vk) {
+    if (vk >= 'A' && vk <= 'Z') return plat::KEY_A + (int)(vk - 'A');
+    if (vk >= '0' && vk <= '9') return plat::KEY_0 + (int)(vk - '0');
+    switch (vk) {
+        case VK_SPACE:   return plat::KEY_SPACE;
+        case VK_SHIFT:   return plat::KEY_SHIFT;
+        case VK_CONTROL: return plat::KEY_CTRL;
+        case VK_MENU:    return plat::KEY_ALT;
+        case VK_ESCAPE:  return plat::KEY_ESC;
+        case VK_RETURN:  return plat::KEY_ENTER;
+        case VK_BACK:    return plat::KEY_BACKSPACE;
+        case VK_DELETE:  return plat::KEY_DELETE;
+        case VK_TAB:     return plat::KEY_TAB;
+        case VK_LEFT:    return plat::KEY_LEFT;
+        case VK_RIGHT:   return plat::KEY_RIGHT;
+        case VK_UP:      return plat::KEY_UP;
+        case VK_DOWN:    return plat::KEY_DOWN;
+        case VK_HOME:    return plat::KEY_HOME;
+        case VK_END:     return plat::KEY_END;
+        case VK_F5:      return plat::KEY_F5;
+        case VK_F11:     return plat::KEY_F11;
+    }
+    return -1;
+}
+
+void clipToWindow() {
+    RECT r;
+    GetClientRect(g_hwnd, &r);
+    POINT a{r.left, r.top}, b{r.right, r.bottom};
+    ClientToScreen(g_hwnd, &a);
+    ClientToScreen(g_hwnd, &b);
+    RECT s{a.x, a.y, b.x, b.y};
+    ClipCursor(&s);
+}
+
+void mouseButton(int b, bool down) {
+    if (down) {
+        g_in.mouseDown[b] = true;
+        g_in.mousePressed[b] = true;
+        SetCapture(g_hwnd);
+    } else {
+        g_in.mouseDown[b] = false;
+        g_in.mouseReleased[b] = true;
+        if (!g_in.mouseDown[0] && !g_in.mouseDown[1] && !g_in.mouseDown[2]) ReleaseCapture();
+    }
+}
+
+LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_CLOSE:
+            g_quit = true;
+            return 0;
+        case WM_SIZE:
+            g_width = LOWORD(lp);
+            g_height = HIWORD(lp);
+            if (g_locked) clipToWindow();
+            return 0;
+        case WM_KILLFOCUS:
+            plat::setMouseLocked(false);
+            std::memset(g_in.down, 0, sizeof(g_in.down));
+            std::memset(g_in.mouseDown, 0, sizeof(g_in.mouseDown));
+            return 0;
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN: {
+            int k = mapKey(wp);
+            if (k >= 0) {
+                if (!(lp & (1 << 30))) g_in.pressed[k] = true; // prvni stisk, ne opakovani
+                g_in.repeat[k] = true;
+                g_in.down[k] = true;
+            }
+            if (msg == WM_SYSKEYDOWN && wp == VK_F4) g_quit = true;
+            if (msg == WM_SYSKEYDOWN) return 0;
+            break; // nechame projit k TranslateMessage -> WM_CHAR
+        }
+        case WM_KEYUP:
+        case WM_SYSKEYUP: {
+            int k = mapKey(wp);
+            if (k >= 0) g_in.down[k] = false;
+            return 0;
+        }
+        case WM_CHAR:
+            if (wp == 8) g_in.text += '\b';
+            else if (wp >= 32 && wp < 127) g_in.text += (char)wp;
+            else {
+                // ceska pismena prevedeme bez diakritiky (pismo enginu umi jen ASCII)
+                static const wchar_t from[] = L"\u00e1\u010d\u010f\u00e9\u011b\u00ed\u0148\u00f3\u0159\u0161\u0165\u00fa\u016f\u00fd\u017e"
+                                              L"\u00c1\u010c\u010e\u00c9\u011a\u00cd\u0147\u00d3\u0158\u0160\u0164\u00da\u016e\u00dd\u017d";
+                static const char to[] = "acdeeinorstuuyzACDEEINORSTUUYZ";
+                for (int i = 0; from[i]; ++i)
+                    if ((wchar_t)wp == from[i]) { g_in.text += to[i]; break; }
+            }
+            return 0;
+        case WM_MOUSEMOVE:
+            if (!g_locked) {
+                g_in.mouseX = (float)GET_X_LPARAM(lp);
+                g_in.mouseY = (float)GET_Y_LPARAM(lp);
+            }
+            return 0;
+        case WM_LBUTTONDOWN: mouseButton(plat::MOUSE_LEFT, true); return 0;
+        case WM_LBUTTONUP:   mouseButton(plat::MOUSE_LEFT, false); return 0;
+        case WM_RBUTTONDOWN: mouseButton(plat::MOUSE_RIGHT, true); return 0;
+        case WM_RBUTTONUP:   mouseButton(plat::MOUSE_RIGHT, false); return 0;
+        case WM_MBUTTONDOWN: mouseButton(plat::MOUSE_MIDDLE, true); return 0;
+        case WM_MBUTTONUP:   mouseButton(plat::MOUSE_MIDDLE, false); return 0;
+        case WM_MOUSEWHEEL:
+            g_in.wheel += (float)GET_WHEEL_DELTA_WPARAM(wp) / (float)WHEEL_DELTA;
+            return 0;
+        case WM_INPUT: {
+            RAWINPUT raw;
+            UINT size = sizeof(raw);
+            if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
+                raw.header.dwType == RIM_TYPEMOUSE &&
+                !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+                g_in.mouseDX += (float)raw.data.mouse.lLastX;
+                g_in.mouseDY += (float)raw.data.mouse.lLastY;
+            }
+            break;
+        }
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+} // namespace
+
+namespace plat {
+
+bool createWindow(const char* title, int width, int height, bool maximized) {
+    SetProcessDPIAware();
+    QueryPerformanceFrequency(&g_freq);
+    QueryPerformanceCounter(&g_start);
+
+    HINSTANCE inst = GetModuleHandleA(nullptr);
+    WNDCLASSW wc = {};
+    wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = wndProc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    wc.lpszClassName = L"SLCEngineWindow";
+    if (!RegisterClassW(&wc)) return false;
+
+    RECT r{0, 0, width, height};
+    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    g_hwnd = CreateWindowExW(0, wc.lpszClassName, L"SLC Engine", WS_OVERLAPPEDWINDOW,
+                             CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
+                             nullptr, nullptr, inst, nullptr);
+    if (!g_hwnd) return false;
+    SetWindowTextA(g_hwnd, title);
+    g_hdc = GetDC(g_hwnd);
+
+    PIXELFORMATDESCRIPTOR pfd = {};
+    pfd.nSize = sizeof(pfd);
+    pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+    pfd.cDepthBits = 24;
+    pfd.cStencilBits = 8;
+    int pf = ChoosePixelFormat(g_hdc, &pfd);
+    if (!pf || !SetPixelFormat(g_hdc, pf, &pfd)) {
+        MessageBoxA(g_hwnd, "Nepodarilo se nastavit pixel format.", "SLC Engine", MB_ICONERROR);
+        return false;
+    }
+
+    // docasny stary kontext, abychom ziskali funkci pro moderni kontext
+    HGLRC temp = wglCreateContext(g_hdc);
+    wglMakeCurrent(g_hdc, temp);
+    auto createAttribs = (PFNWGLCREATECONTEXTATTRIBSARB)wglGetProcAddress("wglCreateContextAttribsARB");
+    if (!createAttribs) {
+        MessageBoxA(g_hwnd, "Graficka karta nepodporuje OpenGL 3.3.\nZkus aktualizovat ovladace.", "SLC Engine", MB_ICONERROR);
+        return false;
+    }
+    const int attribs[] = {
+        WGL_CONTEXT_MAJOR_VERSION_ARB, 3,
+        WGL_CONTEXT_MINOR_VERSION_ARB, 3,
+        WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+        0
+    };
+    g_glrc = createAttribs(g_hdc, nullptr, attribs);
+    wglMakeCurrent(nullptr, nullptr);
+    wglDeleteContext(temp);
+    if (!g_glrc || !wglMakeCurrent(g_hdc, g_glrc)) {
+        MessageBoxA(g_hwnd, "Nepodarilo se vytvorit OpenGL 3.3 kontext.\nZkus aktualizovat ovladace grafiky.", "SLC Engine", MB_ICONERROR);
+        return false;
+    }
+    g_opengl32 = LoadLibraryA("opengl32.dll");
+
+    // Raw Input pro presny pohyb mysi (bez akcelerace Windows)
+    RAWINPUTDEVICE rid = {};
+    rid.usUsagePage = 0x01;
+    rid.usUsage = 0x02;
+    rid.hwndTarget = g_hwnd;
+    RegisterRawInputDevices(&rid, 1, sizeof(rid));
+
+    ShowWindow(g_hwnd, maximized ? SW_SHOWMAXIMIZED : SW_SHOW);
+    RECT cr;
+    GetClientRect(g_hwnd, &cr);
+    g_width = cr.right;
+    g_height = cr.bottom;
+    setVsync(true);
+    return true;
+}
+
+void destroyWindow() {
+    setMouseLocked(false);
+    if (g_glrc) { wglMakeCurrent(nullptr, nullptr); wglDeleteContext(g_glrc); }
+    if (g_hdc) ReleaseDC(g_hwnd, g_hdc);
+    if (g_hwnd) DestroyWindow(g_hwnd);
+}
+
+bool pollEvents(Input& in) {
+    std::memset(g_in.pressed, 0, sizeof(g_in.pressed));
+    std::memset(g_in.repeat, 0, sizeof(g_in.repeat));
+    std::memset(g_in.mousePressed, 0, sizeof(g_in.mousePressed));
+    std::memset(g_in.mouseReleased, 0, sizeof(g_in.mouseReleased));
+    g_in.mouseDX = g_in.mouseDY = 0;
+    g_in.wheel = 0;
+    g_in.text.clear();
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    in = g_in;
+    return !g_quit;
+}
+
+void swapBuffers() { SwapBuffers(g_hdc); }
+
+void getSize(int& w, int& h) { w = g_width; h = g_height; }
+
+double timeSeconds() {
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return (double)(now.QuadPart - g_start.QuadPart) / (double)g_freq.QuadPart;
+}
+
+void* glProc(const char* name) {
+    void* p = (void*)wglGetProcAddress(name);
+    if (p == nullptr || p == (void*)1 || p == (void*)2 || p == (void*)3 || p == (void*)-1)
+        p = (void*)GetProcAddress(g_opengl32, name); // stare funkce (OpenGL 1.1) jsou primo v opengl32.dll
+    return p;
+}
+
+void setMouseLocked(bool locked) {
+    if (locked == g_locked || !g_hwnd) return;
+    g_locked = locked;
+    if (locked) {
+        GetCursorPos(&g_lockPos);
+        while (ShowCursor(FALSE) >= 0) {}
+        clipToWindow();
+    } else {
+        ClipCursor(nullptr);
+        SetCursorPos(g_lockPos.x, g_lockPos.y);  // kurzor se vrati tam, kde byl
+        while (ShowCursor(TRUE) < 0) {}
+    }
+}
+
+bool mouseLocked() { return g_locked; }
+
+void setTitle(const char* title) { SetWindowTextA(g_hwnd, title); }
+
+void toggleFullscreen() {
+    DWORD style = GetWindowLongA(g_hwnd, GWL_STYLE);
+    if (!g_fullscreen) {
+        MONITORINFO mi = {sizeof(mi)};
+        if (GetWindowPlacement(g_hwnd, &g_prevPlacement) &&
+            GetMonitorInfoA(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+            SetWindowLongA(g_hwnd, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
+            SetWindowPos(g_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                         mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
+                         SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        }
+    } else {
+        SetWindowLongA(g_hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+        SetWindowPlacement(g_hwnd, &g_prevPlacement);
+        SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    }
+    g_fullscreen = !g_fullscreen;
+    if (g_locked) clipToWindow();
+}
+
+void setVsync(bool on) {
+    auto swapInterval = (PFNWGLSWAPINTERVALEXT)wglGetProcAddress("wglSwapIntervalEXT");
+    if (swapInterval) swapInterval(on ? 1 : 0);
+}
+
+void requestQuit() { g_quit = true; }
+
+} // namespace plat
+
+#endif
