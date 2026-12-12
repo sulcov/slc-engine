@@ -1,6 +1,6 @@
 # Gameplay
 
-Press `F5` or **TEST** to test the scene in first person (`F6` / **TEST HERE** starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
+Press `F5` or **TEST** to test the scene in first person (`F6`, or the arrow next to TEST → **TEST HERE**, starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
 
 ## Player controls
 

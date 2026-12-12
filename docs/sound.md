@@ -47,7 +47,7 @@ Sounds in **GameStorage** don't play. A playing Sound that is moved out of Works
 | `sound:Pause()` / `sound:Resume()` | Pauses and continues |
 | `sound.Ended` | Event: the sound reached its end (not fired for looped sounds or `:Stop()`) |
 
-```lua
+```slc
 -- a coin sound when the player touches a coin
 local coin = workspace.Coin
 coin.Touched:Connect(function()
@@ -56,7 +56,7 @@ coin.Touched:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- music that starts again from a different song when one ends
 local songs = [workspace.Song1, workspace.Song2]
 local current = 1
@@ -69,7 +69,7 @@ end
 songs[1]:Play()
 ```
 
-```lua
+```slc
 -- a sound made by code: a beep that gets higher with every crystal
 local beep = new("Sound", workspace)
 beep.SoundFile = "assets/sounds/beep.wav"

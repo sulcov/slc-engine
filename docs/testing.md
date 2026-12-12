@@ -5,7 +5,7 @@ Testing is where you find out whether your game works. SLC Engine has a few tool
 | Key | Button | What it does |
 |---|---|---|
 | `F5` | **TEST** | Plays the game from the player start |
-| `F6` | **TEST HERE** | Plays the game with the player standing **where the editor camera is**, looking the same way |
+| `F6` | **TEST HERE** (the arrow next to TEST) | Plays the game with the player standing **where the editor camera is**, looking the same way |
 | `F1` | | **Rewind**: pauses the game and lets you go back in time |
 | `F2` | | **Live code**: change scripts while the game keeps running |
 | `Esc` | | Back to the editor |
@@ -14,7 +14,7 @@ After a test, everything goes back to how it was in the editor, unless you **kee
 
 ## Test here
 
-Fly the editor camera to the part of the level you are working on and press `F6` (or **TEST HERE** in the top bar). The player starts on the first solid floor under the camera, facing where the camera faces. No more running through the whole level to check one jump.
+Fly the editor camera to the part of the level you are working on and press `F6` (or click the arrow next to **TEST** in the top bar and choose **TEST HERE**). The player starts on the first solid floor under the camera, facing where the camera faces. No more running through the whole level to check one jump.
 
 Scripts still start from the beginning, as in a normal test. `R` (restart) and falling off the map take the player back to the real player start.
 

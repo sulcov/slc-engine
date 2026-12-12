@@ -94,7 +94,7 @@ Moving an object to GameStorage removes it from the world immediately (and from 
 
 In a script, an object is moved by setting its `Parent`:
 
-```lua
+```slc
 local enemy = game.GameStorage.Enemy:Clone()
 enemy.Parent = workspace
 ```

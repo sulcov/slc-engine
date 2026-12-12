@@ -401,7 +401,7 @@ private:
             throw ScriptError{"can't assign to this (only to variables, fields and list items)", t.line};
     }
 
-    // ---- expressions (precedence climbing, like Lua)
+    // ---- expressions (precedence climbing)
     static int leftPrio(const std::string& op) {
         if (op == "or") return 1;
         if (op == "and") return 2;

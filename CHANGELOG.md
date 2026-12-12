@@ -8,6 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.10.1] - 2026-12-12
+
+### 🔄 Changed
+- **TEST HERE** moved into a menu: the small arrow next to **TEST** opens it (`F6` still works).
+- The **AI light** is always shown: **green** when Claude is connected, **pulsing green** while it works, **red** when it isn't connected. A lost connection also shows *CLAUDE DISCONNECTED* in red in the view, and the launcher shows a red *AI NOT CONNECTED*.
+- The engine, its docs and its comments no longer describe themselves by comparing with other engines or languages. The scripting guide's last chapter is now *Good to know*, and code examples are marked as `slc`.
+
+### 🐛 Fixed
+- The hint at the bottom of the live code editor no longer runs off the edge.
+
 ## [0.10.0] - 2026-12-12
 
 Testing gets superpowers: rewind time, change code while the game runs, and keep what a test did. 🕹️
@@ -139,7 +149,7 @@ The scripting update: **SLC**, a programming language made for the engine, with 
 ### ✨ Added
 - **The SLC language**, written from scratch: numbers, text, booleans, lists `[1, 2]`, maps `{a = 1}`, functions and closures, `if` / `elseif` / `else`, `while`, numeric and `for ... in` loops, `break`, `continue`, `+=`-style operators, methods on text, lists and maps, `math`, vectors and colors.
 - **Script** objects. Insert them like any other object. Every enabled Script in Workspace runs when you press Play.
-- **Game API** in the style of Roblox Studio:
+- **Game API**:
   - `game.Workspace`, `game.Lighting`, `game.GameStorage`, `game.Player`, and `workspace` / `script` shortcuts
   - children by name (`workspace.Crates["Crate 1"]`), `FindFirstChild`, `GetChildren`, `GetDescendants`, `IsA`
   - `Clone()`, `Destroy()`, setting `Parent` (spawn things from GameStorage), `new("Part")`, `PivotTo` / `GetPivot`, `LookAt`
@@ -163,7 +173,7 @@ The scripting update: **SLC**, a programming language made for the engine, with 
 
 ## [0.4.0] - 2026-12-12
 
-A Roblox Studio–style layout with resizable panels. 🪟
+A new layout with resizable panels. 🪟
 
 ### ✨ Added
 - **Resizable panels**: drag the border between Insert and the viewport, between the viewport and the right column, or between Explorer and Properties. The border lights up and the cursor changes when it can be dragged.
@@ -172,14 +182,14 @@ A Roblox Studio–style layout with resizable panels. 🪟
 - The Insert panel switches to a single column of buttons when it is made narrow.
 
 ### 🔄 Changed
-- **Explorer moved to the right**, above Properties, so both share one column like in Roblox Studio. The left side now holds only the Insert panel.
+- **Explorer moved to the right**, above Properties, so both share one column. The left side now holds only the Insert panel.
 - Lighting colors are shown as 0–255, like object colors, and the Lighting labels are shorter (Height, Angle, Power, Horizon, Density, Darkness…).
 - Visible and Shadow are now in the Appearance section. Solid has its own Physics section.
 - Documentation updated for the new layout.
 
 ## [0.3.0] - 2026-12-12
 
-The "Explorer" update: a Roblox Studio–style scene tree, real lighting with shadows, and your own models and textures. 🌗
+The "Explorer" update: a scene tree with services, real lighting with shadows, and your own models and textures. 🌗
 
 ### ✨ Added
 - **Explorer** replaces the flat scene list with a tree of three services:
@@ -234,7 +244,7 @@ First version of SLC Engine. 🎉
   - Own OpenGL function loader.
   - Lighting with sun and sky, fog, checker patterns, glowing materials and a flashlight.
   - Built-in pixel font for all UI text.
-- **Unity-style scene editor**
+- **Scene editor**
   - *Add Object* panel: cube, sphere, cylinder, pyramid, ramp, player start, crystal, lava and goal.
   - *Hierarchy* listing every object in the scene.
   - *Object Properties* inspector: name, shape, position, rotation, scale, color, solid, visible, glow, checker and behavior.
@@ -247,7 +257,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.1
 [0.10.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.0
 [0.9.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.9.0
 [0.8.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.8.0

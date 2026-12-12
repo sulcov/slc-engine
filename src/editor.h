@@ -183,6 +183,7 @@ private:
     mcpstatus::Info claude;
     double claudeCheck = 10;
     long long claudeSeen = 0;
+    bool  claudeWasOn = false;       // it was connected once: losing it shows a red warning
     double claudeFlash = 0;
     void  rewindUpdate(const plat::Input& in, float dt);
     void  drawRewindHud(const plat::Input& in);

@@ -1,6 +1,6 @@
 // SLC Engine - scene: objects, services, lighting, saving and loading (.slc)
 //
-// A scene is a tree, like in Roblox Studio:
+// A scene is a tree:
 //   Workspace    - the 3D world; everything under it is rendered and simulated
 //   Lighting     - global lighting settings (sun, sky, fog, shadows)
 //   GameStorage  - objects kept out of the world; scripts can move them into Workspace
@@ -23,7 +23,7 @@ inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id =
 
 enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect, Count };
 
-// a 2D position or size: a fraction of the parent (scale) plus pixels (offset), like Roblox's UDim2
+// a 2D position or size: a fraction of the parent (scale) plus pixels (offset)
 struct UDim2 {
     float sx = 0, ox = 0, sy = 0, oy = 0;
 };

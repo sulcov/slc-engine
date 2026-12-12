@@ -1,6 +1,6 @@
 // SLC Engine - the SLC scripting language: values, parser and interpreter
 //
-// SLC is a small dynamic language made for the engine. It looks a bit like Lua:
+// SLC is a small dynamic language made for the engine. It looks like this:
 //
 //   local speed = 5
 //   function greet(name)

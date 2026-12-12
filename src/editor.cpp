@@ -695,7 +695,7 @@ static GizmoMode effectiveMode(GizmoMode m, bool single, const Entity* e) {
 void Editor::editorUpdate(const plat::Input& in, float dt) {
     bool mouseInView = inViewport(in.mouseX, in.mouseY) && !menu.open && !(showCode && code.isOpen());
 
-    // fly camera: hold right mouse + WASD (like Unity and Roblox Studio)
+    // fly camera: hold right mouse + WASD
     if (in.mousePressed[plat::MOUSE_RIGHT] && mouseInView && !ui.busy()) {
         flying = true;
         plat::setMouseLocked(true);
@@ -1505,10 +1505,11 @@ void Editor::drawUI(const plat::Input& in) {
     std::snprintf(buf, sizeof(buf), "TOOL: %s%s", modeName, snap ? "  |  SNAP ON" : "");
     ui.rect(vx + 6 * s, vy + 6 * s, ui.textW(buf) + 8 * s, 11 * s, theme::bgDark, 0.6f);
     ui.label(vx + 10 * s, vy + 8 * s, buf, theme::text);
-    if (claude.connected) {
-        bool busy = claude.busy || claudeFlash > 0;
-        std::string t = claude.here ? (busy ? "CLAUDE: " + claude.lastAction : "CLAUDE IS CONNECTED")
-                                    : "CLAUDE IS ON " + (claude.project.empty() ? std::string("NO PROJECT") : claude.project);
+    if (claude.connected || claudeWasOn) {
+        bool busy = claude.connected && claude.here && (claude.busy || claudeFlash > 0);
+        std::string t = !claude.connected ? std::string("CLAUDE DISCONNECTED")
+                        : claude.here ? (busy ? "CLAUDE: " + claude.lastAction : "CLAUDE IS CONNECTED")
+                                      : "CLAUDE IS ON " + (claude.project.empty() ? std::string("NO PROJECT") : claude.project);
         float bw = 9 * s + ui.textW(t.c_str()) + 8 * s;
         drawClaudeBadge(vx + vw - bw - 6 * s, vy + 6 * s, 11 * s, false);
     }
@@ -1572,22 +1573,29 @@ void Editor::drawTopBar() {
     if (btn("undo", "<-")) undo();
     if (btn("redo", "->")) redo();
 
-    // test buttons above the properties, and the Claude light on the right
-    bool roomy = rightW >= 215 * s;
-    const char* pt = roomy ? "> TEST  F5" : "> TEST";
-    const char* ht = roomy ? "TEST HERE  F6" : "HERE";
-    float pw = ui.textW(pt) + 14 * s, hw = ui.textW(ht) + 14 * s;
-    float badge = claude.connected ? 9 * s + ui.textW("AI") + 8 * s : 0;
+    // TEST with a menu arrow (TEST HERE), above the properties; the AI light on the right
+    const char* pt = rightW >= 150 * s ? "> TEST  F5" : "> TEST";
+    float pw = ui.textW(pt) + 14 * s, aw = 11 * s;
+    float badge = 9 * s + ui.textW("AI") + 8 * s;
     float px = winW - rightW + 4 * s;
     if (px < x) px = x;
     if (ui.button("play", px, y, pw, h, pt, false, &theme::play)) startPlay();
-    static const vec3 here{0.22f, 0.55f, 0.32f};
-    if (ui.button("playhere", px + pw + 2 * s, y, hw, h, ht, false, &here)) startPlay(true);
-    if (claude.connected && px + pw + hw + 6 * s + badge < winW) drawClaudeBadge(winW - badge - 4 * s, y, h, true);
+    static const vec3 arrowCol{0.22f, 0.58f, 0.32f};
+    if (ui.button("playmenu", px + pw + s * 0.5f, y, aw, h, "v", menu.open && menu.target == -99, &arrowCol)) {
+        menu.items = {"TEST       F5", "TEST HERE  F6"};
+        menu.target = -99;
+        menu.w = ui.textW("TEST HERE  F6") + 16 * s;
+        menu.h = 2 * s + 2 * ui.rowH() + 2 * s;
+        menu.x = std::fmin(px, winW - menu.w - 2);
+        menu.y = y + h + s;
+        menu.open = true;
+    }
+    if (px + pw + aw + 6 * s + badge < winW) drawClaudeBadge(winW - badge - 4 * s, y, h, true);
 }
 
 void Editor::refreshClaude() {
     claude = mcpstatus::read(hasProject ? project.folder : "");
+    if (claude.connected) claudeWasOn = true;
     if (claude.here && claude.actionId && claude.actionId != claudeSeen) {
         if (claudeSeen && !claude.lastAction.empty()) {
             status("CLAUDE " + claude.lastAction);
@@ -1597,13 +1605,15 @@ void Editor::refreshClaude() {
     }
 }
 
-// A small light: green = Claude is connected to this project, pulsing = it is working right now.
+// The AI light: green = Claude is connected, pulsing green = it is working, red = not connected (or the connection was lost).
 void Editor::drawClaudeBadge(float x, float y, float h, bool compact) {
     float s = ui.s;
-    bool busy = claude.busy || claudeFlash > 0;
-    vec3 col = claude.here ? (busy ? vec3(0.95f, 0.65f, 0.25f) : vec3(0.36f, 0.80f, 0.45f)) : theme::dim;
-    float pulse = busy ? 0.55f + 0.45f * std::sin((float)clock * 8.0f) : 1.0f;
+    bool on = claude.connected;
+    bool busy = on && claude.here && (claude.busy || claudeFlash > 0);
+    vec3 col = on ? vec3(0.36f, 0.82f, 0.45f) : vec3(0.92f, 0.30f, 0.30f);
+    float pulse = busy ? 0.45f + 0.55f * (0.5f + 0.5f * std::sin((float)clock * 7.0f)) : 1.0f;
     std::string t = compact ? "AI"
+                            : !on ? std::string("CLAUDE DISCONNECTED")
                             : (claude.here ? (busy ? "CLAUDE: " + claude.lastAction : "CLAUDE IS CONNECTED")
                                            : "CLAUDE IS ON " + (claude.project.empty() ? std::string("NO PROJECT") : claude.project));
     float w = 9 * s + ui.textW(t.c_str()) + 8 * s;
@@ -1611,7 +1621,7 @@ void Editor::drawClaudeBadge(float x, float y, float h, bool compact) {
     ui.outline(x, y, w, h, col * (0.5f + 0.5f * pulse), s * 0.5f);
     float d = 5 * s;
     ui.rect(x + 3 * s, y + (h - d) * 0.5f, d, d, col * pulse + theme::bgDark * (1 - pulse));
-    ui.label(x + 9 * s + 2 * s, y + (h - ui.textH()) * 0.5f, t.c_str(), busy ? col : theme::text);
+    ui.label(x + 9 * s + 2 * s, y + (h - ui.textH()) * 0.5f, t.c_str(), on ? (busy ? col : theme::text) : col);
     ui.record(compact ? "claude_badge" : "claude_view_badge", x, y, w, h);
 }
 
@@ -1716,7 +1726,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
             if (dbl) {
                 select(r.id);
                 const Entity* de = scene.find(r.id);
-                if (de && de->kind == Kind::Script) openScript(r.id);  // like Roblox Studio: double-click opens the code
+                if (de && de->kind == Kind::Script) openScript(r.id);  // double-click opens the code
                 else ui.requestFocus("name");
             } else if (ctrl && !isService(r.id)) {
                 select(r.id, true);
@@ -1933,6 +1943,8 @@ void Editor::runMenuItem(const std::string& item) {
     else if (item == "PLAY SOUND") { if (Entity* e = scene.find(menu.target)) previewSound(*e); }
     else if (item == "STOP SOUND") { if (Entity* e = scene.find(menu.target)) sounds::stop(*e); }
     else if (item == "MOVE TO GUI") moveSelectedTo(GUI_SERVICE);
+    else if (item == "TEST") startPlay(false);
+    else if (item == "TEST HERE") startPlay(true);
     else if (item == "EDIT SCRIPT") openScript(menu.target);
     else if (item == "DUPLICATE") duplicateSelected();
     else if (item == "RENAME") ui.requestFocus("name");
@@ -1989,7 +2001,7 @@ void Editor::drawProperties(const plat::Input& in) {
     ui.rect(x0, y0, w, rh, theme::header);
     ui.label(x0 + p, y0 + (rh - ui.textH()) * 0.5f, "PROPERTIES", theme::text);
 
-    // what is shown: the class and name of the selection, like in Roblox Studio
+    // what is shown: the class and name of the selection
     pruneSelection();
     std::string what;
     vec3 whatCol = theme::dim;
@@ -3554,7 +3566,7 @@ void Editor::drawLiveCode(const plat::Input& in) {
     float cw = ui.textW("CLOSE  F2") + 14 * s;
     if (ui.button("lc_close", x + 8 * s + bw, by + 2 * s, cw, barH - 4 * s, "CLOSE  F2")) { liveCode = false; code.focused = false; }
     bool bad = code.hasSyntaxError();
-    const char* note = bad ? "SYNTAX ERROR - FIX IT FIRST" : "THE GAME GOES ON - APPLY RUNS THE NEW CODE";
+    const char* note = bad ? "SYNTAX ERROR - FIX IT FIRST" : "APPLY RUNS THE NEW CODE";
     ui.label(x + 16 * s + bw + cw, by + (barH - ui.textH()) * 0.5f, note, bad ? theme::danger : theme::dim);
     // the output on the left, so you see what the new code prints
     int shown = 0;

@@ -36,7 +36,7 @@ Objects with the **Spin**, **Bob** or **Collectible** behavior are always treate
 | `part.Mass` | number | Read-only |
 | `part:ApplyImpulse(vector)` | method | A push: adds `vector / Mass` to the velocity |
 
-```lua
+```slc
 -- a trap: the bridge falls when the player steps on it
 local bridge = workspace.Bridge
 bridge.Touched:Connect(function()
@@ -44,7 +44,7 @@ bridge.Touched:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a cannon that throws balls
 every(2, function()
     local ball = new("Part", workspace)
@@ -57,7 +57,7 @@ every(2, function()
 end)
 ```
 
-```lua
+```slc
 -- an explosion that blows crates away
 local center = workspace.Bomb.Position
 for crate in workspace.Crates:GetChildren() do

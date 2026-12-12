@@ -46,7 +46,7 @@ Scripts can also set `effect.Preset = "Fire"` (any preset name).
 | `effect:Clear()` | Removes every particle of the effect |
 | `effect.Enabled = false` | Stops shooting new particles |
 
-```lua
+```slc
 -- an explosion where the player clicks
 local boom = workspace.Boom      -- an Effect with the EXPLOSION preset, Rate 0
 Controls.MousePress:Connect(function()
@@ -57,7 +57,7 @@ Controls.MousePress:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a campfire you can put out with E
 local fire = workspace.Campfire.Fire
 local smoke = workspace.Campfire.Smoke
@@ -71,7 +71,7 @@ Controls.KeyPress:Connect(function(key)
 end)
 ```
 
-```lua
+```slc
 -- a pickup that bursts into sparkles
 local coin = workspace.Coin
 local sparkle = new("Effect", workspace)

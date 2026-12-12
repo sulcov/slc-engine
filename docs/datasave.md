@@ -2,7 +2,7 @@
 
 **DataSave** keeps values after the game ends: coins, the best time, unlocked levels, settings. The next time the game starts, they are still there.
 
-```lua
+```slc
 local coins = DataSave:Get("coins", 0)     -- 0 when nothing is saved yet
 coins = coins + 10
 DataSave:Set("coins", coins)
@@ -23,7 +23,7 @@ DataSave:Set("coins", coins)
 
 Keys are text. Values can be **numbers, text, true/false, lists, maps, vectors and colors**, also nested:
 
-```lua
+```slc
 DataSave:Set("best", {time = 41.7, name = "Bob"})
 DataSave:Set("checkpoint", Vector(12, 3, -40))
 DataSave:Set("unlocked", ["Level 1", "Level 2"])
@@ -51,13 +51,13 @@ Play-tests made by Claude through MCP use a temporary save and never touch the r
 
 ## Examples
 
-```lua
+```slc
 -- count how many times the game was played
 local plays = DataSave:Add("plays")
 message("Welcome back! Game number " .. plays, 3)
 ```
 
-```lua
+```slc
 -- a checkpoint: touching the flag saves the spot, starting the game puts you back there
 workspace.Flag.Touched:Connect(function()
     DataSave:Set("checkpoint", workspace.Flag.Position + Vector(0, 1, 0))
@@ -67,7 +67,7 @@ local spot = DataSave:Get("checkpoint")
 if spot then game.Player.Position = spot end
 ```
 
-```lua
+```slc
 -- the best time
 local start = time()
 workspace.Goal.Touched:Connect(function()

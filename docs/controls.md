@@ -6,7 +6,7 @@
 
 ## Events
 
-```lua
+```slc
 Controls.KeyPress:Connect(function(key)
     if key == "E" then
         print("E was pressed")
@@ -37,7 +37,7 @@ A click on a GUI button goes to the button's `Clicked` and not to `MousePress`. 
 | `Controls.TargetDistance` | number / `nil` | How far away it is, in meters |
 | `Controls.DefaultKeys` | boolean | `true` (default): **F** switches the flashlight and **R** restarts. Set it to `false` to use F and R in your own game. |
 
-```lua
+```slc
 -- hold Shift + W for a turbo
 game.Update:Connect(function(dt)
     if Controls:IsDown("Shift") and Controls:IsDown("W") then
@@ -63,7 +63,7 @@ Names don't care about upper or lower case in `IsDown` (`"e"` works too). The ev
 
 ## Examples
 
-```lua
+```slc
 -- E opens the door you look at, if you are close enough
 Controls.KeyPress:Connect(function(key)
     if key ~= "E" then return end
@@ -75,7 +75,7 @@ Controls.KeyPress:Connect(function(key)
 end)
 ```
 
-```lua
+```slc
 -- left click throws a ball where you look
 Controls.MousePress:Connect(function(button)
     if button ~= "Left" then return end
@@ -89,7 +89,7 @@ Controls.MousePress:Connect(function(button)
 end)
 ```
 
-```lua
+```slc
 -- number keys pick a color for what you look at
 local colors = {["1"] = rgb(230, 60, 60), ["2"] = rgb(60, 200, 90), ["3"] = rgb(60, 120, 240)}
 Controls.KeyPress:Connect(function(key)

@@ -1,8 +1,8 @@
 # Scripting with SLC
 
-**SLC** is the scripting language of SLC Engine, written from scratch for the engine. It is small and easy to read, and anyone who knows Lua or Roblox Luau will feel at home.
+**SLC** is the scripting language of SLC Engine, written from scratch for the engine. It is small and easy to read.
 
-```lua
+```slc
 -- make a part spin faster every time the player touches it
 local part = workspace.Spinner
 local speed = 1
@@ -26,7 +26,7 @@ Contents:
 5. [Events and timers](#5-events-and-timers)
 6. [Examples](#6-examples)
 7. [Errors and debugging](#7-errors-and-debugging)
-8. [Differences from Lua / Luau](#8-differences-from-lua--luau)
+8. [Good to know](#8-good-to-know)
 
 ---
 
@@ -83,7 +83,7 @@ Under the viewport, **OUTPUT** shows:
 
 ### Comments
 
-```lua
+```slc
 -- a comment until the end of the line
 --[[ a comment
      over several lines ]]
@@ -109,7 +109,7 @@ Only `nil` and `false` count as false in conditions. `0` and `""` count as true.
 
 ### Variables
 
-```lua
+```slc
 local score = 0          -- a local variable (visible in this block and inside it)
 local a, b = 1, 2        -- several at once
 lives = 3                -- without 'local': global for the whole script
@@ -137,7 +137,7 @@ Precedence, from lowest to highest: `or` → `and` → comparisons → `..` → 
 
 ### If
 
-```lua
+```slc
 if hp <= 0 then
     print("dead")
 elseif hp < 20 then
@@ -149,7 +149,7 @@ end
 
 ### Loops
 
-```lua
+```slc
 for i = 1, 10 do print(i) end           -- 1, 2, ..., 10
 for i = 10, 1, -2 do print(i) end       -- 10, 8, 6, 4, 2
 
@@ -167,7 +167,7 @@ end
 
 ### Functions
 
-```lua
+```slc
 function add(a, b)
     return a + b
 end
@@ -185,7 +185,7 @@ print(add(2, 3), double(4))
 - A function returns **one** value (`return x`).
 - Functions remember the variables around them (closures):
 
-```lua
+```slc
 local function makeCounter()
     local n = 0
     return function()
@@ -199,7 +199,7 @@ print(nextNumber(), nextNumber())   -- 1  2
 
 ### Lists
 
-```lua
+```slc
 local fruits = ["apple", "pear"]
 fruits:push("plum")            -- add to the end
 print(fruits[1], #fruits)      -- apple  3
@@ -224,7 +224,7 @@ Reading past the end gives `nil`. Writing to position `#list + 1` adds an item.
 
 ### Maps
 
-```lua
+```slc
 local player = {name = "Bob", hp = 100}
 player.hp -= 10
 player["coins"] = 5
@@ -241,7 +241,7 @@ print(player:has("coins"), player:keys())
 
 Maps can hold functions, which gives simple objects. `obj:method()` passes the map as `self`:
 
-```lua
+```slc
 local door = {open = false}
 function door:toggle()
     self.open = not self.open
@@ -251,7 +251,7 @@ door:toggle()
 
 ### Text
 
-```lua
+```slc
 local s = "Hello"
 print(#s, s:upper(), s:lower(), s:sub(2, 4), s[1])   -- 5 HELLO hello ell H
 ```
@@ -307,7 +307,7 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 
 Vectors and colors can't be changed in place. `part.Position.Y = 5` is an error. Make a new one instead:
 
-```lua
+```slc
 local p = part.Position
 part.Position = Vector(p.X, 5, p.Z)
 ```
@@ -339,16 +339,16 @@ part.Position = Vector(p.X, 5, p.Z)
 
 ### Finding objects
 
-Children can be reached by name with a dot, like in Roblox:
+Children can be reached by name with a dot:
 
-```lua
+```slc
 local crate = workspace.Crates["Crate 1"]   -- names with spaces: use [ ]
 local lamp = workspace.Lamp
 ```
 
 If no child has that name, you get an error. Use `FindFirstChild` when the object might not exist:
 
-```lua
+```slc
 local door = workspace:FindFirstChild("Door")
 if door then door.Visible = false end
 ```
@@ -379,7 +379,7 @@ Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChi
 
 Moving objects between **GameStorage** and **Workspace** is how you spawn and hide things:
 
-```lua
+```slc
 local enemy = game.GameStorage.Enemy:Clone()
 enemy.Parent = workspace           -- now it's in the world
 -- ...
@@ -427,7 +427,7 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 
 `SoundFile`, `Volume`, `Pitch`, `Looped`, `Autoplay`, `Range`, `Playing`, `Paused` (read-only), `TimePosition`, `TimeLength` (read-only). Methods `:Play()`, `:Stop()`, `:Pause()`, `:Resume()`. Event `Ended`. Details and examples: [Sound](sound.md).
 
-```lua
+```slc
 workspace.Music.Volume = 0.3
 workspace.Explosion:Play()
 ```
@@ -436,7 +436,7 @@ workspace.Explosion:Play()
 
 `Enabled`, `Rate`, `Burst`, `Limit`, `Area`, `LifeMin`, `LifeMax`, `SpeedMin`, `SpeedMax`, `Direction`, `Spread`, `Gravity`, `Drag`, `Look`, `Glow`, `StartSize`, `EndSize`, `StartOpacity`, `EndOpacity`, `StartColor`, `EndColor`, `Position`, `Count` (read-only), `Preset` (set only). Methods `:Emit(count)` and `:Clear()`. Details: [VFX maker](vfx.md).
 
-```lua
+```slc
 workspace.Torch.Fire.Enabled = false
 workspace.Boom:Emit(60)
 ```
@@ -445,7 +445,7 @@ workspace.Boom:Emit(60)
 
 Keyboard and mouse: [Controls](controls.md). Saving progress: [DataSave](datasave.md).
 
-```lua
+```slc
 Controls.KeyPress:Connect(function(key) print(key) end)
 DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 ```
@@ -454,7 +454,7 @@ DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 
 Frame, TextLabel, TextButton and ImageLabel: `Position`, `PositionScale`, `Size`, `SizeScale`, `AnchorPoint` (vectors, x and y), `Visible`, `BackgroundColor`, `BackgroundOpacity`, `BorderSize`, `BorderColor`, `AbsolutePosition`, `AbsoluteSize` (read-only). Text elements add `Text`, `TextColor`, `TextSize`, `TextAlign`; ImageLabel adds `Image`; TextButton has the event `Clicked`. Details and examples: [GUI](gui.md).
 
-```lua
+```slc
 gui.Score.Text = "Score: " .. points
 gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 ```
@@ -482,7 +482,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 
 `Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`.
 
-```lua
+```slc
 game.Lighting.Preset = "Night"
 game.Lighting.FogDensity = 0.08
 ```
@@ -514,7 +514,7 @@ Speeds set by scripts are kept when the player respawns.
 
 ### Events
 
-```lua
+```slc
 local connection = part.Touched:Connect(function(player)
     print("touched!")
 end)
@@ -535,7 +535,7 @@ connection:Disconnect()   -- stop listening
 
 ### Timers
 
-```lua
+```slc
 after(2, function() print("two seconds later") end)
 
 local t = every(0.5, function() print("tick") end)
@@ -550,7 +550,7 @@ There is **no `wait()`** in SLC. Use `after` and `every` instead. Scripts never 
 
 ### A door that opens with a button
 
-```lua
+```slc
 local door = workspace.Door
 local button = workspace.Button
 
@@ -567,7 +567,7 @@ end)
 
 ### A jump pad
 
-```lua
+```slc
 workspace.JumpPad.Touched:Connect(function(player)
     player.Velocity = Vector(0, 18, 0)
 end)
@@ -575,7 +575,7 @@ end)
 
 ### A moving platform
 
-```lua
+```slc
 local platform = workspace.Lift
 local start = platform.Position
 
@@ -587,7 +587,7 @@ end)
 
 ### Spawning enemies from GameStorage
 
-```lua
+```slc
 local template = game.GameStorage.Enemy
 local spawned = 0
 
@@ -602,7 +602,7 @@ end)
 
 ### A timer on screen
 
-```lua
+```slc
 local timeLeft = 60
 every(1, function()
     timeLeft -= 1
@@ -617,7 +617,7 @@ end)
 
 ### Building with code
 
-```lua
+```slc
 -- a staircase of 10 steps
 for i = 1, 10 do
     local step = new("Part", workspace)
@@ -650,22 +650,13 @@ Common messages:
 
 ---
 
-## 8. Differences from Lua / Luau
+## 8. Good to know
 
-If you know Roblox scripting, most things work the same. The differences:
-
-| Lua / Luau | SLC |
-|---|---|
-| Tables `{}` for lists and maps | Lists `[1, 2, 3]`, maps `{a = 1}` |
-| `for i, v in ipairs(t)` / `pairs(t)` | `for i, v in list do` / `for k, v in map do` |
-| `wait(2)` | `after(2, function() ... end)` |
-| `Vector3.new(x, y, z)` | `Vector(x, y, z)` |
-| `Color3.new(r, g, b)` / `Color3.fromRGB(...)` | `Color(r, g, b)` / `rgb(...)` |
-| `Instance.new("Part")` | `new("Part")` |
-| `game:GetService("Workspace")` | `game.Workspace` |
-| `RunService.Heartbeat` | `game.Update` |
-| `~=` | `!=` (`~=` works too) |
-| Undefined variable = `nil` | Undefined variable = error |
-| Multiple return values | One return value |
-| — | `continue`, `+=`, `-=`, `*=`, `/=` |
-| `table.insert(t, v)` | `list:push(v)` |
+- **Lists** are written `[1, 2, 3]` and **maps** `{a = 1}`. Lists start at position 1.
+- There is no `wait()`: use `after(seconds, function() ... end)` or `every(...)`.
+- Using a variable that was never set is an **error** (it catches typos), not a silent `nil`.
+- A function returns **one value**. Return a list or a map for more.
+- `continue`, `+=`, `-=`, `*=`, `/=` exist.
+- Not equal is `!=` (`~=` works too).
+- `list:push(v)` adds to a list.
+- Vectors and colors are made with `Vector(x, y, z)`, `Color(r, g, b)` and `rgb(r, g, b)`; objects with `new("Part")`.

@@ -946,7 +946,10 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.edCam.yaw = 1.0f;
         ed.edCam.pitch = -0.3f;
         t.frame(1);
-        clickId("playhere");
+        clickId("playmenu");
+        t.check(ed.menuOpen(), "the arrow next to TEST opens its menu");
+        t.shot("27b_test_menu");
+        clickId("menu:TEST HERE");
         t.frame(2);
         const Player& pl = ed.playerState();
         std::printf("  test here: player at %.2f %.2f %.2f\n", pl.pos.x, pl.pos.y, pl.pos.z);
@@ -1177,6 +1180,9 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         std::remove(beat.c_str());
         ed.refreshClaude();
         t.check(!ed.claudeState().connected, "no heartbeat: not connected");
+        t.frame(2);
+        t.check(ed.uiState().rectOf("claude_view_badge", br), "a lost connection shows a red warning");
+        t.shot("32_claude_lost");
     }
     lclick("home");
 

@@ -79,7 +79,7 @@ The player can still walk with the keys while the mouse is free.
 
 `gui` is a shortcut for `game.GUI`.
 
-```lua
+```slc
 -- a score in the top-right corner
 local score = new("TextLabel")
 score.Text = "Score: 0"
@@ -98,7 +98,7 @@ workspace.Coin.Touched:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a start menu: the game waits until START is clicked
 local menu = gui.Menu                  -- a Frame with a TextButton "Start" inside
 game.Player.MouseFree = true
@@ -110,7 +110,7 @@ menu.Start.Clicked:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a health bar: "Bar" is a Frame inside the Frame "Health"
 local health = 100
 local function hurt(amount)
@@ -142,4 +142,4 @@ align 1
 end
 ```
 
-`gpos` and `gsize` are *scale-x offset-x scale-y offset-y*, like Roblox's `UDim2`. The GUI service has the parent id `-4`.
+`gpos` and `gsize` are *scale-x offset-x scale-y offset-y*. The GUI service has the parent id `-4`.

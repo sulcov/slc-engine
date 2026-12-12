@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.10.0**.
+This documentation describes **version 0.10.1**.
 
 ## Contents
 
@@ -41,7 +41,7 @@ This documentation describes **version 0.10.0**.
 ## Core ideas in one minute
 
 - Every game is a **project**: a folder with its scenes and assets. The **launcher** lists your projects and keeps the engine up to date.
-- A **scene** is a tree of objects, like in Roblox Studio.
+- A **scene** is a tree of objects.
 - At the top are four **services**:
   - **Workspace** is the 3D world. Everything inside it is drawn and takes part in the game.
   - **Lighting** holds the global light settings: sun, sky, fog and shadows.
@@ -280,7 +280,7 @@ Blender uses Z-up by default. The exporter's **Forward −Z, Up Y** setting give
 
 ## Events
 
-```lua
+```slc
 Controls.KeyPress:Connect(function(key)
     if key == "E" then
         print("E was pressed")
@@ -311,7 +311,7 @@ A click on a GUI button goes to the button's `Clicked` and not to `MousePress`. 
 | `Controls.TargetDistance` | number / `nil` | How far away it is, in meters |
 | `Controls.DefaultKeys` | boolean | `true` (default): **F** switches the flashlight and **R** restarts. Set it to `false` to use F and R in your own game. |
 
-```lua
+```slc
 -- hold Shift + W for a turbo
 game.Update:Connect(function(dt)
     if Controls:IsDown("Shift") and Controls:IsDown("W") then
@@ -337,7 +337,7 @@ Names don't care about upper or lower case in `IsDown` (`"e"` works too). The ev
 
 ## Examples
 
-```lua
+```slc
 -- E opens the door you look at, if you are close enough
 Controls.KeyPress:Connect(function(key)
     if key ~= "E" then return end
@@ -349,7 +349,7 @@ Controls.KeyPress:Connect(function(key)
 end)
 ```
 
-```lua
+```slc
 -- left click throws a ball where you look
 Controls.MousePress:Connect(function(button)
     if button ~= "Left" then return end
@@ -363,7 +363,7 @@ Controls.MousePress:Connect(function(button)
 end)
 ```
 
-```lua
+```slc
 -- number keys pick a color for what you look at
 local colors = {["1"] = rgb(230, 60, 60), ["2"] = rgb(60, 200, 90), ["3"] = rgb(60, 120, 240)}
 Controls.KeyPress:Connect(function(key)
@@ -380,7 +380,7 @@ end)
 
 **DataSave** keeps values after the game ends: coins, the best time, unlocked levels, settings. The next time the game starts, they are still there.
 
-```lua
+```slc
 local coins = DataSave:Get("coins", 0)     -- 0 when nothing is saved yet
 coins = coins + 10
 DataSave:Set("coins", coins)
@@ -401,7 +401,7 @@ DataSave:Set("coins", coins)
 
 Keys are text. Values can be **numbers, text, true/false, lists, maps, vectors and colors**, also nested:
 
-```lua
+```slc
 DataSave:Set("best", {time = 41.7, name = "Bob"})
 DataSave:Set("checkpoint", Vector(12, 3, -40))
 DataSave:Set("unlocked", ["Level 1", "Level 2"])
@@ -429,13 +429,13 @@ Play-tests made by Claude through MCP use a temporary save and never touch the r
 
 ## Examples
 
-```lua
+```slc
 -- count how many times the game was played
 local plays = DataSave:Add("plays")
 message("Welcome back! Game number " .. plays, 3)
 ```
 
-```lua
+```slc
 -- a checkpoint: touching the flag saves the spot, starting the game puts you back there
 workspace.Flag.Touched:Connect(function()
     DataSave:Set("checkpoint", workspace.Flag.Position + Vector(0, 1, 0))
@@ -445,7 +445,7 @@ local spot = DataSave:Get("checkpoint")
 if spot then game.Player.Position = spot end
 ```
 
-```lua
+```slc
 -- the best time
 local start = time()
 workspace.Goal.Touched:Connect(function()
@@ -689,7 +689,7 @@ Moving an object to GameStorage removes it from the world immediately (and from 
 
 In a script, an object is moved by setting its `Parent`:
 
-```lua
+```slc
 local enemy = game.GameStorage.Enemy:Clone()
 enemy.Parent = workspace
 ```
@@ -702,7 +702,7 @@ See [Scripting with SLC](scripting.md).
         std::string t;
         t += R"SLCDOC(# Gameplay
 
-Press `F5` or **TEST** to test the scene in first person (`F6` / **TEST HERE** starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
+Press `F5` or **TEST** to test the scene in first person (`F6`, or the arrow next to TEST → **TEST HERE**, starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
 
 ## Player controls
 
@@ -811,7 +811,7 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 +------------------------------------------------------------------------+
 ```
 
-- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo, **TEST** and **TEST HERE**.
+- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo, **TEST** (its arrow has **TEST HERE**) and the **AI** light.
 - **Insert** (left): buttons that add objects to the scene.
 - **Viewport** (middle): the 3D view of Workspace. When a script is open, tabs above it switch between the scene and the code.
 - **Output** (middle, bottom): what scripts print, and their errors.
@@ -828,7 +828,7 @@ Every panel can be **resized**: drag the border between two panels. See [Editor 
 3. **Add some platforms.** Add more cubes and drag the colored arrows to move them. Press `R` and drag to resize, `E` to rotate.
 4. **Add a goal.** Click **GOAL** and place it on the highest platform.
 5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Click **LIGHT** in Insert to add lamps, and set their **Color** and **Brightness**.
-6. **Test.** Press `F5` or the green **TEST** button (`F6` / **TEST HERE** starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
+6. **Test.** Press `F5` or the green **TEST** button (`F6`, or the arrow next to it → **TEST HERE**, starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
 7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
 8. **Script it.** Click **SCRIPT**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).
 
@@ -919,7 +919,7 @@ The player can still walk with the keys while the mouse is free.
 
 `gui` is a shortcut for `game.GUI`.
 
-```lua
+```slc
 -- a score in the top-right corner
 local score = new("TextLabel")
 score.Text = "Score: 0"
@@ -938,7 +938,7 @@ workspace.Coin.Touched:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a start menu: the game waits until START is clicked
 local menu = gui.Menu                  -- a Frame with a TextButton "Start" inside
 game.Player.MouseFree = true
@@ -950,7 +950,7 @@ menu.Start.Clicked:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a health bar: "Bar" is a Frame inside the Frame "Health"
 local health = 100
 local function hurt(amount)
@@ -982,7 +982,7 @@ align 1
 end
 ```
 
-`gpos` and `gsize` are *scale-x offset-x scale-y offset-y*, like Roblox's `UDim2`. The GUI service has the parent id `-4`.
+`gpos` and `gsize` are *scale-x offset-x scale-y offset-y*. The GUI service has the parent id `-4`.
 )SLCDOC";
         list.push_back({"gui", t});
     }
@@ -1289,7 +1289,12 @@ Add this to `claude_desktop_config.json` (or any MCP client's configuration), wi
 
 `SLCEngine.exe --mcp` starts the engine without a window and talks to Claude through its standard input and output. It uses the same projects as the launcher (the list in `launcher.ini`) and starts with the **project you used last**. Claude can switch to another project, or create a new one.
 
-- **A light shows when Claude is connected.** In the editor, **AI** in the top-right corner and a badge in the view say *CLAUDE IS CONNECTED* (green). While Claude works on your project the badge turns orange and shows what it is doing, for example *CLAUDE: added #16 Workspace/Tower*; the status bar shows it too. If Claude works on another project, the badge says which. The launcher shows *CLAUDE CONNECTED* under the CLAUDE (AI) button.
+- **The AI light shows the connection.** In the editor's top-right corner, **AI** is:
+  - **green** when Claude is connected,
+  - **pulsing green** while Claude is working on your project; a badge in the view and the status bar show what it is doing, for example *CLAUDE: added #16 Workspace/Tower*,
+  - **red** when Claude isn't connected. If the connection is lost (Claude was closed, or something went wrong), the view also shows *CLAUDE DISCONNECTED* in red.
+  
+  If Claude works on another project, the badge says which. The launcher shows *AI CONNECTED* (green) or *AI NOT CONNECTED* (red) under the CLAUDE (AI) button.
 - **Every change is saved at once.** If the project is open in the editor, the editor loads the change automatically. The status bar says *"UPDATED FROM DISK"*.
 - **Ctrl+Z in the editor** undoes a change Claude made. Claude can also undo its own last change.
 - **Your unsaved work is safe:** if you have unsaved changes when Claude changes the file, the editor doesn't load over them. It shows a warning instead. Save to keep yours, or click **OPEN** to load Claude's version.
@@ -1546,7 +1551,7 @@ Objects with the **Spin**, **Bob** or **Collectible** behavior are always treate
 | `part.Mass` | number | Read-only |
 | `part:ApplyImpulse(vector)` | method | A push: adds `vector / Mass` to the velocity |
 
-```lua
+```slc
 -- a trap: the bridge falls when the player steps on it
 local bridge = workspace.Bridge
 bridge.Touched:Connect(function()
@@ -1554,7 +1559,7 @@ bridge.Touched:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a cannon that throws balls
 every(2, function()
     local ball = new("Part", workspace)
@@ -1567,7 +1572,7 @@ every(2, function()
 end)
 ```
 
-```lua
+```slc
 -- an explosion that blows crates away
 local center = workspace.Bomb.Position
 for crate in workspace.Crates:GetChildren() do
@@ -1737,9 +1742,9 @@ Version 1 scenes (SLC Engine 0.1–0.2) are still supported. They have no classe
         std::string t;
         t += R"SLCDOC(# Scripting with SLC
 
-**SLC** is the scripting language of SLC Engine, written from scratch for the engine. It is small and easy to read, and anyone who knows Lua or Roblox Luau will feel at home.
+**SLC** is the scripting language of SLC Engine, written from scratch for the engine. It is small and easy to read.
 
-```lua
+```slc
 -- make a part spin faster every time the player touches it
 local part = workspace.Spinner
 local speed = 1
@@ -1763,7 +1768,7 @@ Contents:
 5. [Events and timers](#5-events-and-timers)
 6. [Examples](#6-examples)
 7. [Errors and debugging](#7-errors-and-debugging)
-8. [Differences from Lua / Luau](#8-differences-from-lua--luau)
+8. [Good to know](#8-good-to-know)
 
 ---
 
@@ -1820,7 +1825,7 @@ Under the viewport, **OUTPUT** shows:
 
 ### Comments
 
-```lua
+```slc
 -- a comment until the end of the line
 --[[ a comment
      over several lines ]]
@@ -1846,7 +1851,7 @@ Only `nil` and `false` count as false in conditions. `0` and `""` count as true.
 
 ### Variables
 
-```lua
+```slc
 local score = 0          -- a local variable (visible in this block and inside it)
 local a, b = 1, 2        -- several at once
 lives = 3                -- without 'local': global for the whole script
@@ -1874,7 +1879,7 @@ Precedence, from lowest to highest: `or` → `and` → comparisons → `..` → 
 
 ### If
 
-```lua
+```slc
 if hp <= 0 then
     print("dead")
 elseif hp < 20 then
@@ -1886,7 +1891,7 @@ end
 
 ### Loops
 
-```lua
+```slc
 for i = 1, 10 do print(i) end           -- 1, 2, ..., 10
 for i = 10, 1, -2 do print(i) end       -- 10, 8, 6, 4, 2
 
@@ -1904,7 +1909,7 @@ end
 
 ### Functions
 
-```lua
+```slc
 function add(a, b)
     return a + b
 end
@@ -1922,7 +1927,7 @@ print(add(2, 3), double(4))
 - A function returns **one** value (`return x`).
 - Functions remember the variables around them (closures):
 
-```lua
+```slc
 local function makeCounter()
     local n = 0
     return function()
@@ -1936,7 +1941,7 @@ print(nextNumber(), nextNumber())   -- 1  2
 
 ### Lists
 
-```lua
+```slc
 local fruits = ["apple", "pear"]
 fruits:push("plum")            -- add to the end
 print(fruits[1], #fruits)      -- apple  3
@@ -1961,7 +1966,7 @@ Reading past the end gives `nil`. Writing to position `#list + 1` adds an item.
 
 ### Maps
 
-```lua
+```slc
 local player = {name = "Bob", hp = 100}
 player.hp -= 10
 player["coins"] = 5
@@ -1978,7 +1983,7 @@ print(player:has("coins"), player:keys())
 
 Maps can hold functions, which gives simple objects. `obj:method()` passes the map as `self`:
 
-```lua
+```slc
 local door = {open = false}
 function door:toggle()
     self.open = not self.open
@@ -1988,7 +1993,7 @@ door:toggle()
 
 ### Text
 
-```lua
+```slc
 local s = "Hello"
 print(#s, s:upper(), s:lower(), s:sub(2, 4), s[1])   -- 5 HELLO hello ell H
 ```
@@ -2044,7 +2049,7 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 
 Vectors and colors can't be changed in place. `part.Position.Y = 5` is an error. Make a new one instead:
 
-```lua
+```slc
 local p = part.Position
 part.Position = Vector(p.X, 5, p.Z)
 ```
@@ -2076,16 +2081,16 @@ part.Position = Vector(p.X, 5, p.Z)
 
 ### Finding objects
 
-Children can be reached by name with a dot, like in Roblox:
+Children can be reached by name with a dot:
 
-```lua
+```slc
 local crate = workspace.Crates["Crate 1"]   -- names with spaces: use [ ]
 local lamp = workspace.Lamp
 ```
 
 If no child has that name, you get an error. Use `FindFirstChild` when the object might not exist:
 
-```lua
+```slc
 local door = workspace:FindFirstChild("Door")
 if door then door.Visible = false end
 ```
@@ -2094,10 +2099,10 @@ if door then door.Visible = false end
 
 | Method | Does |
 |---|---|
-)SLCDOC";
-        t += R"SLCDOC(| `obj:FindFirstChild(name)` | The child with that name, or `nil`. `obj:FindFirstChild(name, true)` also searches deeper. |
+| `obj:FindFirstChild(name)` | The child with that name, or `nil`. `obj:FindFirstChild(name, true)` also searches deeper. |
 | `obj:GetChildren()` | List of children |
-| `obj:GetDescendants()` | List of everything inside, at any depth |
+)SLCDOC";
+        t += R"SLCDOC(| `obj:GetDescendants()` | List of everything inside, at any depth |
 | `obj:IsA(className)` | `true` if the class matches. `"BasePart"` matches Part and MeshPart. |
 | `obj:Clone()` | A copy with everything inside. Its `Parent` is `nil` until you set it. |
 | `obj:Destroy()` | Removes the object with everything inside |
@@ -2117,7 +2122,7 @@ Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChi
 
 Moving objects between **GameStorage** and **Workspace** is how you spawn and hide things:
 
-```lua
+```slc
 local enemy = game.GameStorage.Enemy:Clone()
 enemy.Parent = workspace           -- now it's in the world
 -- ...
@@ -2165,7 +2170,7 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 
 `SoundFile`, `Volume`, `Pitch`, `Looped`, `Autoplay`, `Range`, `Playing`, `Paused` (read-only), `TimePosition`, `TimeLength` (read-only). Methods `:Play()`, `:Stop()`, `:Pause()`, `:Resume()`. Event `Ended`. Details and examples: [Sound](sound.md).
 
-```lua
+```slc
 workspace.Music.Volume = 0.3
 workspace.Explosion:Play()
 ```
@@ -2174,7 +2179,7 @@ workspace.Explosion:Play()
 
 `Enabled`, `Rate`, `Burst`, `Limit`, `Area`, `LifeMin`, `LifeMax`, `SpeedMin`, `SpeedMax`, `Direction`, `Spread`, `Gravity`, `Drag`, `Look`, `Glow`, `StartSize`, `EndSize`, `StartOpacity`, `EndOpacity`, `StartColor`, `EndColor`, `Position`, `Count` (read-only), `Preset` (set only). Methods `:Emit(count)` and `:Clear()`. Details: [VFX maker](vfx.md).
 
-```lua
+```slc
 workspace.Torch.Fire.Enabled = false
 workspace.Boom:Emit(60)
 ```
@@ -2183,7 +2188,7 @@ workspace.Boom:Emit(60)
 
 Keyboard and mouse: [Controls](controls.md). Saving progress: [DataSave](datasave.md).
 
-```lua
+```slc
 Controls.KeyPress:Connect(function(key) print(key) end)
 DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 ```
@@ -2192,7 +2197,7 @@ DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 
 Frame, TextLabel, TextButton and ImageLabel: `Position`, `PositionScale`, `Size`, `SizeScale`, `AnchorPoint` (vectors, x and y), `Visible`, `BackgroundColor`, `BackgroundOpacity`, `BorderSize`, `BorderColor`, `AbsolutePosition`, `AbsoluteSize` (read-only). Text elements add `Text`, `TextColor`, `TextSize`, `TextAlign`; ImageLabel adds `Image`; TextButton has the event `Clicked`. Details and examples: [GUI](gui.md).
 
-```lua
+```slc
 gui.Score.Text = "Score: " .. points
 gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 ```
@@ -2220,7 +2225,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 
 `Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`.
 
-```lua
+```slc
 game.Lighting.Preset = "Night"
 game.Lighting.FogDensity = 0.08
 ```
@@ -2252,7 +2257,7 @@ Speeds set by scripts are kept when the player respawns.
 
 ### Events
 
-```lua
+```slc
 local connection = part.Touched:Connect(function(player)
     print("touched!")
 end)
@@ -2273,7 +2278,7 @@ connection:Disconnect()   -- stop listening
 
 ### Timers
 
-```lua
+```slc
 after(2, function() print("two seconds later") end)
 
 local t = every(0.5, function() print("tick") end)
@@ -2288,7 +2293,7 @@ There is **no `wait()`** in SLC. Use `after` and `every` instead. Scripts never 
 
 ### A door that opens with a button
 
-```lua
+```slc
 local door = workspace.Door
 local button = workspace.Button
 
@@ -2305,7 +2310,7 @@ end)
 
 ### A jump pad
 
-```lua
+```slc
 workspace.JumpPad.Touched:Connect(function(player)
     player.Velocity = Vector(0, 18, 0)
 end)
@@ -2313,7 +2318,7 @@ end)
 
 ### A moving platform
 
-```lua
+```slc
 local platform = workspace.Lift
 local start = platform.Position
 
@@ -2325,7 +2330,7 @@ end)
 
 ### Spawning enemies from GameStorage
 
-```lua
+```slc
 local template = game.GameStorage.Enemy
 local spawned = 0
 
@@ -2340,7 +2345,7 @@ end)
 
 ### A timer on screen
 
-```lua
+```slc
 local timeLeft = 60
 every(1, function()
     timeLeft -= 1
@@ -2355,7 +2360,7 @@ end)
 
 ### Building with code
 
-```lua
+```slc
 -- a staircase of 10 steps
 for i = 1, 10 do
     local step = new("Part", workspace)
@@ -2388,25 +2393,16 @@ Common messages:
 
 ---
 
-## 8. Differences from Lua / Luau
+## 8. Good to know
 
-If you know Roblox scripting, most things work the same. The differences:
-
-| Lua / Luau | SLC |
-|---|---|
-| Tables `{}` for lists and maps | Lists `[1, 2, 3]`, maps `{a = 1}` |
-| `for i, v in ipairs(t)` / `pairs(t)` | `for i, v in list do` / `for k, v in map do` |
-| `wait(2)` | `after(2, function() ... end)` |
-| `Vector3.new(x, y, z)` | `Vector(x, y, z)` |
-| `Color3.new(r, g, b)` / `Color3.fromRGB(...)` | `Color(r, g, b)` / `rgb(...)` |
-| `Instance.new("Part")` | `new("Part")` |
-| `game:GetService("Workspace")` | `game.Workspace` |
-| `RunService.Heartbeat` | `game.Update` |
-| `~=` | `!=` (`~=` works too) |
-| Undefined variable = `nil` | Undefined variable = error |
-| Multiple return values | One return value |
-| — | `continue`, `+=`, `-=`, `*=`, `/=` |
-| `table.insert(t, v)` | `list:push(v)` |
+- **Lists** are written `[1, 2, 3]` and **maps** `{a = 1}`. Lists start at position 1.
+- There is no `wait()`: use `after(seconds, function() ... end)` or `every(...)`.
+- Using a variable that was never set is an **error** (it catches typos), not a silent `nil`.
+- A function returns **one value**. Return a list or a map for more.
+- `continue`, `+=`, `-=`, `*=`, `/=` exist.
+- Not equal is `!=` (`~=` works too).
+- `list:push(v)` adds to a list.
+- Vectors and colors are made with `Vector(x, y, z)`, `Color(r, g, b)` and `rgb(r, g, b)`; objects with `new("Part")`.
 )SLCDOC";
         list.push_back({"scripting", t});
     }
@@ -2461,7 +2457,7 @@ Sounds in **GameStorage** don't play. A playing Sound that is moved out of Works
 | `sound:Pause()` / `sound:Resume()` | Pauses and continues |
 | `sound.Ended` | Event: the sound reached its end (not fired for looped sounds or `:Stop()`) |
 
-```lua
+```slc
 -- a coin sound when the player touches a coin
 local coin = workspace.Coin
 coin.Touched:Connect(function()
@@ -2470,7 +2466,7 @@ coin.Touched:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- music that starts again from a different song when one ends
 local songs = [workspace.Song1, workspace.Song2]
 local current = 1
@@ -2483,7 +2479,7 @@ end
 songs[1]:Play()
 ```
 
-```lua
+```slc
 -- a sound made by code: a beep that gets higher with every crystal
 local beep = new("Sound", workspace)
 beep.SoundFile = "assets/sounds/beep.wav"
@@ -2526,7 +2522,7 @@ Testing is where you find out whether your game works. SLC Engine has a few tool
 | Key | Button | What it does |
 |---|---|---|
 | `F5` | **TEST** | Plays the game from the player start |
-| `F6` | **TEST HERE** | Plays the game with the player standing **where the editor camera is**, looking the same way |
+| `F6` | **TEST HERE** (the arrow next to TEST) | Plays the game with the player standing **where the editor camera is**, looking the same way |
 | `F1` | | **Rewind**: pauses the game and lets you go back in time |
 | `F2` | | **Live code**: change scripts while the game keeps running |
 | `Esc` | | Back to the editor |
@@ -2535,7 +2531,7 @@ After a test, everything goes back to how it was in the editor, unless you **kee
 
 ## Test here
 
-Fly the editor camera to the part of the level you are working on and press `F6` (or **TEST HERE** in the top bar). The player starts on the first solid floor under the camera, facing where the camera faces. No more running through the whole level to check one jump.
+Fly the editor camera to the part of the level you are working on and press `F6` (or click the arrow next to **TEST** in the top bar and choose **TEST HERE**). The player starts on the first solid floor under the camera, facing where the camera faces. No more running through the whole level to check one jump.
 
 Scripts still start from the beginning, as in a normal test. `R` (restart) and falling off the map take the player back to the real player start.
 
@@ -2647,7 +2643,7 @@ Scripts can also set `effect.Preset = "Fire"` (any preset name).
 | `effect:Clear()` | Removes every particle of the effect |
 | `effect.Enabled = false` | Stops shooting new particles |
 
-```lua
+```slc
 -- an explosion where the player clicks
 local boom = workspace.Boom      -- an Effect with the EXPLOSION preset, Rate 0
 Controls.MousePress:Connect(function()
@@ -2658,7 +2654,7 @@ Controls.MousePress:Connect(function()
 end)
 ```
 
-```lua
+```slc
 -- a campfire you can put out with E
 local fire = workspace.Campfire.Fire
 local smoke = workspace.Campfire.Smoke
@@ -2672,7 +2668,7 @@ Controls.KeyPress:Connect(function(key)
 end)
 ```
 
-```lua
+```slc
 -- a pickup that bursts into sparkles
 local coin = workspace.Coin
 local sparkle = new("Effect", workspace)

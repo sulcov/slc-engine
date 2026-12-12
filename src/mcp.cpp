@@ -554,7 +554,7 @@ static plat::Key keyByName(std::string k) {
 
 // ---------------------------------------------------------------- tools
 
-const char* GUIDE = R"(SLC Engine is a 3D game engine with a Roblox Studio-like editor. You are connected to it through MCP.
+const char* GUIDE = R"(SLC Engine is a 3D game engine with its own editor and its own scripting language. You are connected to it through MCP.
 
 How a game is made:
 - A project is a folder with scenes (.slc). The scene is a tree under four services: Workspace (the 3D world),
@@ -563,7 +563,7 @@ How a game is made:
   and the GUI classes Frame, TextLabel, TextButton, ImageLabel.
 - Units are meters; Y is up; rotations are degrees; colors are [r, g, b] from 0 to 1 (or "#rrggbb").
   A 1x1x1 cube standing on the ground (top at y = 0) has Position y = 0.5. The player is 1.75 m tall and jumps ~1.2 m.
-- Scripts are written in SLC, the engine's own Lua-like language (read_docs "scripting" before writing one).
+- Scripts are written in SLC, the engine's own language (read_docs "scripting" before writing one).
   Every enabled Script in Workspace or GUI runs when the game starts; it reacts through events (part.Touched,
   button.Clicked, game.Update) and timers (after, every). There is no wait().
 - Parts are Frozen by default. Set Frozen = false for objects that should fall and be pushed.
@@ -571,7 +571,7 @@ How a game is made:
   Controls.Target = what the crosshair points at). Saving progress: DataSave:Set("coins", 10) / DataSave:Get("coins", 0).
 - Effect objects are particle effects (fire, smoke, sparks...): set Preset = "Fire" etc., or tune Rate, LifeMin/Max,
   SpeedMin/Max, Spread, StartColor/EndColor... effect:Emit(30) shoots a burst. Read read_docs "vfx".
-- Names in this engine are its own (Controls, DataSave, Effect...), not Roblox's: check read_docs before guessing.
+- Names in this engine are its own (Controls, DataSave, Effect...): check read_docs before guessing any name.
 
 Good workflow:
 1. get_scene to see what exists (ids and paths like "Workspace/Crates/Crate 1" refer to objects).

@@ -212,12 +212,14 @@ void Launcher::drawSidebar(float w) {
         claudeOnline = inf.connected;
         claudeOnProject = inf.project;
     }
-    if (claudeOnline) {
+    {
+        // the AI light: green = connected, red = not connected
         y += bh + 4 * s;
-        float pulse = 0.6f + 0.4f * std::sin((float)clock * 4.0f);
-        ui.rect(14 * s, y + 4 * s, 5 * s, 5 * s, green * pulse);
-        ui.label(23 * s, y + 3 * s, "CLAUDE CONNECTED", green);
-        if (!claudeOnProject.empty()) ui.label(23 * s, y + 13 * s, fit(ui, claudeOnProject, w - 30 * s).c_str(), theme::dim);
+        static const vec3 red{0.92f, 0.30f, 0.30f};
+        const vec3& c = claudeOnline ? green : red;
+        ui.rect(14 * s, y + 4 * s, 5 * s, 5 * s, c);
+        ui.label(23 * s, y + 3 * s, claudeOnline ? "AI CONNECTED" : "AI NOT CONNECTED", c);
+        if (claudeOnline && !claudeOnProject.empty()) ui.label(23 * s, y + 13 * s, fit(ui, claudeOnProject, w - 30 * s).c_str(), theme::dim);
         ui.record("claude_online", 6 * s, y, w - 12 * s, 20 * s);
     }
 

@@ -2,7 +2,7 @@
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.10.0**.
+This documentation describes **version 0.10.1**.
 
 ## Contents
 
@@ -31,7 +31,7 @@ This documentation describes **version 0.10.0**.
 ## Core ideas in one minute
 
 - Every game is a **project**: a folder with its scenes and assets. The **launcher** lists your projects and keeps the engine up to date.
-- A **scene** is a tree of objects, like in Roblox Studio.
+- A **scene** is a tree of objects.
 - At the top are four **services**:
   - **Workspace** is the 3D world. Everything inside it is drawn and takes part in the game.
   - **Lighting** holds the global light settings: sun, sky, fog and shadows.
