@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.13.1] - 2026-12-12
+
+### 🐛 Fixed
+- **Claude could connect but never got an answer on Windows.** The MCP server closed its own reply channel (stdout) at start, so every answer was lost without a word. It now keeps its own copy, and if writing an answer ever fails, the reason goes to the log (stderr).
+
 ## [0.13.0] - 2026-12-12
 
 Play together! Multiplayer hosted by a player, with no server needed. 🎮
@@ -315,7 +320,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/sulcov/slc-engine/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/sulcov/slc-engine/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/sulcov/slc-engine/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/sulcov/slc-engine/compare/v0.10.1...v0.11.0

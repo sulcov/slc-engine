@@ -532,7 +532,13 @@ int processId() { return (int)GetCurrentProcessId(); }
 static HANDLE g_out = INVALID_HANDLE_VALUE, g_inH = INVALID_HANDLE_VALUE;
 
 void claimStdout() {
-    g_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    // our own copy of the stdout pipe: redirecting the C runtime's stdout below closes the original handle
+    HANDLE orig = GetStdHandle(STD_OUTPUT_HANDLE);
+    g_out = INVALID_HANDLE_VALUE;
+    if (orig != INVALID_HANDLE_VALUE && orig != nullptr &&
+        !DuplicateHandle(GetCurrentProcess(), orig, GetCurrentProcess(), &g_out, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        g_out = INVALID_HANDLE_VALUE;
+    if (g_out == INVALID_HANDLE_VALUE) std::fprintf(stderr, "SLC Engine MCP: can't keep stdout (error %lu)\n", GetLastError());
     g_inH = GetStdHandle(STD_INPUT_HANDLE);
     HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
     SetStdHandle(STD_OUTPUT_HANDLE, err);
@@ -576,7 +582,11 @@ void writeStdout(const std::string& text) {
     while (left > 0) {
         DWORD chunk = (DWORD)(left < (1u << 20) ? left : (1u << 20));
         DWORD wrote = 0;
-        if (!WriteFile(g_out, p, chunk, &wrote, nullptr) || wrote == 0) return;
+        if (!WriteFile(g_out, p, chunk, &wrote, nullptr) || wrote == 0) {
+            static int reported = 0;
+            if (reported++ < 3) std::fprintf(stderr, "SLC Engine MCP: writing to stdout failed (error %lu)\n", GetLastError());
+            return;
+        }
         p += wrote;
         left -= wrote;
     }
