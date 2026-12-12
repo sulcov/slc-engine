@@ -1,4 +1,4 @@
-// SLC Engine - hrac z vlastniho pohledu (chuze, skok, kolize, rampy, schody)
+// SLC Engine - first-person player (walking, jumping, collisions, ramps, stairs)
 #pragma once
 #include "scene.h"
 
@@ -9,7 +9,7 @@ struct PlayerInput {
 
 class Player {
 public:
-    vec3  pos{0, 0, 0};   // pozice chodidel
+    vec3  pos{0, 0, 0};   // feet position
     vec3  vel{0, 0, 0};
     float radius = 0.3f;
     float height = 1.75f;

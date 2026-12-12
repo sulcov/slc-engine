@@ -1,4 +1,4 @@
-// SLC Engine - Linux: okno (X11) a OpenGL kontext (GLX nacteny za behu)
+// SLC Engine - Linux: window (X11) and OpenGL context (GLX loaded at runtime)
 #if defined(__linux__)
 
 #include <X11/Xlib.h>
@@ -11,7 +11,7 @@
 #include <cstdio>
 #include "platform.h"
 
-// GLX deklarujeme sami, aby nebyly potreba vyvojove hlavicky OpenGL
+// GLX is declared by hand so no OpenGL dev headers are needed
 typedef struct __GLXcontextRec* GLXContext;
 typedef struct __GLXFBConfigRec* GLXFBConfig;
 typedef XID GLXDrawable;
@@ -93,7 +93,7 @@ int mapKey(KeySym k) {
 
 template <typename T> bool sym(T& out, const char* name) {
     out = (T)dlsym(g_lib, name);
-    if (!out) std::fprintf(stderr, "Chybi %s\n", name);
+    if (!out) std::fprintf(stderr, "Missing %s\n", name);
     return out != nullptr;
 }
 } // namespace
@@ -104,14 +104,14 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     (void)maximized;
     g_t0 = nowSec();
     g_lib = dlopen("libGL.so.1", RTLD_NOW | RTLD_GLOBAL);
-    if (!g_lib) { std::fprintf(stderr, "Nelze nacist libGL.so.1\n"); return false; }
+    if (!g_lib) { std::fprintf(stderr, "Cannot load libGL.so.1\n"); return false; }
     if (!sym(pChooseFBConfig, "glXChooseFBConfig") || !sym(pGetVisual, "glXGetVisualFromFBConfig") ||
         !sym(pMakeCurrent, "glXMakeCurrent") || !sym(pSwapBuffers, "glXSwapBuffers") ||
         !sym(pDestroyContext, "glXDestroyContext") || !sym(pGetProc, "glXGetProcAddressARB"))
         return false;
 
     g_dpy = XOpenDisplay(nullptr);
-    if (!g_dpy) { std::fprintf(stderr, "Nelze otevrit X display\n"); return false; }
+    if (!g_dpy) { std::fprintf(stderr, "Cannot open X display\n"); return false; }
 
     const int fbAttr[] = {
         GLX_X_RENDERABLE, True, GLX_DRAWABLE_TYPE, GLX_WINDOW_BIT, GLX_RENDER_TYPE, GLX_RGBA_BIT,
@@ -119,7 +119,7 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     };
     int count = 0;
     GLXFBConfig* fbs = pChooseFBConfig(g_dpy, DefaultScreen(g_dpy), fbAttr, &count);
-    if (!fbs || count == 0) { std::fprintf(stderr, "Zadny vhodny GLX framebuffer\n"); return false; }
+    if (!fbs || count == 0) { std::fprintf(stderr, "No suitable GLX framebuffer\n"); return false; }
     GLXFBConfig fb = fbs[0];
     XFree(fbs);
     XVisualInfo* vi = pGetVisual(g_dpy, fb);
@@ -144,7 +144,7 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     };
     g_ctx = createCtx ? createCtx(g_dpy, fb, nullptr, True, ctxAttr) : nullptr;
     if (!g_ctx || !pMakeCurrent(g_dpy, g_win, g_ctx)) {
-        std::fprintf(stderr, "Nelze vytvorit OpenGL 3.3 kontext\n");
+        std::fprintf(stderr, "Cannot create OpenGL 3.3 context\n");
         return false;
     }
     g_w = width;
@@ -276,7 +276,7 @@ void toggleFullscreen() {
     e.xclient.window = g_win;
     e.xclient.message_type = state;
     e.xclient.format = 32;
-    e.xclient.data.l[0] = 2; // prepnout
+    e.xclient.data.l[0] = 2; // toggle
     e.xclient.data.l[1] = (long)fs;
     XSendEvent(g_dpy, DefaultRootWindow(g_dpy), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
     g_fullscreen = !g_fullscreen;

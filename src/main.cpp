@@ -1,9 +1,10 @@
-// SLC Engine - vstupni bod
-//   SLCEngine.exe                 -> editor (nacte scena.slc, jinak ukazkovou scenu)
-//   SLCEngine.exe --play mapa.slc -> jen hra, bez editoru
+// SLC Engine - entry point
+//   SLCEngine.exe                 -> editor (opens scene.slc, otherwise the demo scene)
+//   SLCEngine.exe --play map.slc  -> game only, no editor
 #include "platform.h"
 #include "gl.h"
 #include "editor.h"
+#include "version.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -22,8 +23,8 @@ static bool savePPM(const std::string& path, int w, int h) {
     return true;
 }
 
-// ---------------------------------------------------------------- automaticky test (--test slozka)
-// Simuluje mys a klavesnici, kliká na tlacitka a dela snimky obrazovky.
+// ---------------------------------------------------------------- automatic test (--test folder)
+// Simulates mouse and keyboard, clicks buttons and takes screenshots.
 struct Tester {
     Editor& ed;
     std::string dir;
@@ -40,7 +41,7 @@ struct Tester {
             in.mouseY = my;
             ed.frame(in, 1.0f / 60.0f, w, h);
             plat::swapBuffers();
-            // jednorazove udalosti plati jen jeden snimek
+            // one-shot events last a single frame
             std::memset(in.pressed, 0, sizeof(in.pressed));
             std::memset(in.repeat, 0, sizeof(in.repeat));
             std::memset(in.mousePressed, 0, sizeof(in.mousePressed));
@@ -73,7 +74,7 @@ struct Tester {
     void shot(const char* name) {
         frame();
         std::string p = dir + "/" + name + ".ppm";
-        // posledni snimek je uz ve front bufferu; vykreslime znovu a precteme
+        // the last frame is already in the front buffer; render again and read it
         plat::Input dummy;
         plat::pollEvents(dummy);
         in.mouseX = mx; in.mouseY = my;
@@ -81,31 +82,31 @@ struct Tester {
         glFinish();
         savePPM(p, w, h);
         plat::swapBuffers();
-        std::printf("  snimek %s\n", p.c_str());
+        std::printf("  screenshot %s\n", p.c_str());
     }
     void check(bool ok, const char* what) {
-        std::printf("  [%s] %s\n", ok ? " OK " : "CHYBA", what);
+        std::printf("  [%s] %s\n", ok ? " OK " : "FAIL", what);
         if (!ok) ++fails;
     }
 };
 
 static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     Tester t{ed, dir, w, h};
-    std::remove("test_scena.slc");
-    ed.fileName = "test_scena";
+    std::remove("test_scene.slc");
+    ed.fileName = "test_scene";
     ed.loadOrDefault();
-    t.check(ed.scene.entities.size() == 9, "ukazkova scena ma 9 objektu");
+    t.check(ed.scene.entities.size() == 9, "demo scene has 9 objects");
     t.frame(3);
     t.shot("01_editor");
 
-    // vyber objektu klikem v hierarchii (radek 5 = Plosina)
+    // select an object by clicking in the hierarchy (row 5 = Platform)
     float s = 2;
     float rowY = 32 + 8 + 14 + 8 + 5 * (24 + 2 * s) + 8 + 24 + s;
     t.click(100, rowY + 5 * 22 + 11);
-    t.check(ed.selectedId > 0 && ed.scene.find(ed.selectedId)->name == "Plosina", "klik v hierarchii vybere Plosinu");
-    t.shot("02_vyber");
+    t.check(ed.selectedId > 0 && ed.scene.find(ed.selectedId)->name == "Platform", "clicking in the hierarchy selects Platform");
+    t.shot("02_select");
 
-    // tazeni gizmem po ose X
+    // dragging the gizmo along X
     float cx, cy, tx, ty;
     float before = ed.scene.find(ed.selectedId)->pos.x;
     if (ed.gizmoScreen(0, cx, cy, tx, ty)) {
@@ -113,85 +114,85 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
         t.drag(tx, ty, tx + dx * 1.5f, ty + dy * 1.5f);
     }
     float after = ed.scene.find(ed.selectedId)->pos.x;
-    std::printf("  plosina x: %.2f -> %.2f\n", before, after);
-    t.check(after > before + 0.5f, "gizmo posunulo objekt po ose X");
+    std::printf("  platform x: %.2f -> %.2f\n", before, after);
+    t.check(after > before + 0.5f, "gizmo moved the object along X");
 
-    // Ctrl+Z vrati posun
+    // Ctrl+Z undoes the move
     t.key(plat::KEY_Z, true);
-    t.check(std::fabs(ed.scene.find(ed.selectedId)->pos.x - before) < 0.01f, "Ctrl+Z vratilo posun");
+    t.check(std::fabs(ed.scene.find(ed.selectedId)->pos.x - before) < 0.01f, "Ctrl+Z undid the move");
 
-    // pridani krychle tlacitkem
+    // add a cube with the button
     size_t n0 = ed.scene.entities.size();
     t.click(61, 32 + 8 + 14 + 8 + 12);
-    t.check(ed.scene.entities.size() == n0 + 1, "tlacitko KRYCHLE pridalo objekt");
+    t.check(ed.scene.entities.size() == n0 + 1, "CUBE button added an object");
 
-    // prejmenovani v inspektoru
+    // rename in the inspector
     t.click(1500, 32 + 24 + 8 + 12);
     for (int i = 0; i < 12; ++i) t.type("\b");
-    t.type("Moje bedna");
+    t.type("My crate");
     t.key(plat::KEY_ENTER);
-    t.check(ed.scene.find(ed.selectedId)->name == "Moje bedna", "prejmenovani v inspektoru");
+    t.check(ed.scene.find(ed.selectedId)->name == "My crate", "rename in the inspector");
     int bednaId = ed.selectedId;
 
-    // meritko zapsanim cisla (MERITKO X)
-    float sclY = 32 + 24 + 8 + 4 * (24 + 8) + 8;  // nazev, tvar(+p), pozice, rotace -> meritko
+    // scale by typing a number (SCALE X)
+    float sclY = 32 + 24 + 8 + 4 * (24 + 8) + 8;  // name, shape(+p), position, rotation -> scale
     sclY = 32 + 24 + 8 + (24 + 8) + (24 + 16) + (24 + 8) + (24 + 8);
     t.click(1260 + 8 + 88 + 40, sclY + 12);
     for (int i = 0; i < 8; ++i) t.type("\b");
     t.type("4");
     t.key(plat::KEY_ENTER);
-    t.check(std::fabs(ed.scene.find(ed.selectedId)->scale.x - 4.0f) < 0.01f, "zapsani meritka 4");
+    t.check(std::fabs(ed.scene.find(ed.selectedId)->scale.x - 4.0f) < 0.01f, "typing scale 4");
 
-    // cervena barva z palety
-    t.shot("03_nova_bedna");
+    // red from the palette
+    t.shot("03_new_crate");
 
-    // duplikace a smazani
+    // duplicate and delete
     size_t n1 = ed.scene.entities.size();
     t.key(plat::KEY_D, true);
-    t.check(ed.scene.entities.size() == n1 + 1, "Ctrl+D duplikovalo");
+    t.check(ed.scene.entities.size() == n1 + 1, "Ctrl+D duplicated");
     t.key(plat::KEY_DELETE);
-    t.check(ed.scene.entities.size() == n1, "Delete smazal");
+    t.check(ed.scene.entities.size() == n1, "Delete removed the object");
 
-    // rezim rotace a meritka
+    // rotate and scale modes
     t.key(plat::KEY_E);
-    t.check(ed.gizmo == GizmoMode::Rotate, "klavesa E = rotace");
-    t.shot("04_rotace");
+    t.check(ed.gizmo == GizmoMode::Rotate, "E key = rotate");
+    t.shot("04_rotate");
     t.key(plat::KEY_W);
 
-    // ulozeni a nacteni
+    // save and load
     t.key(plat::KEY_S, true);
     Scene check;
-    t.check(check.load("test_scena.slc") && check.entities.size() == ed.scene.entities.size(), "ulozeni do souboru");
-    t.check(check.find(bednaId) && check.find(bednaId)->name == "Moje bedna", "nazev se ulozil");
+    t.check(check.load("test_scene.slc") && check.entities.size() == ed.scene.entities.size(), "save to file");
+    t.check(check.find(bednaId) && check.find(bednaId)->name == "My crate", "name was saved");
 
-    // prostredi noc (zrusime vyber a klikneme na sipku prostredi)
+    // night environment (deselect and click the environment arrow)
     t.key(plat::KEY_ESC);
     t.click(1600 - 8 - 24 + 2, 32 + 24 + 8 + 12);
     t.click(1600 - 8 - 24 + 2, 32 + 24 + 8 + 12);
-    t.check(ed.scene.env.preset == 2, "prostredi prepnuto na NOC");
-    t.shot("05_noc");
+    t.check(ed.scene.env.preset == 2, "environment switched to NIGHT");
+    t.shot("05_night");
     t.key(plat::KEY_Z, true);
     t.key(plat::KEY_Z, true);
 
-    // hrani
+    // play mode
     t.key(plat::KEY_F5);
-    t.check(ed.playing, "F5 spustilo hru");
+    t.check(ed.playing, "F5 started the game");
     t.frame(30);
-    t.shot("06_hra_start");
+    t.shot("06_play_start");
     t.in.down[plat::KEY_W] = true;
     t.frame(100);
     t.in.down[plat::KEY_W] = false;
     t.frame(20);
     const Player& p = ed.playerState();
-    std::printf("  hrac: %.2f %.2f %.2f\n", p.pos.x, p.pos.y, p.pos.z);
-    t.check(p.pos.z < 4.0f, "hrac dosel dopredu");
-    t.shot("07_hra_chuze");
+    std::printf("  player: %.2f %.2f %.2f\n", p.pos.x, p.pos.y, p.pos.z);
+    t.check(p.pos.z < 4.0f, "player walked forward");
+    t.shot("07_play_walk");
     size_t n2 = ed.scene.entities.size();
     t.key(plat::KEY_ESC);
-    t.check(!ed.playing && ed.scene.entities.size() == n2, "Esc vratil editor a scena je cela");
+    t.check(!ed.playing && ed.scene.entities.size() == n2, "Esc returned to the editor and the scene is intact");
 
-    std::remove("test_scena.slc");
-    std::printf("Test hotov: %d chyb\n", t.fails);
+    std::remove("test_scene.slc");
+    std::printf("Test finished: %d failures\n", t.fails);
     return t.fails;
 }
 
@@ -204,14 +205,14 @@ int main(int argc, char** argv) {
 
     bool test = !testDir.empty();
     if (!plat::createWindow("SLC Engine", 1600, 900, !test)) {
-        std::fprintf(stderr, "Nepodarilo se vytvorit okno.\n");
+        std::fprintf(stderr, "Failed to create the window.\n");
         return 1;
     }
     if (!kgl::load()) {
-        std::fprintf(stderr, "Nepodarilo se nacist OpenGL.\n");
+        std::fprintf(stderr, "Failed to load OpenGL.\n");
         return 1;
     }
-    std::printf("SLC Engine | OpenGL %s | %s\n", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
+    std::printf("SLC Engine " SLC_VERSION " | OpenGL %s | %s\n", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
 
     Editor editor;
     if (!editor.init()) return 1;
@@ -224,7 +225,7 @@ int main(int argc, char** argv) {
     }
 
     if (!playFile.empty()) {
-        // samostatna hra
+        // standalone game
         std::string f = playFile;
         if (f.size() > 4 && f.substr(f.size() - 4) == ".slc") f = f.substr(0, f.size() - 4);
         editor.fileName = f;
@@ -250,7 +251,7 @@ int main(int argc, char** argv) {
         if (w > 0 && h > 0) editor.frame(in, dt, w, h);
         plat::swapBuffers();
 
-        std::string title = "SLC Engine - " + editor.fileName + ".slc" + (editor.playing ? "  [HRA]" : "");
+        std::string title = "SLC Engine " SLC_VERSION " - " + editor.fileName + ".slc" + (editor.playing ? "  [PLAYING]" : "");
         if (title != lastTitle) { plat::setTitle(title.c_str()); lastTitle = title; }
     }
 

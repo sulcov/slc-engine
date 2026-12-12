@@ -1,4 +1,4 @@
-// SLC Engine - scena: objekty, prostredi, ukladani a nacitani (.slc)
+// SLC Engine - scene: objects, environment, saving and loading (.slc)
 #pragma once
 #include "kmath.h"
 #include "renderer.h"
@@ -8,7 +8,7 @@
 enum class Shape { Cube, Sphere, Cylinder, Pyramid, Ramp, Spawn, Count };
 enum class Behavior { None, Rotate, Bob, Collect, Lava, Goal, Count };
 
-const char* shapeName(Shape s);        // cesky nazev pro UI
+const char* shapeName(Shape s);        // display name for the UI
 const char* behaviorName(Behavior b);
 
 struct AABB {
@@ -25,28 +25,28 @@ struct Entity {
     std::string name;
     Shape       shape = Shape::Cube;
     vec3        pos;
-    vec3        rot;                  // stupne (X, Y, Z)
+    vec3        rot;                  // degrees (X, Y, Z)
     vec3        scale{1, 1, 1};
     vec3        color{0.8f, 0.8f, 0.8f};
-    bool        solid = true;         // hrac do toho narazi
+    bool        solid = true;         // the player collides with it
     bool        visible = true;
-    float       checker = 0;          // sachovnice: 0 = vypnuto, 1 = pole po metru
-    bool        glow = false;         // sviti
+    float       checker = 0;          // checker: 0 = off, 1 = one-meter tiles
+    bool        glow = false;         // glow
     Behavior    behavior = Behavior::None;
 
-    // stav behem hrani (neuklada se)
+    // play-mode state (not saved)
     vec3  basePos;
     float baseRotY = 0;
     float time = 0;
     bool  collected = false;
 
     mat4 model() const;
-    AABB bounds() const;   // osove zarovnany obal i pro otocene objekty
+    AABB bounds() const;   // axis-aligned bounds, also for rotated objects
 };
 
 struct Environment {
-    int   preset = 0;        // 0 den, 1 zapad slunce, 2 noc, 3 mlha
-    float fog = 1.0f;        // nasobic hustoty mlhy
+    int   preset = 0;        // 0 day, 1 sunset, 2 night, 3 fog
+    float fog = 1.0f;        // fog density multiplier
 };
 
 Light makeLight(const Environment& env);
@@ -59,22 +59,22 @@ public:
     Environment env;
     int nextId = 1;
 
-    Entity& add(Shape shape);                 // novy objekt s vychozim nastavenim
-    Entity& addCopy(const Entity& e);         // kopie s novym id a jmenem
+    Entity& add(Shape shape);                 // new object with default settings
+    Entity& addCopy(const Entity& e);         // copy with a new id and name
     int     indexOf(int id) const;
     Entity* find(int id);
     void    remove(int id);
     void    clear();
-    void    makeDefault();                    // ukazkova scena pro prvni spusteni
+    void    makeDefault();                    // demo scene for the first launch
 
     std::string serialize() const;
     bool        deserialize(const std::string& text);
     bool        save(const std::string& path) const;
     bool        load(const std::string& path);
 
-    // kolize pro hrace (pevne, viditelne, nesebrane objekty krome rampy a spawnu)
+    // player collisions (solid, visible, uncollected objects except ramps and spawn)
     bool collides(const AABB& box) const;
-    // paprsek z mysi: vraci index nejblizsiho objektu nebo -1
+    // mouse ray: returns the index of the nearest object or -1
     int  pick(const vec3& origin, const vec3& dir, float* outDist = nullptr) const;
     const Entity* spawn() const;
 

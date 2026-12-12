@@ -1,5 +1,5 @@
-// SLC Engine - vlastni OpenGL loader (zadna knihovna jako GLEW/GLAD)
-// Vsechny funkce, ktere engine pouziva, jsou vypsane v GL_FUNCS nize.
+// SLC Engine - custom OpenGL loader (no GLEW/GLAD)
+// Every function the engine uses is listed in GL_FUNCS below.
 #pragma once
 #include <cstddef>
 
@@ -20,7 +20,7 @@ typedef unsigned char GLboolean;
 typedef unsigned char GLubyte;
 typedef ptrdiff_t     GLsizeiptr;
 
-// Konstanty
+// Constants
 #define GL_FALSE                0
 #define GL_TRUE                 1
 #define GL_TRIANGLES            0x0004
@@ -101,13 +101,13 @@ typedef ptrdiff_t     GLsizeiptr;
     X(void,            glEnableVertexAttribArray,(GLuint)) \
     X(void,            glVertexAttribPointer,    (GLuint, GLint, GLenum, GLboolean, GLsizei, const void*))
 
-// Ukazatele na funkce jsou v namespace kgl, aby se nebily se symboly v systemovych knihovnach.
+// Function pointers live in namespace kgl so they don't clash with system library symbols.
 namespace kgl {
 #define KGL_DECLARE(ret, name, args) typedef ret (GLAPIENTRY *PFN_##name) args; extern PFN_##name name;
 GL_FUNCS(KGL_DECLARE)
 #undef KGL_DECLARE
 
-bool load();  // nacte vsechny funkce; vola se po vytvoreni okna
+bool load();  // loads every function; call after creating the window
 }
 
 using namespace kgl;

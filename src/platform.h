@@ -1,5 +1,5 @@
-// SLC Engine - rozhrani k operacnimu systemu (okno, vstup, cas)
-// Kazdy system (Windows, Linux) ma vlastni implementaci v platform_*.cpp
+// SLC Engine - operating system layer (window, input, time)
+// Each OS (Windows, Linux) has its own implementation in platform_*.cpp
 #pragma once
 #include <string>
 
@@ -18,21 +18,21 @@ enum Key {
 enum MouseButton { MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE, MOUSE_COUNT };
 
 struct Input {
-    bool  down[KEY_COUNT] = {};      // klavesa je prave drzena
-    bool  pressed[KEY_COUNT] = {};   // klavesa byla zmacknuta v tomto snimku
-    bool  repeat[KEY_COUNT] = {};    // zmacknuti vcetne automatickeho opakovani (pro psani)
+    bool  down[KEY_COUNT] = {};      // key is held down
+    bool  pressed[KEY_COUNT] = {};   // key was pressed this frame
+    bool  repeat[KEY_COUNT] = {};    // press including auto-repeat (for typing)
     bool  mouseDown[MOUSE_COUNT] = {};
     bool  mousePressed[MOUSE_COUNT] = {};
     bool  mouseReleased[MOUSE_COUNT] = {};
-    float mouseX = 0, mouseY = 0;    // pozice kurzoru v okne (pixely)
-    float mouseDX = 0, mouseDY = 0;  // pohyb mysi od minuleho snimku
-    float wheel = 0;                 // kolecko mysi (+ nahoru)
-    std::string text;                // napsane znaky ('\b' = backspace)
+    float mouseX = 0, mouseY = 0;    // cursor position in the window (pixels)
+    float mouseDX = 0, mouseDY = 0;  // mouse movement since the last frame
+    float wheel = 0;                 // mouse wheel (+ up)
+    std::string text;                // typed characters ('\b' = backspace)
 };
 
 bool   createWindow(const char* title, int width, int height, bool maximized);
 void   destroyWindow();
-bool   pollEvents(Input& in);   // vraci false, kdyz uzivatel zavrel okno
+bool   pollEvents(Input& in);   // returns false when the user closed the window
 void   requestQuit();
 void   swapBuffers();
 void   getSize(int& w, int& h);

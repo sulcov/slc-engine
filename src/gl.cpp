@@ -11,7 +11,7 @@ bool load() {
     bool ok = true;
 #define KGL_LOAD(ret, name, args) \
     name = (PFN_##name)plat::glProc(#name); \
-    if (!name) { std::fprintf(stderr, "Chybi OpenGL funkce: %s\n", #name); ok = false; }
+    if (!name) { std::fprintf(stderr, "Missing OpenGL function: %s\n", #name); ok = false; }
     GL_FUNCS(KGL_LOAD)
 #undef KGL_LOAD
     return ok;

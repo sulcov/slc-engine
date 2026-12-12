@@ -18,7 +18,7 @@ bool Player::moveAxis(const Scene& s, int axis, float amount) {
     return true;
 }
 
-// vyska povrchu rampy pod bodem p (rampy jsou otocene jen kolem Y)
+// ramp surface height under point p (ramps only rotate around Y)
 bool Player::rampSurface(const Scene& s, const vec3& p, float& surfaceY) const {
     bool found = false;
     for (const Entity& e : s.entities) {
@@ -26,7 +26,7 @@ bool Player::rampSurface(const Scene& s, const vec3& p, float& surfaceY) const {
         mat4 m = mat4::translate(e.pos) * mat4::rotateY(-e.rot.y * DEG) * mat4::scale(e.scale);
         vec3 l = m.inverse().transformPoint(p);
         if (std::fabs(l.x) > 0.5f || std::fabs(l.z) > 0.5f) continue;
-        float y = e.pos.y + (-l.z) * e.scale.y;  // mistni povrch: y = -z
+        float y = e.pos.y + (-l.z) * e.scale.y;  // local surface: y = -z
         if (p.y > y - 0.9f && p.y < y + 0.08f) {
             if (!found || y > surfaceY) surfaceY = y;
             found = true;
@@ -81,7 +81,7 @@ void Player::update(const Scene& s, const PlayerInput& in, float yaw, float dt) 
         onGround = s.collides(boxAt(pos - vec3(0, 0.02f, 0))) && vel.y <= 0;
     }
 
-    // rampy: kdyz stojime na sikme plose, drzime se jejiho povrchu
+    // ramps: when standing on a slope, stick to its surface
     float ry;
     if (vel.y <= 0 && rampSurface(s, pos, ry)) {
         vec3 np{pos.x, ry, pos.z};

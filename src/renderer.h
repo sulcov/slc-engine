@@ -1,4 +1,4 @@
-// SLC Engine - vykreslovani (shadery, meshe, obloha, cary, 2D a pismo)
+// SLC Engine - rendering (shaders, meshes, sky, lines, 2D and font)
 #pragma once
 #include "gl.h"
 #include "kmath.h"
@@ -16,17 +16,17 @@ struct Mesh {
 };
 
 Mesh meshUpload(const std::vector<Vertex>& verts, const std::vector<unsigned>& idx);
-Mesh meshBox();                  // krychle 1x1x1 se stredem v nule
-Mesh meshSphere(int segments);   // koule o prumeru 1
-Mesh meshCylinder(int segments); // valec o prumeru 1 a vysce 1
-Mesh meshPyramid();              // jehlan 1x1x1
-Mesh meshRamp();                 // klin (rampa) 1x1x1, stoupa smerem k -Z
+Mesh meshBox();                  // 1x1x1 cube centered at the origin
+Mesh meshSphere(int segments);   // sphere with diameter 1
+Mesh meshCylinder(int segments); // cylinder with diameter 1 and height 1
+Mesh meshPyramid();              // 1x1x1 pyramid
+Mesh meshRamp();                 // 1x1x1 wedge (ramp), rises towards -Z
 void meshFree(Mesh& m);
 
 struct Camera {
     vec3  pos{0, 1.6f, 0};
-    float yaw = 0;      // otoceni doleva/doprava (radiany)
-    float pitch = 0;    // nahoru/dolu
+    float yaw = 0;      // turn left/right (radians)
+    float pitch = 0;    // up/down
     float fov = 70.0f * PI / 180.0f;
 
     vec3 forward() const {
@@ -36,7 +36,7 @@ struct Camera {
 };
 
 struct Light {
-    vec3 sunDir     = normalize(vec3(0.4f, 0.8f, 0.3f)); // smer KE slunci
+    vec3 sunDir     = normalize(vec3(0.4f, 0.8f, 0.3f)); // direction TO the sun
     vec3 sunColor   = {1.0f, 0.95f, 0.85f};
     vec3 ambient    = {0.38f, 0.42f, 0.50f};
     vec3 skyTop     = {0.30f, 0.52f, 0.85f};
@@ -49,8 +49,8 @@ struct Light {
 
 struct DrawParams {
     vec3  tint{1, 1, 1};
-    float checker = 0.0f;   // 0 = bez sachovnice, jinak pocet poli na metr
-    float emissive = 0.0f;  // 1 = sviti samo (neni ovlivneno svetlem)
+    float checker = 0.0f;   // 0 = no checker, otherwise tiles per meter
+    float emissive = 0.0f;  // 1 = glows (not affected by lighting)
     float alpha = 1.0f;
 };
 
@@ -65,7 +65,7 @@ public:
     void shutdown();
 
     void clear(int winW, int winH, const vec3& color);
-    // 3D do obdelniku okna (x, y = levy horni roh v pixelech)
+    // 3D into a window rectangle (x, y = top-left corner in pixels)
     void begin3D(int x, int y, int w, int h, int winH, const Camera& cam, const Light& light);
     void drawSky();
     void drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p = {});
@@ -73,7 +73,7 @@ public:
     void setDepthTest(bool on);
     const mat4& viewProjection() const { return viewProj; }
 
-    // 2D prekryv pres cele okno, souradnice v pixelech
+    // 2D overlay over the whole window, pixel coordinates
     void begin2D(int winW, int winH);
     void rect2D(float x, float y, float w, float h, const vec3& color, float alpha = 1.0f);
     void text2D(float x, float y, float size, const char* text, const vec3& color, float alpha = 1.0f);
@@ -93,5 +93,5 @@ private:
     mat4   viewProj = mat4::identity();
     Camera cam;
     Light  light;
-    int    width = 1, height = 1;  // 2D: velikost okna
+    int    width = 1, height = 1;  // 2D: window size
 };

@@ -1,4 +1,4 @@
-// SLC Engine - editor sceny (jako v Unity) a rezim hrani
+// SLC Engine - scene editor (Unity-style) and play mode
 #pragma once
 #include "scene.h"
 #include "player.h"
@@ -14,7 +14,7 @@ class Editor {
 public:
     bool init();
     void shutdown();
-    // jeden snimek: zpracuje vstup, aktualizuje a vykresli
+    // one frame: handle input, update and render
     void frame(const plat::Input& in, float dt, int winW, int winH);
 
     void loadOrDefault();
@@ -23,8 +23,8 @@ public:
     void startPlay();
     void stopPlay();
 
-    bool standalone = false;     // jen hra bez editoru (--play)
-    std::string fileName = "scena";
+    bool standalone = false;     // game only, no editor (--play)
+    std::string fileName = "scene";
     Scene scene;
     int selectedId = -1;
     bool playing = false;
@@ -32,12 +32,12 @@ public:
     GizmoMode gizmo = GizmoMode::Move;
     bool snap = true;
 
-    // pro automaticky test
+    // for the automatic test
     bool gizmoScreen(int axis, float& cx, float& cy, float& tx, float& ty);
     const Player& playerState() const { return player; }
 
 private:
-    // rozlozeni
+    // layout
     float topH = 0, leftW = 0, rightW = 0, statusH = 0;
     int   vx = 0, vy = 0, vw = 1, vh = 1;     // viewport
     int   winW = 1, winH = 1;
@@ -59,12 +59,12 @@ private:
     float fpsTimer = 0;
     int   fpsFrames = 0, fps = 0;
 
-    // historie (Ctrl+Z / Ctrl+Y)
+    // history (Ctrl+Z / Ctrl+Y)
     std::vector<std::string> undoStack, redoStack;
-    std::string committed;      // posledni stav sceny ulozeny do historie
-    std::string savedState;     // stav pri poslednim ulozeni na disk
+    std::string committed;      // last scene state stored in history
+    std::string savedState;     // state at the last save to disk
 
-    // hra
+    // game
     Scene playBackup;
     Player player;
     Camera playCam;

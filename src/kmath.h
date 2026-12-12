@@ -1,4 +1,4 @@
-// SLC Engine - matematika (vektory a matice 4x4, sloupcove jako v OpenGL)
+// SLC Engine - math (vectors and 4x4 matrices, column-major like OpenGL)
 #pragma once
 #include <cmath>
 
@@ -26,7 +26,7 @@ inline float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 constexpr float PI = 3.14159265358979f;
 
 struct mat4 {
-    float m[16]; // sloupcove: m[sloupec*4 + radek]
+    float m[16]; // column-major: m[column*4 + row]
 
     static mat4 identity() {
         mat4 r{};
@@ -74,7 +74,7 @@ struct mat4 {
         r.m[1] = s;  r.m[5] = c;
         return r;
     }
-    // bod (s delenim w, takze funguje i pro projekci)
+    // point (with w divide, so it works for projections too)
     vec3 transformPoint(const vec3& p) const {
         float x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12];
         float y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13];
@@ -86,7 +86,7 @@ struct mat4 {
     float transformW(const vec3& p) const {
         return m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
     }
-    // smer (bez posunu)
+    // direction (no translation)
     vec3 transformDir(const vec3& d) const {
         return {m[0] * d.x + m[4] * d.y + m[8] * d.z,
                 m[1] * d.x + m[5] * d.y + m[9] * d.z,
@@ -115,7 +115,7 @@ struct mat4 {
         r.m[14] = dot(f, eye);
         return r;
     }
-    // obecna inverze (pro oblohu potrebujeme inverzi view*projekce)
+    // general inverse (the sky needs the inverse of view*projection)
     mat4 inverse() const {
         const float* a = m;
         mat4 r;

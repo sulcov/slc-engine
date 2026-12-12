@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <cstring>
 
-// ---------------------------------------------------------------- shadery
+// ---------------------------------------------------------------- shaders
 
 static const char* MESH_VS = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
@@ -141,7 +141,7 @@ static GLuint compile(GLenum type, const char* src) {
     if (!ok) {
         char log[2048];
         glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::fprintf(stderr, "Chyba shaderu:\n%s\n", log);
+        std::fprintf(stderr, "Shader compile error:\n%s\n", log);
         return 0;
     }
     return s;
@@ -162,13 +162,13 @@ static GLuint program(const char* vs, const char* fs) {
     if (!ok) {
         char log[2048];
         glGetProgramInfoLog(p, sizeof(log), nullptr, log);
-        std::fprintf(stderr, "Chyba linkovani:\n%s\n", log);
+        std::fprintf(stderr, "Shader link error:\n%s\n", log);
         return 0;
     }
     return p;
 }
 
-// ---------------------------------------------------------------- meshe
+// ---------------------------------------------------------------- meshes
 
 Mesh meshUpload(const std::vector<Vertex>& verts, const std::vector<unsigned>& idx) {
     Mesh m;
@@ -275,13 +275,13 @@ Mesh meshRamp() {
     std::vector<Vertex> v;
     std::vector<unsigned> i;
     const float h = 0.5f;
-    // nizko vpredu (+Z), vysoko vzadu (-Z)
+    // low at the front (+Z), high at the back (-Z)
     vec3 slopeN = normalize(vec3(0, 1, 1));
-    addQuad(v, i, {-h, -h, h}, {h, -h, h}, {h, h, -h}, {-h, h, -h}, slopeN);        // sikma plocha
-    addQuad(v, i, {h, -h, -h}, {-h, -h, -h}, {-h, h, -h}, {h, h, -h}, {0, 0, -1});  // zadni stena
-    addQuad(v, i, {-h, -h, -h}, {h, -h, -h}, {h, -h, h}, {-h, -h, h}, {0, -1, 0});  // spodek
-    addTri(v, i, {h, -h, h}, {h, -h, -h}, {h, h, -h});                              // pravy bok
-    addTri(v, i, {-h, -h, -h}, {-h, -h, h}, {-h, h, -h});                           // levy bok
+    addQuad(v, i, {-h, -h, h}, {h, -h, h}, {h, h, -h}, {-h, h, -h}, slopeN);        // slope
+    addQuad(v, i, {h, -h, -h}, {-h, -h, -h}, {-h, h, -h}, {h, h, -h}, {0, 0, -1});  // back wall
+    addQuad(v, i, {-h, -h, -h}, {h, -h, -h}, {h, -h, h}, {-h, -h, h}, {0, -1, 0});  // bottom
+    addTri(v, i, {h, -h, h}, {h, -h, -h}, {h, h, -h});                              // right side
+    addTri(v, i, {-h, -h, -h}, {-h, -h, h}, {-h, h, -h});                           // left side
     return meshUpload(v, i);
 }
 
@@ -401,7 +401,7 @@ void Renderer::drawSky() {
 }
 
 void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p) {
-    // normalova matice = inverzni transponovana k modelove (spravne svetlo i pri nerovnomernem meritku)
+    // normal matrix = inverse transpose of the model matrix (correct lighting with non-uniform scale)
     mat4 inv = model.inverse();
     mat4 nm;
     for (int c = 0; c < 4; ++c)
@@ -463,7 +463,7 @@ void Renderer::rect2D(float x, float y, float w, float h, const vec3& c, float a
     glDrawArrays(GL_TRIANGLES, 1, 3);
 }
 
-// pismo 5x7: kazdy znak = 7 radku, v kazdem 5 bitu (zleva doprava)
+// 5x7 font: each glyph = 7 rows of 5 bits (left to right)
 static const unsigned char* glyph(char c) {
     static const unsigned char digits[10][7] = {
         {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},

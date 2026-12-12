@@ -5,7 +5,7 @@
 
 static const float DEG = PI / 180.0f;
 
-// ================================================================ zaklad
+// ================================================================ basics
 
 bool Editor::init() {
     if (!renderer.init()) return false;
@@ -29,10 +29,10 @@ void Editor::shutdown() {
 void Editor::loadOrDefault() {
     if (!scene.load(fileName + ".slc")) {
         scene.makeDefault();
-        status("NOVA SCENA - ULOZ JI PRES ULOZIT NEBO CTRL+S");
+        status("NEW SCENE - SAVE IT WITH SAVE OR CTRL+S");
         savedState = "";
     } else {
-        status("NACTENO: " + fileName + ".slc");
+        status("OPENED: " + fileName + ".slc");
         savedState = scene.serialize();
     }
     committed = scene.serialize();
@@ -42,17 +42,17 @@ void Editor::loadOrDefault() {
 }
 
 bool Editor::saveScene() {
-    if (fileName.empty()) fileName = "scena";
+    if (fileName.empty()) fileName = "scene";
     bool ok = scene.save(fileName + ".slc");
     if (ok) savedState = scene.serialize();
-    status(ok ? "ULOZENO: " + fileName + ".slc" : "CHYBA: NELZE ULOZIT " + fileName + ".slc");
+    status(ok ? "SAVED: " + fileName + ".slc" : "ERROR: CANNOT SAVE " + fileName + ".slc");
     return ok;
 }
 
 bool Editor::loadScene() {
     Scene s;
     if (!s.load(fileName + ".slc")) {
-        status("SOUBOR " + fileName + ".slc NEEXISTUJE");
+        status("FILE " + fileName + ".slc DOES NOT EXIST");
         return false;
     }
     undoStack.push_back(scene.serialize());
@@ -60,7 +60,7 @@ bool Editor::loadScene() {
     scene = s;
     committed = savedState = scene.serialize();
     selectedId = -1;
-    status("NACTENO: " + fileName + ".slc");
+    status("OPENED: " + fileName + ".slc");
     return true;
 }
 
@@ -88,7 +88,7 @@ void Editor::layout() {
     if (vh < 1) vh = 1;
 }
 
-// ================================================================ snimek
+// ================================================================ frame
 
 void Editor::frame(const plat::Input& in, float dt, int w, int h) {
     winW = w > 0 ? w : 1;
@@ -116,12 +116,12 @@ void Editor::frame(const plat::Input& in, float dt, int w, int h) {
     }
 }
 
-// ================================================================ editor: vstup
+// ================================================================ editor: input
 
 void Editor::editorUpdate(const plat::Input& in, float dt) {
     bool mouseInView = inViewport(in.mouseX, in.mouseY);
 
-    // letani kamerou: drz prave tlacitko + WASD (jako v Unity)
+    // fly camera: hold right mouse + WASD (like Unity)
     if (in.mousePressed[plat::MOUSE_RIGHT] && mouseInView && !ui.busy()) {
         flying = true;
         plat::setMouseLocked(true);
@@ -146,7 +146,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
         return;
     }
 
-    // kolecko = priblizeni, prostredni tlacitko = posun kamery
+    // wheel = zoom, middle button = pan camera
     if (mouseInView && !ui.busy()) {
         if (in.wheel != 0) edCam.pos += edCam.forward() * in.wheel * 1.5f;
         if (in.mouseDown[plat::MOUSE_MIDDLE]) {
@@ -157,7 +157,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
 
     handleShortcuts(in);
 
-    // gizmo: najeti mysi
+    // gizmo: hover
     Entity* sel = selected();
     gizmoHover = -1;
     if (sel && gizmoDrag < 0 && mouseInView && !ui.busy()) {
@@ -167,7 +167,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
             for (int a = 0; a < 3; ++a) {
                 float tx, ty;
                 if (!worldToScreen(sel->pos + gizmoAxis(*sel, a) * gizmoSize(*sel), tx, ty)) continue;
-                // vzdalenost mysi od usecky stred -> konec osy
+                // mouse distance from the segment center -> axis tip
                 float dx = tx - cx, dy = ty - cy;
                 float len2 = dx * dx + dy * dy;
                 if (len2 < 1) continue;
@@ -179,7 +179,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
         }
     }
 
-    // levy klik: gizmo nebo vyber objektu
+    // left click: gizmo or object selection
     if (in.mousePressed[plat::MOUSE_LEFT] && mouseInView && !ui.busy()) {
         if (sel && gizmoHover >= 0) {
             gizmoDrag = gizmoHover;
@@ -202,7 +202,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
         }
     }
 
-    // tahani gizmem
+    // gizmo dragging
     if (gizmoDrag >= 0) {
         sel = selected();
         if (!sel || !in.mouseDown[plat::MOUSE_LEFT]) {
@@ -223,7 +223,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
                 (&sel->rot.x)[a] = v;
             } else {
                 if (in.down[plat::KEY_SHIFT]) {
-                    // stejnomerne meritko
+                    // uniform scale
                     float f = 1.0f + units / gizmoSize(*sel);
                     if (f < 0.05f) f = 0.05f;
                     vec3 v = dragStart * f;
@@ -258,7 +258,7 @@ void Editor::handleShortcuts(const plat::Input& in) {
     if (in.pressed[plat::KEY_F5]) startPlay();
 }
 
-// Historie: kdyz uzivatel dokonci zmenu (pusti mys, dopise text), ulozi se predchozi stav.
+// History: when the user finishes a change (releases the mouse, finishes typing), the previous state is stored.
 void Editor::updateHistory(const plat::Input& in) {
     if (in.mouseDown[plat::MOUSE_LEFT] || ui.busy() || gizmoDrag >= 0) return;
     std::string now = scene.serialize();
@@ -271,38 +271,38 @@ void Editor::updateHistory(const plat::Input& in) {
 }
 
 void Editor::undo() {
-    if (undoStack.empty()) { status("NENI CO VRATIT"); return; }
+    if (undoStack.empty()) { status("NOTHING TO UNDO"); return; }
     redoStack.push_back(scene.serialize());
     scene.deserialize(undoStack.back());
     undoStack.pop_back();
     committed = scene.serialize();
     if (!scene.find(selectedId)) selectedId = -1;
-    status("VRACENO ZPET (CTRL+Z)");
+    status("UNDONE (CTRL+Z)");
 }
 
 void Editor::redo() {
-    if (redoStack.empty()) { status("NENI CO OPAKOVAT"); return; }
+    if (redoStack.empty()) { status("NOTHING TO REDO"); return; }
     undoStack.push_back(scene.serialize());
     scene.deserialize(redoStack.back());
     redoStack.pop_back();
     committed = scene.serialize();
     if (!scene.find(selectedId)) selectedId = -1;
-    status("OPAKOVANO (CTRL+Y)");
+    status("REDONE (CTRL+Y)");
 }
 
-// ================================================================ editor: akce
+// ================================================================ editor: actions
 
 void Editor::addObject(Shape shape, int preset) {
     if (shape == Shape::Spawn) {
         if (const Entity* sp = scene.spawn()) {
             selectedId = sp->id;
-            status("START HRACE UZ VE SCENE JE - VYBRAL JSEM HO");
+            status("PLAYER START ALREADY EXISTS - SELECTED IT");
             return;
         }
     }
     Entity& e = scene.add(shape);
-    if (preset == 1) {        // krystal
-        e.name = "Krystal";
+    if (preset == 1) {        // crystal
+        e.name = "Crystal";
         e.scale = {0.5f, 0.5f, 0.5f};
         e.color = {0.25f, 0.95f, 1.0f};
         e.glow = true;
@@ -314,15 +314,15 @@ void Editor::addObject(Shape shape, int preset) {
         e.color = {1.0f, 0.35f, 0.08f};
         e.glow = true;
         e.behavior = Behavior::Lava;
-    } else if (preset == 3) { // cil
-        e.name = "Cil";
+    } else if (preset == 3) { // goal
+        e.name = "Goal";
         e.scale = {2, 0.2f, 2};
         e.color = {1.0f, 0.82f, 0.2f};
         e.glow = true;
         e.behavior = Behavior::Goal;
     }
     if (preset) {
-        // jedinecne jmeno i pro predvolby
+        // unique name for presets too
         std::string base = e.name;
         for (int n = 1;; ++n) {
             std::string nm = base + " " + std::to_string(n);
@@ -332,7 +332,7 @@ void Editor::addObject(Shape shape, int preset) {
         }
     }
 
-    // umistime pred kameru: na povrch, na ktery kamera miri
+    // place in front of the camera: on the surface the camera is looking at
     vec3 o, d;
     mouseRay(vx + vw * 0.5f, vy + vh * 0.5f, o, d);
     float dist = 0;
@@ -345,13 +345,13 @@ void Editor::addObject(Shape shape, int preset) {
     if (snap) { p.x = std::round(p.x * 2) / 2; p.z = std::round(p.z * 2) / 2; p.y = std::round(p.y * 4) / 4; }
     e.pos = p;
     selectedId = e.id;
-    status("PRIDANO: " + e.name);
+    status("ADDED: " + e.name);
 }
 
 void Editor::deleteSelected() {
     Entity* e = selected();
     if (!e) return;
-    status("SMAZANO: " + e->name + "  (CTRL+Z VRATI)");
+    status("DELETED: " + e->name + "  (CTRL+Z TO UNDO)");
     scene.remove(selectedId);
     selectedId = -1;
 }
@@ -359,12 +359,12 @@ void Editor::deleteSelected() {
 void Editor::duplicateSelected() {
     Entity* e = selected();
     if (!e) return;
-    if (e->shape == Shape::Spawn) { status("START HRACE MUZE BYT JEN JEDEN"); return; }
+    if (e->shape == Shape::Spawn) { status("THERE CAN BE ONLY ONE PLAYER START"); return; }
     Entity copy = *e;
     Entity& n = scene.addCopy(copy);
     n.pos.x += 1.0f;
     selectedId = n.id;
-    status("DUPLIKOVANO: " + n.name);
+    status("DUPLICATED: " + n.name);
 }
 
 void Editor::focusSelected() {
@@ -374,7 +374,7 @@ void Editor::focusSelected() {
     edCam.pos = e->pos - edCam.forward() * (r * 2.2f + 2.0f);
 }
 
-// ================================================================ prepocty souradnic
+// ================================================================ coordinate conversions
 
 bool Editor::worldToScreen(const vec3& p, float& sx, float& sy) const {
     if (viewProj.transformW(p) <= 0.01f) return false;
@@ -400,7 +400,7 @@ void Editor::mouseRay(float mx, float my, vec3& origin, vec3& dir) const {
 vec3 Editor::gizmoAxis(const Entity& e, int axis) const {
     vec3 a = axis == 0 ? vec3(1, 0, 0) : (axis == 1 ? vec3(0, 1, 0) : vec3(0, 0, 1));
     if (gizmo == GizmoMode::Scale) {
-        // meritko je v mistnich osach objektu
+        // scale uses the object's local axes
         mat4 r = mat4::rotateY(-e.rot.y * DEG) * mat4::rotateX(e.rot.x * DEG) * mat4::rotateZ(e.rot.z * DEG);
         a = normalize(r.transformDir(a));
     }
@@ -411,7 +411,7 @@ float Editor::gizmoSize(const Entity& e) const {
     return length(e.pos - edCam.pos) * 0.16f;
 }
 
-// ================================================================ kresleni sceny
+// ================================================================ scene rendering
 
 void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
     renderer.begin3D(vx, vy, vw, vh, winH, cam, light);
@@ -429,7 +429,7 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         p.emissive = e.glow ? 0.85f : 0.0f;
         if (e.shape == Shape::Spawn) { p.alpha = 0.55f; p.emissive = 0.5f; }
         if (!e.visible) p.alpha = 0.25f;
-        if (p.alpha < 1.0f) continue; // pruhledne az nakonec
+        if (p.alpha < 1.0f) continue; // transparent objects last
         renderer.drawMesh(meshes[(int)e.shape], e.model(), p);
     }
     if (editorView) {
@@ -441,7 +441,7 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
             p.emissive = 0.5f;
             renderer.drawMesh(meshes[(int)e.shape], e.model(), p);
             if (e.shape == Shape::Spawn) {
-                // sipka smeru pohledu hrace
+                // arrow showing the player's facing
                 vec3 f{std::sin(e.rot.y * DEG), 0, -std::cos(e.rot.y * DEG)};
                 vec3 a = e.pos + vec3(0, e.scale.y * 0.25f, 0);
                 vec3 b = a + f * 1.2f;
@@ -503,7 +503,7 @@ void Editor::drawGizmo() {
         p.tint = col;
         p.emissive = 1.0f;
 
-        // natoceni: osa Y je zaklad, X a Z otocime
+        // orientation: Y axis is the base, X and Z are rotated
         mat4 rot = mat4::identity();
         if (gizmo == GizmoMode::Scale) {
             rot = mat4::rotateY(-e->rot.y * DEG) * mat4::rotateX(e->rot.x * DEG) * mat4::rotateZ(e->rot.z * DEG);
@@ -524,7 +524,7 @@ void Editor::drawGizmo() {
             renderer.drawMesh(meshes[(int)Shape::Sphere], mat4::translate(tip) * mat4::scale({hs * 1.3f, hs * 1.3f, hs * 1.3f}), p);
     }
     if (gizmo == GizmoMode::Rotate) {
-        // kruhy kolem os
+        // rings around the axes
         std::vector<LineVert> lines;
         for (int a = 0; a < 3; ++a) {
             vec3 col = (gizmoDrag == a || (gizmoDrag < 0 && gizmoHover == a)) ? vec3(1.0f, 0.92f, 0.3f) : cols[a];
@@ -550,7 +550,7 @@ void Editor::drawGizmo() {
     renderer.setDepthTest(true);
 }
 
-// ================================================================ UI editoru
+// ================================================================ editor UI
 
 void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
@@ -559,15 +559,15 @@ void Editor::drawUI(const plat::Input& in) {
     drawInspector();
     drawStatusBar();
 
-    // napoveda v rohu viewportu
+    // hint in the viewport corner
     float s = ui.s;
-    const char* modeName = gizmo == GizmoMode::Move ? "POSUN" : (gizmo == GizmoMode::Rotate ? "ROTACE" : "MERITKO");
+    const char* modeName = gizmo == GizmoMode::Move ? "MOVE" : (gizmo == GizmoMode::Rotate ? "ROTATE" : "SCALE");
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "NASTROJ: %s%s", modeName, snap ? "  |  PRICHYT ZAP" : "");
+    std::snprintf(buf, sizeof(buf), "TOOL: %s%s", modeName, snap ? "  |  SNAP ON" : "");
     ui.rect(vx + 6 * s, vy + 6 * s, ui.textW(buf) + 8 * s, 11 * s, theme::bgDark, 0.6f);
     ui.label(vx + 10 * s, vy + 8 * s, buf, theme::text);
     if (flying) {
-        const char* f = "LETANI: WASD  Q/E DOLU/NAHORU  SHIFT RYCHLE  KOLECKO RYCHLOST";
+        const char* f = "FLY: WASD  Q/E DOWN/UP  SHIFT FAST  WHEEL SPEED";
         ui.rect(vx + 6 * s, vy + vh - 17 * s, ui.textW(f) + 8 * s, 11 * s, theme::bgDark, 0.6f);
         ui.label(vx + 10 * s, vy + vh - 15 * s, f, theme::text);
     }
@@ -591,32 +591,32 @@ void Editor::drawTopBar() {
         x += w + 2 * s;
         return r;
     };
-    if (btn("new", "NOVA")) {
+    if (btn("new", "NEW")) {
         scene.makeDefault();
         selectedId = -1;
-        status("NOVA SCENA (CTRL+Z VRATI)");
+        status("NEW SCENE (CTRL+Z TO UNDO)");
     }
-    if (btn("save", "ULOZIT")) saveScene();
-    if (btn("load", "NACIST")) loadScene();
-    ui.label(x + 2 * s, (topH - ui.textH()) * 0.5f, "SOUBOR:", theme::dim);
-    x += ui.textW("SOUBOR:") + 6 * s;
+    if (btn("save", "SAVE")) saveScene();
+    if (btn("load", "OPEN")) loadScene();
+    ui.label(x + 2 * s, (topH - ui.textH()) * 0.5f, "FILE:", theme::dim);
+    x += ui.textW("FILE:") + 6 * s;
     ui.textField("file", x, y, 64 * s, h, fileName);
     x += 64 * s + 2 * s;
     ui.label(x, (topH - ui.textH()) * 0.5f, ".SLC", theme::dim);
     x += ui.textW(".SLC") + 10 * s;
 
-    bool wide = winW >= 1700 * s / 2;  // na mensich obrazovkach kratsi popisky
-    if (btn("gm", wide ? "POSUN W" : "POSUN", gizmo == GizmoMode::Move)) gizmo = GizmoMode::Move;
-    if (btn("gr", wide ? "ROTACE E" : "ROTACE", gizmo == GizmoMode::Rotate)) gizmo = GizmoMode::Rotate;
-    if (btn("gs", wide ? "MERITKO R" : "MERITKO", gizmo == GizmoMode::Scale)) gizmo = GizmoMode::Scale;
+    bool wide = winW >= 1700 * s / 2;  // shorter labels on smaller screens
+    if (btn("gm", wide ? "MOVE W" : "MOVE", gizmo == GizmoMode::Move)) gizmo = GizmoMode::Move;
+    if (btn("gr", wide ? "ROTATE E" : "ROTATE", gizmo == GizmoMode::Rotate)) gizmo = GizmoMode::Rotate;
+    if (btn("gs", wide ? "SCALE R" : "SCALE", gizmo == GizmoMode::Scale)) gizmo = GizmoMode::Scale;
     x += 4 * s;
-    if (btn("snap", "PRICHYT", snap)) snap = !snap;
+    if (btn("snap", "SNAP", snap)) snap = !snap;
     x += 4 * s;
-    if (btn("undo", wide ? "<- ZPET" : "<-")) undo();
-    if (btn("redo", wide ? "DOPREDU ->" : "->")) redo();
+    if (btn("undo", wide ? "<- UNDO" : "<-")) undo();
+    if (btn("redo", wide ? "REDO ->" : "->")) redo();
 
-    // tlacitko hrat uprostred vpravo
-    const char* pt = wide ? "> HRAT  F5" : "> HRAT";
+    // play button, right of center
+    const char* pt = wide ? "> PLAY  F5" : "> PLAY";
     float pw = ui.textW(pt) + 16 * s;
     float px = winW - rightW + (rightW - pw) * 0.5f;
     if (px < x) px = x;
@@ -631,13 +631,13 @@ void Editor::drawLeftPanel(const plat::Input& in) {
     float p = ui.pad();
     float y = y0 + p;
 
-    ui.label(x0 + p, y, "PRIDAT OBJEKT", theme::dim);
+    ui.label(x0 + p, y, "ADD OBJECT", theme::dim);
     y += ui.textH() + p;
     struct B { const char* t; Shape sh; int preset; };
     const B buttons[] = {
-        {"KRYCHLE", Shape::Cube, 0}, {"KOULE", Shape::Sphere, 0}, {"VALEC", Shape::Cylinder, 0},
-        {"JEHLAN", Shape::Pyramid, 0}, {"RAMPA", Shape::Ramp, 0}, {"START", Shape::Spawn, 0},
-        {"KRYSTAL", Shape::Pyramid, 1}, {"LAVA", Shape::Cube, 2}, {"CIL", Shape::Cylinder, 3},
+        {"CUBE", Shape::Cube, 0}, {"SPHERE", Shape::Sphere, 0}, {"CYLINDER", Shape::Cylinder, 0},
+        {"PYRAMID", Shape::Pyramid, 0}, {"RAMP", Shape::Ramp, 0}, {"START", Shape::Spawn, 0},
+        {"CRYSTAL", Shape::Pyramid, 1}, {"LAVA", Shape::Cube, 2}, {"GOAL", Shape::Cylinder, 3},
     };
     float bw = (w - 3 * p) / 2, bh = ui.rowH();
     for (int i = 0; i < 9; ++i) {
@@ -649,9 +649,9 @@ void Editor::drawLeftPanel(const plat::Input& in) {
     }
     y += 5 * (bh + s * 2) + p;
 
-    // hierarchie
+    // hierarchy
     char hdr[48];
-    std::snprintf(hdr, sizeof(hdr), "SCENA (%d)", (int)scene.entities.size());
+    std::snprintf(hdr, sizeof(hdr), "SCENE (%d)", (int)scene.entities.size());
     ui.rect(x0, y, w, ui.rowH(), theme::header);
     ui.label(x0 + p, y + (ui.rowH() - ui.textH()) * 0.5f, hdr, theme::text);
     y += ui.rowH() + s;
@@ -670,10 +670,10 @@ void Editor::drawLeftPanel(const plat::Input& in) {
         unsigned saved = ui.idState();
         ui.pushId(e.id);
         std::string label = e.name;
-        if (!e.visible) label += " (SKRYTY)";
+        if (!e.visible) label += " (HIDDEN)";
         if (ui.selectable("row", x0 + s, ry, w - 3 * s, rowH, label.c_str(), e.id == selectedId)) selectedId = e.id;
         ui.popId(saved);
-        // barevny ctverecek tvaru
+        // colored shape swatch
         ui.rect(x0 + w - 9 * s, ry + 3 * s, 4 * s, rowH - 6 * s, e.color);
     }
     ui.clearClip();
@@ -693,45 +693,45 @@ void Editor::drawInspector() {
     float x = x0 + p, y = y0 + p;
     float iw = w - 2 * p;
     float rh = ui.rowH();
-    float labelW = 44 * s;
+    float labelW = ui.textW("POSITION") + 5 * s;
 
     Entity* e = selected();
     if (!e) {
         ui.rect(x0, y0, w, rh, theme::header);
-        ui.label(x, y0 + (rh - ui.textH()) * 0.5f, "NASTAVENI SCENY", theme::text);
+        ui.label(x, y0 + (rh - ui.textH()) * 0.5f, "SCENE SETTINGS", theme::text);
         y = y0 + rh + p;
-        ui.label(x, y + (rh - ui.textH()) * 0.5f, "PROSTREDI", theme::dim);
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, "ENVIRONMENT", theme::dim);
         float bx = x + labelW + 12 * s, bw = iw - labelW - 12 * s;
         if (ui.button("env<", bx, y, rh, rh, "<")) scene.env.preset = (scene.env.preset + ENV_COUNT - 1) % ENV_COUNT;
         ui.labelCentered(bx + rh, y, bw - 2 * rh, rh, environmentName(scene.env.preset));
         if (ui.button("env>", bx + bw - rh, y, rh, rh, ">")) scene.env.preset = (scene.env.preset + 1) % ENV_COUNT;
         y += rh + p;
-        ui.label(x, y + (rh - ui.textH()) * 0.5f, "MLHA", theme::dim);
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, "FOG", theme::dim);
         if (ui.dragFloat("fog", bx, y, bw, rh, scene.env.fog, 0.01f, 2)) scene.env.fog = clampf(scene.env.fog, 0, 5);
         y += rh + 3 * p;
 
         const char* help[] = {
-            "OVLADANI EDITORU",
+            "EDITOR CONTROLS",
             "",
-            "PRAVE TLACITKO + WASD",
-            "  = LETANI KAMEROU",
-            "Q / E = DOLU / NAHORU",
-            "KOLECKO = PRIBLIZIT",
-            "PROSTREDNI TL. = POSUN",
+            "RIGHT MOUSE + WASD",
+            "  = FLY CAMERA",
+            "Q / E = DOWN / UP",
+            "WHEEL = ZOOM",
+            "MIDDLE MOUSE = PAN",
             "",
-            "KLIK = VYBRAT OBJEKT",
-            "TAHNI ZA SIPKY = UPRAVA",
-            "W / E / R = POSUN/ROTACE/",
-            "  MERITKO",
-            "SHIFT PRI MERITKU",
-            "  = VSECHNY OSY",
+            "CLICK = SELECT OBJECT",
+            "DRAG ARROWS = EDIT",
+            "W / E / R = MOVE/ROTATE/",
+            "  SCALE",
+            "SHIFT WHILE SCALING",
+            "  = ALL AXES",
             "",
-            "DELETE = SMAZAT",
-            "CTRL+D = DUPLIKOVAT",
-            "CTRL+Z / Y = ZPET/DOPREDU",
-            "CTRL+S = ULOZIT",
-            "F = NAJET NA OBJEKT",
-            "F5 = HRAT, ESC = STOP",
+            "DELETE = DELETE",
+            "CTRL+D = DUPLICATE",
+            "CTRL+Z / Y = UNDO/REDO",
+            "CTRL+S = SAVE",
+            "F = FOCUS OBJECT",
+            "F5 = PLAY, ESC = STOP",
         };
         for (const char* l : help) {
             ui.label(x, y, l, l == help[0] ? theme::accent : theme::dim);
@@ -744,22 +744,22 @@ void Editor::drawInspector() {
     ui.pushId(e->id);
 
     ui.rect(x0, y0, w, rh, theme::header);
-    ui.label(x, y0 + (rh - ui.textH()) * 0.5f, "VLASTNOSTI OBJEKTU", theme::text);
+    ui.label(x, y0 + (rh - ui.textH()) * 0.5f, "OBJECT PROPERTIES", theme::text);
     y = y0 + rh + p;
 
     auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, t, theme::dim); };
     float fx = x + labelW, fw = iw - labelW;
 
-    rowLabel("NAZEV");
+    rowLabel("NAME");
     ui.textField("name", fx, y, fw, rh, e->name);
     y += rh + p;
 
-    rowLabel("TVAR");
+    rowLabel("SHAPE");
     if (e->shape == Shape::Spawn) {
         ui.labelCentered(fx, y, fw, rh, shapeName(e->shape), theme::play);
     } else {
         int sh = (int)e->shape;
-        int n = (int)Shape::Spawn; // spawn nejde vybrat prepinacem
+        int n = (int)Shape::Spawn; // spawn can't be chosen in the shape switcher
         if (ui.button("sh<", fx, y, rh, rh, "<")) e->shape = (Shape)((sh + n - 1) % n);
         ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, shapeName(e->shape));
         if (ui.button("sh>", fx + fw - rh, y, rh, rh, ">")) e->shape = (Shape)((sh + 1) % n);
@@ -778,13 +778,13 @@ void Editor::drawInspector() {
         }
         y += rh + p;
     };
-    vecRow("POZICE", "pos", e->pos, 0.02f, 2, -1e9f);
-    vecRow("ROTACE", "rot", e->rot, 0.5f, 0, -1e9f);
-    vecRow("MERITKO", "scl", e->scale, 0.02f, 2, 0.01f);
+    vecRow("POSITION", "pos", e->pos, 0.02f, 2, -1e9f);
+    vecRow("ROTATION", "rot", e->rot, 0.5f, 0, -1e9f);
+    vecRow("SCALE", "scl", e->scale, 0.02f, 2, 0.01f);
     y += p;
 
-    // barva
-    rowLabel("BARVA");
+    // color
+    rowLabel("COLOR");
     ui.rect(fx, y, fw, rh, e->color);
     ui.outline(fx, y, fw, rh, theme::bgDark, s * 0.5f);
     y += rh + p;
@@ -796,7 +796,7 @@ void Editor::drawInspector() {
         ui.slider(sid, fx, y, fw, rh * 0.8f, (&e->color.x)[c], 0, 1, axisCol[c]);
         y += rh * 0.8f + s * 1.5f;
     }
-    // rychla paleta
+    // quick palette
     static const vec3 palette[10] = {
         {0.92f, 0.92f, 0.92f}, {0.20f, 0.20f, 0.22f}, {0.85f, 0.25f, 0.22f}, {0.95f, 0.55f, 0.15f},
         {0.97f, 0.85f, 0.25f}, {0.35f, 0.75f, 0.30f}, {0.25f, 0.55f, 0.95f}, {0.60f, 0.35f, 0.85f},
@@ -810,18 +810,18 @@ void Editor::drawInspector() {
     }
     y += sw + 2 * p;
 
-    // prepinace
+    // toggles
     float half = iw / 2;
-    ui.checkbox("solid", x, y, half, "PEVNY", e->solid);
-    ui.checkbox("vis", x + half, y, half, "VIDITELNY", e->visible);
+    ui.checkbox("solid", x, y, half, "SOLID", e->solid);
+    ui.checkbox("vis", x + half, y, half, "VISIBLE", e->visible);
     y += rh + s;
     bool chk = e->checker > 0;
-    ui.checkbox("glow", x, y, half, "SVITI", e->glow);
-    if (ui.checkbox("chk", x + half, y, half, "SACHOVNICE", chk)) e->checker = chk ? 1.0f : 0.0f;
+    ui.checkbox("glow", x, y, half, "GLOW", e->glow);
+    if (ui.checkbox("chk", x + half, y, half, "CHECKER", chk)) e->checker = chk ? 1.0f : 0.0f;
     y += rh + 2 * p;
 
-    // chovani
-    rowLabel("CHOVANI");
+    // behavior
+    rowLabel("BEHAVIOR");
     {
         int b = (int)e->behavior, n = (int)Behavior::Count;
         if (ui.button("bh<", fx, y, rh, rh, "<")) e->behavior = (Behavior)((b + n - 1) % n);
@@ -831,21 +831,21 @@ void Editor::drawInspector() {
     y += rh + s;
     const char* desc = "";
     switch (e->behavior) {
-        case Behavior::None:    desc = "OBJEKT STOJI NA MISTE"; break;
-        case Behavior::Rotate:  desc = "TOCI SE DOKOLA"; break;
-        case Behavior::Bob:     desc = "HOUPE SE NAHORU A DOLU"; break;
-        case Behavior::Collect: desc = "HRAC HO MUZE SEBRAT"; break;
-        case Behavior::Lava:    desc = "DOTYK = HRAC ZACINA ZNOVU"; break;
-        case Behavior::Goal:    desc = "DOTYK = VYHRA"; break;
+        case Behavior::None:    desc = "OBJECT STAYS IN PLACE"; break;
+        case Behavior::Rotate:  desc = "SPINS AROUND"; break;
+        case Behavior::Bob:     desc = "FLOATS UP AND DOWN"; break;
+        case Behavior::Collect: desc = "PLAYER CAN PICK IT UP"; break;
+        case Behavior::Lava:    desc = "TOUCH = PLAYER RESTARTS"; break;
+        case Behavior::Goal:    desc = "TOUCH = WIN"; break;
         default: break;
     }
-    if (e->shape == Shape::Spawn) desc = "TADY HRAC ZACINA. ROTACE Y = SMER";
+    if (e->shape == Shape::Spawn) desc = "PLAYER STARTS HERE. ROTATION Y = FACING";
     ui.label(x, y + s, desc, theme::dim);
     y += rh + 2 * p;
 
     float bw = (iw - p) / 2;
-    if (ui.button("dup", x, y, bw, rh, "DUPLIKOVAT")) duplicateSelected();
-    if (ui.button("del", x + bw + p, y, bw, rh, "SMAZAT", false, &theme::danger)) {
+    if (ui.button("dup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
+    if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) {
         ui.popId(saved);
         deleteSelected();
         return;
@@ -864,12 +864,12 @@ void Editor::drawStatusBar() {
     }
     char buf[96];
     bool dirty = scene.serialize() != savedState;
-    std::snprintf(buf, sizeof(buf), "%s%s.SLC  |  OBJEKTU: %d  |  %d FPS", dirty ? "* " : "", fileName.c_str(),
+    std::snprintf(buf, sizeof(buf), "%s%s.SLC  |  OBJECTS: %d  |  %d FPS", dirty ? "* " : "", fileName.c_str(),
                   (int)scene.entities.size(), fps);
     ui.label(winW - ui.textW(buf) - 6 * s, ty, buf, theme::dim);
 }
 
-// ================================================================ hrani
+// ================================================================ play mode
 
 void Editor::startPlay() {
     if (playing) return;
@@ -896,7 +896,7 @@ void Editor::startPlay() {
 void Editor::stopPlay() {
     if (!playing) return;
     playing = false;
-    scene = playBackup;  // vse se vrati do stavu pred hranim
+    scene = playBackup;  // everything goes back to the state before playing
     plat::setMouseLocked(false);
     if (standalone) plat::requestQuit();
 }
@@ -933,7 +933,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         if (in.pressed[plat::KEY_R]) { respawn(); for (Entity& e : scene.entities) e.collected = false; gemsTaken = 0; won = false; }
     }
 
-    // chovani objektu
+    // object behavior
     for (Entity& e : scene.entities) {
         e.time += dt;
         switch (e.behavior) {
@@ -957,7 +957,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     player.eyeHeight = lerpf(player.eyeHeight, targetEye, clampf(dt * 12.0f, 0, 1));
     playCam.pos = player.eye();
 
-    // interakce s objekty
+    // object interaction
     AABB pb = player.boxAt(player.pos);
     AABB grow{pb.min - vec3(0.08f, 0.08f, 0.08f), pb.max + vec3(0.08f, 0.08f, 0.08f)};
     vec3 center = player.pos + vec3(0, 0.9f, 0);
@@ -968,21 +968,21 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
             if (length(e.pos - center) < 0.95f + r) {
                 e.collected = true;
                 ++gemsTaken;
-                if (gemsTaken == gemsTotal) { playMsg = "VSECHNO SEBRANO!"; msgTime = 3; }
+                if (gemsTaken == gemsTotal) { playMsg = "ALL COLLECTED!"; msgTime = 3; }
             }
         } else if (e.behavior == Behavior::Lava && e.bounds().overlaps(grow)) {
             respawn();
-            playMsg = "AU! ZKUS TO ZNOVU";
+            playMsg = "OUCH! TRY AGAIN";
             msgTime = 2;
         } else if (e.behavior == Behavior::Goal && !won && e.bounds().overlaps(grow)) {
             won = true;
-            playMsg = "VYHRAL JSI!";
+            playMsg = "YOU WIN!";
             msgTime = 1e9f;
         }
     }
     if (player.pos.y < -40.0f) {
         respawn();
-        playMsg = "SPADL JSI Z MAPY";
+        playMsg = "YOU FELL OFF THE MAP";
         msgTime = 2;
     }
     if (msgTime > 0) msgTime -= dt;
@@ -998,20 +998,20 @@ void Editor::drawPlayHud(const plat::Input& in) {
         ui.rect(cx - 1, cy - 9, 2, 18, {1, 1, 1}, 0.85f);
     } else {
         ui.rect(0, 0, (float)winW, (float)winH, {0, 0, 0}, 0.45f);
-        const char* t = "KLIKNI PRO POKRACOVANI";
+        const char* t = "CLICK TO CONTINUE";
         ui.label((winW - ui.textW(t) * 1.5f) * 0.5f, cy - 10 * s, t, {1, 1, 1}, s * 1.5f);
     }
     char buf[64];
     if (gemsTotal > 0) {
-        std::snprintf(buf, sizeof(buf), "KRYSTALY %d/%d", gemsTaken, gemsTotal);
+        std::snprintf(buf, sizeof(buf), "CRYSTALS %d/%d", gemsTaken, gemsTotal);
         ui.rect(8 * s, 8 * s, ui.textW(buf) + 10 * s, 13 * s, {0, 0, 0}, 0.45f);
         ui.label(13 * s, 11 * s, buf, {0.6f, 1.0f, 1.0f});
     }
     if (!standalone) {
-        const char* t = "ESC = ZPET DO EDITORU   F = BATERKA   R = RESTART";
+        const char* t = "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART";
         ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
     } else {
-        const char* t = "ESC = KONEC   F = BATERKA   R = RESTART";
+        const char* t = "ESC = QUIT   F = FLASHLIGHT   R = RESTART";
         ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
     }
     if (msgTime > 0 && !playMsg.empty()) {

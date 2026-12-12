@@ -1,58 +1,108 @@
 # SLC Engine
 
-Vlastní 3D herní engine s editorem scén (podobně jako Unity), napsaný od nuly v C++ a OpenGL 3.3 bez cizích knihoven.
+A 3D game engine with a Unity-style scene editor, written from scratch in C++17 and OpenGL 3.3 — no third-party libraries.
 
-## Editor
+Build levels in the editor, then press **Play** and walk through them in first person.
 
-- **Přidat objekt:** krychle, koule, válec, jehlan, rampa, start hráče, krystal, láva, cíl
-- **Hierarchie:** seznam všech objektů ve scéně, kliknutím objekt vybereš
-- **Vlastnosti:** název, tvar, pozice, rotace, měřítko, barva, pevný (kolize), viditelný, svítí, šachovnice, chování
-- **Gizmo:** šipkami v okně posouváš, otáčíš a měníš velikost objektů (s přichytáváním)
-- **Zpět/Dopředu**, duplikace, mazání
-- **Uložit/Načíst** scénu do souboru `.slc`
-- **Prostředí:** den/noc, mlha
-- **Hrát (F5):** spustí scénu jako hru z vlastního pohledu, Esc tě vrátí do editoru
+[![Build](https://github.com/sulcov/slc-engine/actions/workflows/build.yml/badge.svg)](https://github.com/sulcov/slc-engine/actions/workflows/build.yml)
 
-## Ovládání editoru
+## Download
 
-| Klávesa | Akce |
+Grab the latest `SLCEngine.exe` from the [**Releases**](https://github.com/sulcov/slc-engine/releases) page.
+
+> Windows may show *"Windows protected your PC"* the first time, because the exe isn't code-signed. Click **More info → Run anyway**.
+
+## Features
+
+### Editor
+- **Add Object** – cube, sphere, cylinder, pyramid, ramp, player start, crystal, lava and goal
+- **Hierarchy** – every object in the scene; click to select
+- **Object Properties** – name, shape, position, rotation, scale, color, solid, visible, glow, checker and behavior
+- **Gizmos** – move, rotate and scale objects right in the viewport, with snapping
+- **Undo / redo**, duplicate and delete
+- **Environments** – day, sunset, night and fog
+- **Save / open** scenes as `.slc` files
+
+### Play mode
+- First-person walking, sprinting, jumping and crouching
+- Collisions, stairs and ramps
+- Behaviors: spinning, bobbing, collectible crystals, lava (restart) and goal (win)
+- Flashlight
+
+## Controls
+
+### Editor
+
+| Input | Action |
 |---|---|
-| Pravé tlačítko + WASD | Létání kamerou |
-| Q / E | Dolů / nahoru |
-| Kolečko | Přiblížit |
-| Prostřední tlačítko | Posun pohledu |
-| Klik | Vybrat objekt |
-| Tažení za šipky | Úprava objektu |
-| W / E / R | Posun / rotace / měřítko |
-| Delete | Smazat |
-| Ctrl+D | Duplikovat |
-| Ctrl+Z / Ctrl+Y | Zpět / dopředu |
-| Ctrl+S | Uložit |
-| F | Najet kamerou na objekt |
-| F5 | Hrát, Esc = zpět do editoru |
+| Right mouse + `WASD` | Fly the camera |
+| `Q` / `E` | Down / up |
+| Mouse wheel | Zoom |
+| Middle mouse | Pan |
+| Left click | Select object |
+| Drag gizmo arrows | Edit object |
+| `W` / `E` / `R` | Move / rotate / scale tool |
+| `Shift` while scaling | Scale all axes |
+| `Delete` | Delete object |
+| `Ctrl+D` | Duplicate |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+S` | Save |
+| `F` | Focus selected object |
+| `F5` | Play |
 
-## Spuštění jen hry
+### Play mode
 
-`SLCEngine.exe --play mapa.slc` spustí scénu rovnou jako hru, bez editoru.
-
-## Jak získat .exe
-
-**Přes GitHub:** nahraj celou složku do repozitáře. GitHub ji sám sestaví (`.github/workflows/build.yml`). Hotový `SLCEngine.exe` najdeš v záložce **Actions**, v posledním běhu, v sekci **Artifacts**.
-
-**Na vlastním PC:** nainstaluj Visual Studio Community s volbou „Desktop development with C++“ (nebo MinGW-w64) a spusť `build.bat`.
-
-## Struktura
-
-| Soubor | Co dělá |
+| Input | Action |
 |---|---|
-| `src/platform*` | Okno, klávesnice, myš (Windows a Linux) |
-| `src/gl.*` | Vlastní načítání OpenGL |
-| `src/kmath.h` | Vektory a matice |
-| `src/renderer.*` | Vykreslování 3D, nebe, písmo |
-| `src/ui.*` | Vlastní UI editoru (tlačítka, pole, posuvníky) |
-| `src/scene.*` | Objekty, ukládání a načítání scén |
-| `src/player.*` | Fyzika hráče |
-| `src/editor.*` | Editor a režim hraní |
-| `src/main.cpp` | Vstupní bod |
+| `WASD` | Walk |
+| Mouse | Look around |
+| `Space` | Jump |
+| `Shift` | Sprint |
+| `C` / `Ctrl` | Crouch |
+| `F` | Flashlight |
+| `R` | Restart |
+| `Esc` | Back to the editor |
 
-Grafická karta musí umět OpenGL 3.3.
+## Running a scene without the editor
+
+```
+SLCEngine.exe --play map.slc
+```
+
+## Building from source
+
+**On GitHub:** every push builds `SLCEngine.exe` automatically (see the *Actions* tab). Pushing a tag such as `v0.3.0` also publishes a release with notes taken from [`CHANGELOG.md`](CHANGELOG.md).
+
+**On Windows:** install Visual Studio Community with the *Desktop development with C++* workload (or MinGW-w64) and run `build.bat`.
+
+**With CMake (Windows or Linux):**
+
+```
+cmake -B build
+cmake --build build --config Release
+```
+
+On Linux you need the X11 development package (`libx11-dev`).
+
+## Project structure
+
+| Path | Purpose |
+|---|---|
+| `src/platform.h`, `src/platform_*.cpp` | Window, keyboard and mouse (Windows and Linux) |
+| `src/gl.h`, `src/gl.cpp` | Custom OpenGL loader |
+| `src/kmath.h` | Vectors and matrices |
+| `src/renderer.*` | 3D rendering, sky, lines, 2D and pixel font |
+| `src/ui.*` | Immediate-mode UI used by the editor |
+| `src/scene.*` | Objects, environments, saving and loading |
+| `src/player.*` | First-person player physics |
+| `src/editor.*` | Editor and play mode |
+| `src/main.cpp` | Entry point |
+| `src/version.h` | Version number |
+
+## Requirements
+
+A graphics card with OpenGL 3.3 support (practically any PC from the last ~12 years).
+
+## Changelog
+
+See [`CHANGELOG.md`](CHANGELOG.md).

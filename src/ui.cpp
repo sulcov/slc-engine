@@ -24,7 +24,7 @@ void UI::begin(Renderer& rr, const plat::Input& input, int w, int h) {
 
 void UI::end() {
     if (!in->mouseDown[plat::MOUSE_LEFT]) active = 0;
-    if (focus && !focusSeen) focus = 0;  // pole uz neni videt -> konec psani
+    if (focus && !focusSeen) focus = 0;  // field is no longer visible -> stop editing
     clearClip();
     r->end2D();
 }
@@ -135,7 +135,7 @@ void UI::editText() {
 void UI::drawEditBox(float x, float y, float w, float h) {
     rect(x, y, w, h, theme::bgDark);
     outline(x, y, w, h, theme::accent, s * 0.5f);
-    // zobrazime konec textu, kdyz se nevejde
+    // show the end of the text when it doesn't fit
     float cw = 6 * s;
     int maxChars = (int)((w - 2 * pad()) / cw);
     int start = 0;
@@ -234,7 +234,7 @@ bool UI::textField(const char* idStr, float x, float y, float w, float h, std::s
         focusSeen = true;
         editText();
         bool changed = editBuf != v;
-        v = editBuf; // zmena se projevi hned
+        v = editBuf; // the change applies immediately
         if (in->pressed[plat::KEY_ENTER] || in->pressed[plat::KEY_ESC] || in->pressed[plat::KEY_TAB] ||
             (in->mousePressed[plat::MOUSE_LEFT] && !over)) {
             focus = 0;

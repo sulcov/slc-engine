@@ -10,12 +10,12 @@ static const float DEG = PI / 180.0f;
 
 const char* shapeName(Shape s) {
     switch (s) {
-        case Shape::Cube:     return "KRYCHLE";
-        case Shape::Sphere:   return "KOULE";
-        case Shape::Cylinder: return "VALEC";
-        case Shape::Pyramid:  return "JEHLAN";
-        case Shape::Ramp:     return "RAMPA";
-        case Shape::Spawn:    return "START HRACE";
+        case Shape::Cube:     return "CUBE";
+        case Shape::Sphere:   return "SPHERE";
+        case Shape::Cylinder: return "CYLINDER";
+        case Shape::Pyramid:  return "PYRAMID";
+        case Shape::Ramp:     return "RAMP";
+        case Shape::Spawn:    return "PLAYER START";
         default:              return "?";
     }
 }
@@ -34,22 +34,22 @@ static const char* shapeKey(Shape s) {
 
 const char* behaviorName(Behavior b) {
     switch (b) {
-        case Behavior::None:    return "ZADNE";
-        case Behavior::Rotate:  return "TOCENI";
-        case Behavior::Bob:     return "HOUPANI";
-        case Behavior::Collect: return "SBERATELNY";
+        case Behavior::None:    return "NONE";
+        case Behavior::Rotate:  return "SPIN";
+        case Behavior::Bob:     return "BOB";
+        case Behavior::Collect: return "COLLECTIBLE";
         case Behavior::Lava:    return "LAVA (RESTART)";
-        case Behavior::Goal:    return "CIL (VYHRA)";
+        case Behavior::Goal:    return "GOAL (WIN)";
         default:                return "?";
     }
 }
 
 const char* environmentName(int p) {
     switch (p) {
-        case 0: return "DEN";
-        case 1: return "ZAPAD SLUNCE";
-        case 2: return "NOC";
-        case 3: return "MLHA";
+        case 0: return "DAY";
+        case 1: return "SUNSET";
+        case 2: return "NIGHT";
+        case 3: return "FOG";
     }
     return "?";
 }
@@ -57,7 +57,7 @@ const char* environmentName(int p) {
 Light makeLight(const Environment& env) {
     Light l;
     switch (env.preset) {
-        case 1: // zapad
+        case 1: // sunset
             l.sunDir = normalize(vec3(-0.6f, 0.25f, -0.5f));
             l.sunColor = {1.0f, 0.62f, 0.35f};
             l.ambient = {0.34f, 0.28f, 0.36f};
@@ -66,7 +66,7 @@ Light makeLight(const Environment& env) {
             l.fogColor = {0.85f, 0.58f, 0.45f};
             l.fogDensity = 0.014f;
             break;
-        case 2: // noc
+        case 2: // night
             l.sunDir = normalize(vec3(0.3f, 0.7f, -0.4f));
             l.sunColor = {0.10f, 0.12f, 0.20f};
             l.ambient = {0.06f, 0.07f, 0.11f};
@@ -76,7 +76,7 @@ Light makeLight(const Environment& env) {
             l.fogDensity = 0.045f;
             l.sunDisc = false;
             break;
-        case 3: // mlha
+        case 3: // fog
             l.sunDir = normalize(vec3(0.2f, 0.9f, 0.3f));
             l.sunColor = {0.45f, 0.47f, 0.50f};
             l.ambient = {0.50f, 0.52f, 0.55f};
@@ -86,7 +86,7 @@ Light makeLight(const Environment& env) {
             l.fogDensity = 0.06f;
             l.sunDisc = false;
             break;
-        default: break; // den = vychozi hodnoty
+        default: break; // day = defaults
     }
     l.fogDensity *= env.fog;
     return l;
@@ -113,7 +113,7 @@ AABB Entity::bounds() const {
     return b;
 }
 
-// ---------------------------------------------------------------- sprava objektu
+// ---------------------------------------------------------------- object management
 
 std::string Scene::uniqueName(const std::string& base) const {
     for (int n = 1;; ++n) {
@@ -143,7 +143,7 @@ Entity& Scene::add(Shape shape) {
         default: break;
     }
     std::string base = shapeName(shape);
-    // "KRYCHLE" -> "Krychle"
+    // "CUBE" -> "Cube"
     for (size_t i = 1; i < base.size(); ++i) base[i] = (char)std::tolower((unsigned char)base[i]);
     e.name = uniqueName(base);
     entities.push_back(e);
@@ -188,7 +188,7 @@ void Scene::clear() {
 void Scene::makeDefault() {
     clear();
     Entity& g = add(Shape::Cube);
-    g.name = "Zem";
+    g.name = "Ground";
     g.pos = {0, -0.5f, 0};
     g.scale = {40, 1, 40};
     g.color = {0.50f, 0.62f, 0.44f};
@@ -210,14 +210,14 @@ void Scene::makeDefault() {
     r.scale = {3, 2, 5};
 
     Entity& p = add(Shape::Cube);
-    p.name = "Plosina";
+    p.name = "Platform";
     p.pos = {4, 1.75f, -6};
     p.scale = {5, 0.5f, 5};
     p.color = {0.55f, 0.58f, 0.66f};
     p.checker = 1;
 
     Entity& k = add(Shape::Pyramid);
-    k.name = "Krystal 1";
+    k.name = "Crystal 1";
     k.pos = {4, 3.0f, -6};
     k.scale = {0.5f, 0.5f, 0.5f};
     k.color = {0.25f, 0.95f, 1.0f};
@@ -234,7 +234,7 @@ void Scene::makeDefault() {
     sp.behavior = Behavior::Bob;
 }
 
-// ---------------------------------------------------------------- ukladani
+// ---------------------------------------------------------------- saving
 
 static void putVec(std::ostringstream& o, const char* key, const vec3& v) {
     char buf[160];
@@ -301,7 +301,7 @@ bool Scene::deserialize(const std::string& text) {
             cur.behavior = (b >= 0 && b < (int)Behavior::Count) ? (Behavior)b : Behavior::None;
         }
         else if (key == "end") {
-            if (s.indexOf(cur.id) >= 0) cur.id = 0;  // duplicitni id -> nove
+            if (s.indexOf(cur.id) >= 0) cur.id = 0;  // duplicate id -> new one
             s.entities.push_back(cur);
             inEntity = false;
         }
@@ -329,11 +329,11 @@ bool Scene::load(const std::string& path) {
     return deserialize(ss.str());
 }
 
-// ---------------------------------------------------------------- kolize a vyber
+// ---------------------------------------------------------------- collisions and picking
 
 bool Scene::collides(const AABB& box) const {
     for (const Entity& e : entities) {
-        if (!e.solid || e.collected) continue;  // i neviditelne objekty jsou pevne (neviditelne zdi)
+        if (!e.solid || e.collected) continue;  // invisible objects are still solid (invisible walls)
         if (e.shape == Shape::Spawn || e.shape == Shape::Ramp) continue;
         if (e.bounds().overlaps(box)) return true;
     }
@@ -371,13 +371,13 @@ int Scene::pick(const vec3& origin, const vec3& dir, float* outDist) const {
     float bestT = 1e30f;
     for (size_t i = 0; i < entities.size(); ++i) {
         const Entity& e = entities[i];
-        // paprsek prevedeme do mistniho prostoru objektu, kde je objekt krychle -0.5..0.5
+        // transform the ray into object space, where the object is a -0.5..0.5 cube
         mat4 inv = e.model().inverse();
         vec3 lo = inv.transformPoint(origin);
         vec3 ld = inv.transformDir(dir);
         float t;
         if (rayBox(lo, ld, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}, t)) {
-            // vzdalenost ve svete
+            // distance in world space
             vec3 hit = e.model().transformPoint(lo + ld * t);
             float wt = length(hit - origin);
             if (wt < bestT) { bestT = wt; best = (int)i; }

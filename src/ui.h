@@ -1,4 +1,4 @@
-// SLC Engine - jednoduche "immediate mode" UI pro editor (tlacitka, pole, posuvniky)
+// SLC Engine - simple "immediate mode" UI for the editor (buttons, fields, sliders)
 #pragma once
 #include "renderer.h"
 #include "platform.h"
@@ -23,7 +23,7 @@ const vec3 danger   {0.85f, 0.30f, 0.30f};
 
 class UI {
 public:
-    float s = 2.0f;   // meritko (velikost pixelu pisma)
+    float s = 2.0f;   // scale (font pixel size)
 
     void begin(Renderer& r, const plat::Input& in, int winW, int winH);
     void end();
@@ -33,13 +33,13 @@ public:
     float textH() const { return 7 * s; }
     float textW(const char* t) const { return Renderer::textWidth(t, s); }
 
-    // kresleni
+    // drawing
     void rect(float x, float y, float w, float h, const vec3& c, float a = 1.0f);
     void outline(float x, float y, float w, float h, const vec3& c, float t = 1.0f);
     void label(float x, float y, const char* t, const vec3& c = theme::text, float size = 0);
     void labelCentered(float x, float y, float w, float h, const char* t, const vec3& c = theme::text);
 
-    // ovladaci prvky (vraci true, kdyz se neco zmenilo / bylo kliknuto)
+    // widgets (return true when something changed / was clicked)
     bool button(const char* id, float x, float y, float w, float h, const char* text,
                 bool highlighted = false, const vec3* color = nullptr);
     bool selectable(const char* id, float x, float y, float w, float h, const char* text, bool selected);
@@ -50,7 +50,7 @@ public:
                 const vec3& fill);
     bool textField(const char* id, float x, float y, float w, float h, std::string& v);
 
-    // stav
+    // state
     bool mouseIn(float x, float y, float w, float h) const;
     bool wantsKeyboard() const { return focus != 0; }
     bool busy() const { return active != 0 || focus != 0; }
@@ -67,7 +67,7 @@ public:
 private:
     unsigned makeId(const char* s) const;
     bool     beginTextEdit(unsigned id, const std::string& initial);
-    void     editText();           // zpracuje psani do editBuf
+    void     editText();           // handles typing into editBuf
     void     drawEditBox(float x, float y, float w, float h);
 
     Renderer* r = nullptr;

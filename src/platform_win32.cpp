@@ -1,4 +1,4 @@
-// SLC Engine - Windows: okno (Win32), OpenGL kontext (WGL), klavesnice a mys
+// SLC Engine - Windows: window (Win32), OpenGL context (WGL), keyboard and mouse
 #if defined(_WIN32)
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -33,7 +33,7 @@ WINDOWPLACEMENT g_prevPlacement = {sizeof(WINDOWPLACEMENT)};
 int     g_width = 0, g_height = 0;
 LARGE_INTEGER g_freq, g_start;
 
-plat::Input g_in;  // stav, ktery se plni ze zprav Windows
+plat::Input g_in;  // state filled from Windows messages
 
 int mapKey(WPARAM vk) {
     if (vk >= 'A' && vk <= 'Z') return plat::KEY_A + (int)(vk - 'A');
@@ -101,13 +101,13 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SYSKEYDOWN: {
             int k = mapKey(wp);
             if (k >= 0) {
-                if (!(lp & (1 << 30))) g_in.pressed[k] = true; // prvni stisk, ne opakovani
+                if (!(lp & (1 << 30))) g_in.pressed[k] = true; // first press, not a repeat
                 g_in.repeat[k] = true;
                 g_in.down[k] = true;
             }
             if (msg == WM_SYSKEYDOWN && wp == VK_F4) g_quit = true;
             if (msg == WM_SYSKEYDOWN) return 0;
-            break; // nechame projit k TranslateMessage -> WM_CHAR
+            break; // let it through to TranslateMessage -> WM_CHAR
         }
         case WM_KEYUP:
         case WM_SYSKEYUP: {
@@ -119,7 +119,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == 8) g_in.text += '\b';
             else if (wp >= 32 && wp < 127) g_in.text += (char)wp;
             else {
-                // ceska pismena prevedeme bez diakritiky (pismo enginu umi jen ASCII)
+                // strip diacritics from accented letters (the engine font is ASCII only)
                 static const wchar_t from[] = L"\u00e1\u010d\u010f\u00e9\u011b\u00ed\u0148\u00f3\u0159\u0161\u0165\u00fa\u016f\u00fd\u017e"
                                               L"\u00c1\u010c\u010e\u00c9\u011a\u00cd\u0147\u00d3\u0158\u0160\u0164\u00da\u016e\u00dd\u017d";
                 static const char to[] = "acdeeinorstuuyzACDEEINORSTUUYZ";
@@ -194,16 +194,16 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     pfd.cStencilBits = 8;
     int pf = ChoosePixelFormat(g_hdc, &pfd);
     if (!pf || !SetPixelFormat(g_hdc, pf, &pfd)) {
-        MessageBoxA(g_hwnd, "Nepodarilo se nastavit pixel format.", "SLC Engine", MB_ICONERROR);
+        MessageBoxA(g_hwnd, "Failed to set the pixel format.", "SLC Engine", MB_ICONERROR);
         return false;
     }
 
-    // docasny stary kontext, abychom ziskali funkci pro moderni kontext
+    // temporary legacy context, needed to get the modern context function
     HGLRC temp = wglCreateContext(g_hdc);
     wglMakeCurrent(g_hdc, temp);
     auto createAttribs = (PFNWGLCREATECONTEXTATTRIBSARB)wglGetProcAddress("wglCreateContextAttribsARB");
     if (!createAttribs) {
-        MessageBoxA(g_hwnd, "Graficka karta nepodporuje OpenGL 3.3.\nZkus aktualizovat ovladace.", "SLC Engine", MB_ICONERROR);
+        MessageBoxA(g_hwnd, "Your graphics card does not support OpenGL 3.3.\nTry updating your drivers.", "SLC Engine", MB_ICONERROR);
         return false;
     }
     const int attribs[] = {
@@ -216,12 +216,12 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext(temp);
     if (!g_glrc || !wglMakeCurrent(g_hdc, g_glrc)) {
-        MessageBoxA(g_hwnd, "Nepodarilo se vytvorit OpenGL 3.3 kontext.\nZkus aktualizovat ovladace grafiky.", "SLC Engine", MB_ICONERROR);
+        MessageBoxA(g_hwnd, "Failed to create an OpenGL 3.3 context.\nTry updating your graphics drivers.", "SLC Engine", MB_ICONERROR);
         return false;
     }
     g_opengl32 = LoadLibraryA("opengl32.dll");
 
-    // Raw Input pro presny pohyb mysi (bez akcelerace Windows)
+    // Raw Input for precise mouse movement (no Windows acceleration)
     RAWINPUTDEVICE rid = {};
     rid.usUsagePage = 0x01;
     rid.usUsage = 0x02;
@@ -274,7 +274,7 @@ double timeSeconds() {
 void* glProc(const char* name) {
     void* p = (void*)wglGetProcAddress(name);
     if (p == nullptr || p == (void*)1 || p == (void*)2 || p == (void*)3 || p == (void*)-1)
-        p = (void*)GetProcAddress(g_opengl32, name); // stare funkce (OpenGL 1.1) jsou primo v opengl32.dll
+        p = (void*)GetProcAddress(g_opengl32, name); // legacy functions (OpenGL 1.1) live directly in opengl32.dll
     return p;
 }
 
@@ -287,7 +287,7 @@ void setMouseLocked(bool locked) {
         clipToWindow();
     } else {
         ClipCursor(nullptr);
-        SetCursorPos(g_lockPos.x, g_lockPos.y);  // kurzor se vrati tam, kde byl
+        SetCursorPos(g_lockPos.x, g_lockPos.y);  // cursor returns to where it was
         while (ShowCursor(TRUE) < 0) {}
     }
 }
