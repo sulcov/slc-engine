@@ -11,7 +11,7 @@ Nothing yet.
 ## [0.2.0] - 2026-12-12
 
 ### ✨ Added
-- **GitHub Releases** – pushing a version tag now publishes a release with `SLCEngine.exe` and a zip attached, so builds can be downloaded without signing in.
+- **GitHub Releases** – every new version in `src/version.h` is published automatically as a release with `SLCEngine.exe` and a zip attached, so builds can be downloaded without signing in.
 - **Changelog** – this file. The notes for each release are taken from it automatically.
 - **Version number** in the window title (`SLC Engine 0.2.0`).
 
@@ -45,5 +45,5 @@ First version of SLC Engine. 🎉
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
 [Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/sulcov/slc-engine/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/sulcov/slc-engine/tree/v0.1.0
+[0.2.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.2.0
+[0.1.0]: https://github.com/sulcov/slc-engine/commit/6de3157

@@ -71,7 +71,7 @@ SLCEngine.exe --play map.slc
 
 ## Building from source
 
-**On GitHub:** every push builds `SLCEngine.exe` automatically (see the *Actions* tab). Pushing a tag such as `v0.3.0` also publishes a release with notes taken from [`CHANGELOG.md`](CHANGELOG.md).
+**On GitHub:** every push builds `SLCEngine.exe` automatically (see the *Actions* tab). When the version in `src/version.h` changes, a new release is published automatically with notes taken from [`CHANGELOG.md`](CHANGELOG.md).
 
 **On Windows:** install Visual Studio Community with the *Desktop development with C++* workload (or MinGW-w64) and run `build.bat`.
 
