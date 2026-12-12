@@ -1,6 +1,6 @@
-# Play mode and gameplay
+# Gameplay
 
-Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
+Press `F5` or **TEST** to test the scene in first person (`F6` / **TEST HERE** starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
 
 ## Player controls
 
@@ -17,6 +17,8 @@ Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. A
 
 Scripts can react to any key and mouse button with [Controls](controls.md), and use F and R themselves with `Controls.DefaultKeys = false`.
 | `Esc` | Back to the editor (or quit, in standalone mode) |
+| `F1` | Rewind: pause and go back in time. See [Testing](testing.md#rewind). |
+| `F2` | Live code: change scripts while the game runs |
 
 If the window loses focus, the mouse is released. Click to continue.
 

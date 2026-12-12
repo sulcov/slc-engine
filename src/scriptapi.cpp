@@ -177,6 +177,28 @@ bool ScriptRuntime::runCommand(const std::string& code, const std::string& name)
     return ok;
 }
 
+bool ScriptRuntime::reloadScript(int id, const std::string& source) {
+    if (!active) return false;
+    const Entity* e = ctx.scene->find(id);
+    if (!e || e->kind != Kind::Script) return false;
+    for (Runner& r : runners) {
+        if (r.scriptId != id) continue;
+        slc::Interp* old = r.interp.get();
+        conns.erase(std::remove_if(conns.begin(), conns.end(), [old](const Conn& c) { return c.in == old; }), conns.end());
+        timers.erase(std::remove_if(timers.begin(), timers.end(), [old](const Timer& t) { return t.in == old; }), timers.end());
+        r.interp = std::make_unique<Interp>(this, e->name);
+        installGlobals(*r.interp, id);
+        return r.interp->run(source);
+    }
+    // it wasn't running yet (e.g. it was disabled): start it now
+    Runner r;
+    r.scriptId = id;
+    r.interp = std::make_unique<Interp>(this, e->name);
+    installGlobals(*r.interp, id);
+    runners.push_back(std::move(r));
+    return runners.back().interp->run(source);
+}
+
 void ScriptRuntime::stop() {
     active = false;
     conns.clear();

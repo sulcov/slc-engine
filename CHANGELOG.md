@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.10.0] - 2026-12-12
+
+Testing gets superpowers: rewind time, change code while the game runs, and keep what a test did. 🕹️
+
+### ✨ Added
+- **TEST HERE** (`F6`): the test starts with the player standing under the editor camera, looking the same way.
+- **Rewind** (`F1` during a test): the game pauses and a **timeline** lets you go back to any moment of the last 2 minutes.
+  - Replay forwards or backwards, step frame by frame, fly around freely.
+  - The player is shown as a see-through figure; click objects to see where they were.
+  - The output up to that moment, with marks on the timeline where something was printed.
+  - **KEEP THIS MOMENT** / **KEEP SELECTED** turn the world (or one object) of that moment into your editor scene.
+  - **> GO ON** continues the game.
+- **Live code** (`F2` during a test): edit scripts next to the running game; **APPLY** / `Ctrl+S` runs the new code at once, without running anything twice. The change stays after the test.
+- **Keep changes**: after a test, a bar shows how many objects the test changed, with **KEEP ALL** and **KEEP SELECTED**.
+- **Claude light**: when Claude is connected through MCP, the editor shows **AI** in the top bar and a badge in the view; it turns orange and shows Claude's latest action while it is building in your project. The launcher shows it too.
+- More function keys (`F1`, `F3`, `F6`–`F8`).
+- New documentation page: [Testing](docs/testing.md).
+
+### 🔄 Changed
+- **PLAY is now TEST** in the editor, the window title and the docs.
+- The code editor clears an old error from the game when its text is replaced.
+- The automatic test covers Test here, rewind, live code, keeping changes and the Claude light (147 checks).
+
 ## [0.9.0] - 2026-12-12
 
 Effects, keyboard and mouse in scripts, and games that remember. ✨
@@ -224,7 +247,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.0
 [0.9.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.9.0
 [0.8.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.8.0
 [0.7.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.7.0

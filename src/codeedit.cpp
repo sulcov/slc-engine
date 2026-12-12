@@ -89,6 +89,9 @@ void CodeEditor::setText(const std::string& t) {
     normalize(cl, cc);
     normalize(al, ac);
     needCheck = true;
+    runtimeErr = false;   // an old error from the game doesn't belong to new text
+    errLine = 0;
+    errMsg.clear();
 }
 
 void CodeEditor::goToLine(int line) {

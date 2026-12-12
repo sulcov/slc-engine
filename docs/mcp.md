@@ -50,6 +50,7 @@ Add this to `claude_desktop_config.json` (or any MCP client's configuration), wi
 
 `SLCEngine.exe --mcp` starts the engine without a window and talks to Claude through its standard input and output. It uses the same projects as the launcher (the list in `launcher.ini`) and starts with the **project you used last**. Claude can switch to another project, or create a new one.
 
+- **A light shows when Claude is connected.** In the editor, **AI** in the top-right corner and a badge in the view say *CLAUDE IS CONNECTED* (green). While Claude works on your project the badge turns orange and shows what it is doing, for example *CLAUDE: added #16 Workspace/Tower*; the status bar shows it too. If Claude works on another project, the badge says which. The launcher shows *CLAUDE CONNECTED* under the CLAUDE (AI) button.
 - **Every change is saved at once.** If the project is open in the editor, the editor loads the change automatically. The status bar says *"UPDATED FROM DISK"*.
 - **Ctrl+Z in the editor** undoes a change Claude made. Claude can also undo its own last change.
 - **Your unsaved work is safe:** if you have unsaved changes when Claude changes the file, the editor doesn't load over them. It shows a warning instead. Save to keep yours, or click **OPEN** to load Claude's version.

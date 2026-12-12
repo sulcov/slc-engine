@@ -1,5 +1,6 @@
 #include "launcher.h"
 #include "claudeconnect.h"
+#include "mcpstatus.h"
 #include "platform.h"
 #include "version.h"
 #include <algorithm>
@@ -202,6 +203,22 @@ void Launcher::drawSidebar(float w) {
         page = Page::Claude;
         claudeStatus = -1;
         claudeMsg.clear();
+    }
+    // a light when Claude is connected right now (an MCP server is running)
+    claudeLive += 1.0 / 60.0;
+    if (claudeLive > 1.0) {
+        claudeLive = 0;
+        mcpstatus::Info inf = mcpstatus::read("");
+        claudeOnline = inf.connected;
+        claudeOnProject = inf.project;
+    }
+    if (claudeOnline) {
+        y += bh + 4 * s;
+        float pulse = 0.6f + 0.4f * std::sin((float)clock * 4.0f);
+        ui.rect(14 * s, y + 4 * s, 5 * s, 5 * s, green * pulse);
+        ui.label(23 * s, y + 3 * s, "CLAUDE CONNECTED", green);
+        if (!claudeOnProject.empty()) ui.label(23 * s, y + 13 * s, fit(ui, claudeOnProject, w - 30 * s).c_str(), theme::dim);
+        ui.record("claude_online", 6 * s, y, w - 12 * s, 20 * s);
     }
 
     // update box at the bottom

@@ -89,7 +89,12 @@ int mapKey(KeySym k) {
         case XK_Down: return plat::KEY_DOWN;
         case XK_Home: return plat::KEY_HOME;
         case XK_End: return plat::KEY_END;
+        case XK_F1: return plat::KEY_F1;
         case XK_F2: return plat::KEY_F2;
+        case XK_F3: return plat::KEY_F3;
+        case XK_F6: return plat::KEY_F6;
+        case XK_F7: return plat::KEY_F7;
+        case XK_F8: return plat::KEY_F8;
         case XK_F5: return plat::KEY_F5;
         case XK_F11: return plat::KEY_F11;
     }
@@ -359,6 +364,8 @@ void setCursor(Cursor c) {
     if (!shapes[c]) shapes[c] = XCreateFontCursor(g_dpy, c == CURSOR_RESIZE_H ? XC_sb_h_double_arrow : (c == CURSOR_RESIZE_V ? XC_sb_v_double_arrow : XC_left_ptr));
     XDefineCursor(g_dpy, g_win, shapes[c]);
 }
+
+int processId() { return (int)getpid(); }
 
 // ---------------------------------------------------------------- stdio (MCP)
 

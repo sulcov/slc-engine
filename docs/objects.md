@@ -120,7 +120,7 @@ A piece of SLC code. See [Scripting with SLC](scripting.md).
 | `Enabled` | ENABLED | `visible` | bool | true | Off = the script doesn't run |
 | `Source` | (code editor) | `line` | text | a hello-world example | The code. Edited in the code editor. |
 
-Properties also shows the number of lines, whether the code has a syntax error, and an **EDIT SCRIPT** button. A Script runs when you press Play, but only if it is inside Workspace.
+Properties also shows the number of lines, whether the code has a syntax error, and an **EDIT SCRIPT** button. A Script runs when you press Test, but only if it is inside Workspace or GUI.
 
 ---
 

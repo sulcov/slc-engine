@@ -40,7 +40,7 @@ Contents:
 
 ### When scripts run
 
-- Every **enabled** Script inside **Workspace** or **GUI** runs **once, from top to bottom, when you press Play**.
+- Every **enabled** Script inside **Workspace** or **GUI** runs **once, from top to bottom, when you press Test**.
 - Scripts in GameStorage, or with **ENABLED** turned off in Properties, don't run.
 - What keeps a game alive after that first run are **events** (`part.Touched`, `game.Update`) and **timers** (`after`, `every`).
 - When you stop playing, everything goes back to how it was. Objects created, moved or destroyed by scripts are restored.

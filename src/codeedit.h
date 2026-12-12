@@ -23,6 +23,7 @@ public:
     bool frame(UI& ui, const plat::Input& in, float x, float y, float w, float h, double clock);
 
     int  errorLine() const { return errLine; }
+    bool hasSyntaxError() const { return errLine && !runtimeErr; }
     const std::string& errorMessage() const { return errMsg; }
     int  cursorLine() const { return cl + 1; }
     int  lineCount() const { return (int)lines.size(); }

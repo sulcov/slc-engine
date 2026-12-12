@@ -76,7 +76,12 @@ int mapKey(WPARAM vk) {
         case VK_DOWN:    return plat::KEY_DOWN;
         case VK_HOME:    return plat::KEY_HOME;
         case VK_END:     return plat::KEY_END;
+        case VK_F1:      return plat::KEY_F1;
         case VK_F2:      return plat::KEY_F2;
+        case VK_F3:      return plat::KEY_F3;
+        case VK_F6:      return plat::KEY_F6;
+        case VK_F7:      return plat::KEY_F7;
+        case VK_F8:      return plat::KEY_F8;
         case VK_F5:      return plat::KEY_F5;
         case VK_F11:     return plat::KEY_F11;
     }
@@ -519,6 +524,8 @@ bool takeDroppedFiles(std::vector<std::string>& files) {
     g_dropped.clear();
     return !files.empty();
 }
+
+int processId() { return (int)GetCurrentProcessId(); }
 
 // ---------------------------------------------------------------- stdio (MCP)
 

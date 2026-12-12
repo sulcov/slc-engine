@@ -75,7 +75,7 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `F2` | Rename |
 | `Ctrl+I` | Import a model or image |
 | `F` | Focus selection |
-| `F5` | Play |
+| `F5` / `F6` | Test / Test here |
 | `F11` | Fullscreen |
 | `W` / `E` / `R` | Move / rotate / scale tool |
 
@@ -107,7 +107,7 @@ GUI elements always go into GUI (or the selected Frame), and 3D objects never do
 
 ## Scripts and the code editor
 
-Double-click a Script in the Explorer to open it in a tab above the viewport. **SCENE** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S` and `F5`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
+Double-click a Script in the Explorer to open it in a tab above the viewport. **SCENE** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S`, `F5` and `F6`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
 
 ## Saving and opening
 

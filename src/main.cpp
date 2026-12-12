@@ -16,6 +16,7 @@
 #include "physics.h"
 #include "vfx.h"
 #include "datasave.h"
+#include "mcpstatus.h"
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -118,7 +119,7 @@ struct App {
             if (editor.hasProject) t += " - " + editor.project.name;
             t += " - " + editor.fileName + ".slc";
             if (editor.dirty()) t += " *";
-            if (editor.playing) t += "  [PLAYING]";
+            if (editor.playing) t += editor.isRewinding() ? "  [REWIND]" : "  [TESTING]";
         }
         return t;
     }
@@ -928,6 +929,124 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.clearSelection();
     }
 
+    // ---------------- 0.10: TEST HERE, rewind, live code, keeping changes
+    std::printf("test here, rewind, live code, keep\n");
+    {
+        auto printed = [&](const std::string& what) {
+            for (const auto& o : ed.outputLines()) if (o.text.find(what) != std::string::npos) return true;
+            return false;
+        };
+        ed.fileName = "rewind_test";
+        ed.scene.makeDefault();
+        ed.markSaved();
+        ed.clearSelection();
+        t.frame(2);
+        // TEST HERE: the player starts on the platform under the camera
+        ed.edCam.pos = {4, 6, -6};
+        ed.edCam.yaw = 1.0f;
+        ed.edCam.pitch = -0.3f;
+        t.frame(1);
+        clickId("playhere");
+        t.frame(2);
+        const Player& pl = ed.playerState();
+        std::printf("  test here: player at %.2f %.2f %.2f\n", pl.pos.x, pl.pos.y, pl.pos.z);
+        t.check(ed.playing && std::fabs(pl.pos.x - 4) < 0.05f && std::fabs(pl.pos.z + 6) < 0.05f && std::fabs(pl.pos.y - 2.0f) < 0.1f,
+                "TEST HERE starts the player under the editor camera");
+        t.key(plat::KEY_ESC);
+
+        // a script that moves a box: rewind and keep a moment
+        ed.addObject(Kind::Part, Shape::Cube);
+        int box = ed.primary();
+        ed.scene.find(box)->name = "Mover";
+        ed.scene.find(box)->pos = {-6, 0.5f, 3};
+        ed.scene.find(box)->color = {0.3f, 0.6f, 1};
+        ed.addObject(Kind::Script);
+        int sc = ed.primary();
+        ed.closeScript();
+        ed.scene.find(sc)->name = "Move";
+        ed.scene.find(sc)->source =
+            "local box = workspace.Mover\n"
+            "game.Update:Connect(function(dt)\n"
+            "    box.Position = box.Position + Vector(0, dt * 3, 0)\n"
+            "end)\n"
+            "every(0.5, function() print(\"tick v1\") end)\n";
+        ed.markSaved();
+        ed.clearSelection();
+        t.key(plat::KEY_F5);
+        t.frame(90);
+        float yNow = ed.scene.find(box)->pos.y;
+        t.key(plat::KEY_F1);
+        t.check(ed.isRewinding() && ed.testTimeline().count() > 30, "F1 pauses the test into rewind");
+        ed.scrubTo(0);
+        t.frame(2);
+        float yStart = ed.scene.find(box)->pos.y;
+        int mid = ed.testTimeline().count() / 2;
+        ed.scrubTo(mid);
+        t.frame(2);
+        float yMid = ed.scene.find(box)->pos.y;
+        std::printf("  mover: start %.2f, middle %.2f, now %.2f\n", yStart, yMid, yNow);
+        t.check(yStart < 0.7f && yMid > yStart + 0.5f && yMid < yNow - 0.5f, "the timeline shows the world at any moment");
+        ed.setRewindSelection(box);
+        t.move(800, 400);
+        t.shot("28_rewind");
+        clickId("rw_keep");
+        t.frame(2);
+        t.check(!ed.playing && std::fabs(ed.scene.find(box)->pos.y - yMid) < 0.01f, "KEEP THIS MOMENT puts that world into the editor");
+        ed.undo();
+        t.check(std::fabs(ed.scene.find(box)->pos.y - 0.5f) < 0.01f, "...and Ctrl+Z takes it back");
+
+        // live code: change the script while the game runs
+        t.key(plat::KEY_F5);
+        t.frame(40);
+        t.check(printed("tick v1"), "the old code runs");
+        t.key(plat::KEY_F2);
+        t.check(ed.liveCodeOpen(), "F2 opens the live code editor");
+        ed.openLiveCode(sc);   // its tab
+        ed.codeEditorMut().setText(
+            "local box = workspace.Mover\n"
+            "game.Update:Connect(function(dt)\n"
+            "    box.Position = box.Position - Vector(0, dt * 3, 0)\n"
+            "end)\n"
+            "every(0.5, function() print(\"tick v2\") end)\n");
+        t.shot("29_live_code");
+        t.in.down[plat::KEY_CTRL] = true; t.in.pressed[plat::KEY_S] = true; t.frame(1);
+        t.in.down[plat::KEY_CTRL] = false; t.frame(1);
+        size_t before = ed.outputLines().size();
+        float y1 = ed.scene.find(box)->pos.y;
+        t.frame(40);
+        bool v1after = false, v2after = false;
+        for (size_t i = before; i < ed.outputLines().size(); ++i) {
+            if (ed.outputLines()[i].text.find("tick v1") != std::string::npos) v1after = true;
+            if (ed.outputLines()[i].text.find("tick v2") != std::string::npos) v2after = true;
+        }
+        t.check(printed("Move reloaded") && v2after && !v1after && ed.scene.find(box)->pos.y < y1,
+                "Ctrl+S runs the new code at once, and the old code stops");
+        t.key(plat::KEY_ESC);   // closes the code editor
+        t.check(ed.playing && !ed.liveCodeOpen(), "Esc closes the live code editor first");
+        t.key(plat::KEY_ESC);
+        t.check(ed.scene.find(sc)->source.find("tick v2") != std::string::npos, "the new code stays after the test");
+
+        // keeping what a test changed
+        t.check(ed.keepOffered() && ed.keepChangeCount() >= 1, "after a test, the editor offers to keep the changes");
+        t.frame(2);
+        t.shot("30_keep_banner");
+        float yEnd = 0;
+        // the world at the end of the test is in the offer; keep it
+        clickId("keep_all");
+        yEnd = ed.scene.find(box)->pos.y;
+        std::printf("  box kept at y=%.2f\n", yEnd);
+        t.check(!ed.keepOffered() && std::fabs(yEnd - 0.5f) > 0.05f, "KEEP ALL keeps the box where the test left it");
+        t.check(findName("Sphere 1") && std::fabs(ed.scene.find(findName("Sphere 1"))->pos.y - 1.5f) < 0.01f,
+                "animated objects (bob, spin) are not kept in their play position");
+        ed.undo();
+        t.check(std::fabs(ed.scene.find(box)->pos.y - 0.5f) < 0.01f, "Ctrl+Z undoes keeping");
+        std::remove("rewind_test.slc");
+        ed.fileName = "test_scene";
+        ed.scene.makeDefault();
+        ed.markSaved();
+        ed.clearSelection();
+    }
+
     // ---------------- 0.6: launcher, projects, updates
     std::printf("launcher\n");
     namespace fs = std::filesystem;
@@ -1030,6 +1149,35 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     }
     t.frame(3);
     t.check(app.inEditor && ed.project.name == "Crystal Run" && ed.scene.entities.size() == 15, "double-click reopened Crystal Run with its changes");
+    {
+        // Claude through MCP: a heartbeat file says it is working on this project
+        std::string beat = mcpstatus::folder() + "/999999.json";
+        auto writeBeat = [&](int actionId, const std::string& action) {
+            json::Value v = json::Value::object();
+            v["pid"] = 999999;
+            v["time"] = (double)mcpstatus::now();
+            v["client"] = "claude-ai";
+            v["project"] = ed.project.name;
+            v["projectFolder"] = ed.project.folder;
+            v["lastAction"] = action;
+            v["actionTime"] = (double)mcpstatus::now();
+            v["actionId"] = actionId;
+            std::ofstream f(beat);
+            f << json::dump(v);
+        };
+        writeBeat(1, "is looking at the scene");
+        ed.refreshClaude();
+        writeBeat(2, "added #16 Workspace/Tower");
+        ed.refreshClaude();
+        t.frame(2);
+        t.check(ed.claudeState().connected && ed.claudeState().here && ed.claudeState().busy, "the editor sees Claude working on this project");
+        UI::Rect br;
+        t.check(ed.uiState().rectOf("claude_badge", br) && ed.uiState().rectOf("claude_view_badge", br), "the Claude light is shown");
+        t.shot("31_claude_light");
+        std::remove(beat.c_str());
+        ed.refreshClaude();
+        t.check(!ed.claudeState().connected, "no heartbeat: not connected");
+    }
     lclick("home");
 
     lclick("nav_news");

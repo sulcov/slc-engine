@@ -9,6 +9,8 @@
 #include "codeedit.h"
 #include "project.h"
 #include "gui.h"
+#include "timeline.h"
+#include "mcpstatus.h"
 #include <set>
 #include <string>
 #include <vector>
@@ -25,7 +27,7 @@ public:
     void loadOrDefault();
     bool saveScene();
     bool loadScene();
-    void startPlay();
+    void startPlay(bool here = false);   // TEST (F5); here = TEST HERE (F6): the player starts under the editor camera
     void stopPlay();
     void importFiles(const std::vector<std::string>& paths);
     void openScript(int id, int line = 0);
@@ -42,6 +44,25 @@ public:
     Exit takeExit();                          // an exit the user confirmed (then cleared)
     bool savePromptOpen() const { return askExit != Exit::None; }
     Renderer& gfx() { return renderer; }
+
+    // ---- testing extras
+    bool isRewinding() const { return rewinding; }
+    void enterRewind();                        // F1 during a test: pause and look back in time
+    void leaveRewind();                        // back to now, the game goes on
+    void scrubTo(int frame);
+    int  rewindFrameIndex() const { return rewindFrame; }
+    const Timeline& testTimeline() const { return timeline; }
+    void keepMoment(bool selectedOnly);        // ends the test; the editor scene becomes the world at that moment
+    bool keepOffered() const { return keepOffer; }
+    int  keepChangeCount() const { return keepCount; }
+    void keepTestChanges(bool selectedOnly);   // after a test: keep what it changed
+    bool liveCodeOpen() const { return liveCode; }
+    void openLiveCode(int scriptId = 0);       // F2 during a test: edit scripts while the game runs
+    bool applyLiveCode();                      // Ctrl+S in it: the new code runs at once
+    int  rewindSelection() const { return rewindSel; }
+    void setRewindSelection(int id) { rewindSel = id; }
+    const mcpstatus::Info& claudeState() const { return claude; }
+    void refreshClaude();
 
     // ---- used by the MCP server (and handy for tools)
     // Runs SLC code once against the scene (a "command bar"). Output lines are added to `out`.
@@ -102,6 +123,7 @@ public:
     bool codeOpen() const { return code.isOpen() && showCode; }
     int  editingScript() const { return code.scriptId; }
     const CodeEditor& codeEditor() const { return code; }
+    CodeEditor& codeEditorMut() { return code; }
     struct OutLine { std::string text; bool error; double time; };
     const std::vector<OutLine>& outputLines() const { return output; }
     int  runningScripts() const { return scripts.scriptCount(); }
@@ -142,6 +164,34 @@ private:
     bool  diskWarned = false;
     void drawSavePrompt();
     void captureThumbnail(const Light& light);
+
+    // testing extras
+    Timeline timeline;
+    bool  rewinding = false;
+    int   rewindFrame = -1;
+    float rewindTime = 0;
+    int   rewindPlay = 0;             // -1 backwards, 0 still, 1 forwards
+    Scene liveScene;                  // the world at the moment the test was paused
+    Camera rewindCam;
+    bool  rewindFly = false;
+    int   rewindSel = 0;
+    bool  liveCode = false;
+    Scene testEnd;                    // the world when the last test ended
+    bool  keepOffer = false;
+    float keepTimer = 0;
+    int   keepCount = 0;
+    mcpstatus::Info claude;
+    double claudeCheck = 10;
+    long long claudeSeen = 0;
+    double claudeFlash = 0;
+    void  rewindUpdate(const plat::Input& in, float dt);
+    void  drawRewindHud(const plat::Input& in);
+    void  drawLiveCode(const plat::Input& in);
+    void  drawKeepBanner();
+    void  drawClaudeBadge(float x, float y, float h, bool compact);
+    void  cleanAfterTest(Scene& s, const Scene& editorVersion) const;
+    int   countTestChanges(const Scene& before, const Scene& after) const;
+    void  copyFromTest(const Scene& from, const std::vector<int>& ids);
 
     // keyboard / mouse for scripts, and the game's saved data
     ControlsState controls;

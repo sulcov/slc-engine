@@ -43,6 +43,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `physics.*` | Unfrozen parts: gravity, axis-separated box collisions, ramps, friction, sleeping, pushing by the player |
 | `vfx.*` | Effects: particle simulation (live in the editor too) and camera-facing quads; drawn by `Renderer::drawParticles` (normal ones sorted, glowing ones added) |
 | `datasave.*` | DataSave: a JSON file per game in the settings folder, written safely through a temporary file |
+| `timeline.*` | The test recorder for rewind: light snapshots 30 times a second, full copies of every object seen, rebuilding any moment |
+| `mcpstatus.*` | Reads the MCP servers' heartbeat files (`<settings>/mcp/<pid>.json`) for the Claude light |
 | `gui.*` | GUI layout (scale + offset + anchor, nested), drawing and hit-testing |
 | `json.*` | A small JSON reader and writer |
 | `mcp.*` | The MCP server (`--mcp`): JSON-RPC over stdin/stdout, the tools, off-screen screenshots (PNG via stb_image_write) and invisible play-tests |

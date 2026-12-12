@@ -60,6 +60,8 @@ public:
     void clicked(int buttonId);             // a TextButton was clicked
     void soundEnded(int soundId);           // a Sound finished playing
     void controlEvent(const char* event, const slc::Value& arg);   // KeyPress, MousePress, Scroll...
+    // Live editing: stops what the script set up (events, timers) and runs its new code.
+    bool reloadScript(int scriptId, const std::string& source);
     bool running() const { return active; }
     int  scriptCount() const { return (int)runners.size(); }
 

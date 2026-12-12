@@ -10,9 +10,9 @@ const std::vector<Page>& pages() {
         std::string t;
         t += R"SLCDOC(# SLC Engine documentation
 
-Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Play** to walk through it in first person.
+Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.9.0**.
+This documentation describes **version 0.10.0**.
 
 ## Contents
 
@@ -26,7 +26,8 @@ This documentation describes **version 0.9.0**.
 | [Object reference](objects.md) | Every class and every property: Part, MeshPart, Light, Model, Folder, Workspace, Lighting, GameStorage |
 | [Lighting and shadows](lighting.md) | Sun, sky, fog, shadows and point lights |
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
-| [Play mode and gameplay](gameplay.md) | Player controls, collisions, behaviors |
+| [Testing: Test, Test here, rewind, live code](testing.md) | Testing your game, going back in time, changing scripts while it runs, keeping what a test changed |
+| [Gameplay](gameplay.md) | Player controls, collisions, behaviors |
 | [Physics](physics.md) | Frozen and unfrozen parts: falling, stacking, pushing |
 | [Sound](sound.md) | Sound objects, 2D and 3D sound, WAV and OGG |
 | [GUI](gui.md) | Frames, labels, buttons and images on top of the game |
@@ -47,7 +48,7 @@ This documentation describes **version 0.9.0**.
   - **GUI** holds 2D elements drawn on top of the game: text, buttons, pictures.
   - **GameStorage** holds objects that are kept *out* of the world. They are not drawn and don't collide, but they still exist, so scripts can move them into Workspace (for example to spawn an enemy).
 - Objects are instances of a **class**: `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, `Effect`, or one of the GUI classes `Frame`, `TextLabel`, `TextButton`, `ImageLabel`.
-- **Scripts** are written in **SLC**, the engine's own language, in the built-in code editor. They run when you press Play.
+- **Scripts** are written in **SLC**, the engine's own language, in the built-in code editor. They run when you press Test.
 - Every object has a **Name**, a **Parent** and a set of **properties** that you edit in the Properties panel.
 - A scene is saved as a readable text file with the `.slc` extension.
 )SLCDOC";
@@ -100,6 +101,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `physics.*` | Unfrozen parts: gravity, axis-separated box collisions, ramps, friction, sleeping, pushing by the player |
 | `vfx.*` | Effects: particle simulation (live in the editor too) and camera-facing quads; drawn by `Renderer::drawParticles` (normal ones sorted, glowing ones added) |
 | `datasave.*` | DataSave: a JSON file per game in the settings folder, written safely through a temporary file |
+| `timeline.*` | The test recorder for rewind: light snapshots 30 times a second, full copies of every object seen, rebuilding any moment |
+| `mcpstatus.*` | Reads the MCP servers' heartbeat files (`<settings>/mcp/<pid>.json`) for the Claude light |
 | `gui.*` | GUI layout (scale + offset + anchor, nested), drawing and hit-testing |
 | `json.*` | A small JSON reader and writer |
 | `mcp.*` | The MCP server (`--mcp`): JSON-RPC over stdin/stdout, the tools, off-screen screenshots (PNG via stb_image_write) and invisible play-tests |
@@ -536,7 +539,7 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `F2` | Rename |
 | `Ctrl+I` | Import a model or image |
 | `F` | Focus selection |
-| `F5` | Play |
+| `F5` / `F6` | Test / Test here |
 | `F11` | Fullscreen |
 | `W` / `E` / `R` | Move / rotate / scale tool |
 
@@ -568,7 +571,7 @@ GUI elements always go into GUI (or the selected Frame), and 3D objects never do
 
 ## Scripts and the code editor
 
-Double-click a Script in the Explorer to open it in a tab above the viewport. **SCENE** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S` and `F5`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
+Double-click a Script in the Explorer to open it in a tab above the viewport. **SCENE** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S`, `F5` and `F6`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
 
 ## Saving and opening
 
@@ -697,9 +700,9 @@ See [Scripting with SLC](scripting.md).
     }
     {
         std::string t;
-        t += R"SLCDOC(# Play mode and gameplay
+        t += R"SLCDOC(# Gameplay
 
-Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
+Press `F5` or **TEST** to test the scene in first person (`F6` / **TEST HERE** starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
 
 ## Player controls
 
@@ -716,6 +719,8 @@ Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. A
 
 Scripts can react to any key and mouse button with [Controls](controls.md), and use F and R themselves with `Controls.DefaultKeys = false`.
 | `Esc` | Back to the editor (or quit, in standalone mode) |
+| `F1` | Rewind: pause and go back in time. See [Testing](testing.md#rewind). |
+| `F2` | Live code: change scripts while the game runs |
 
 If the window loses focus, the mouse is released. Click to continue.
 
@@ -806,7 +811,7 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 +------------------------------------------------------------------------+
 ```
 
-- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo and **Play**.
+- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo, **TEST** and **TEST HERE**.
 - **Insert** (left): buttons that add objects to the scene.
 - **Viewport** (middle): the 3D view of Workspace. When a script is open, tabs above it switch between the scene and the code.
 - **Output** (middle, bottom): what scripts print, and their errors.
@@ -823,7 +828,7 @@ Every panel can be **resized**: drag the border between two panels. See [Editor 
 3. **Add some platforms.** Add more cubes and drag the colored arrows to move them. Press `R` and drag to resize, `E` to rotate.
 4. **Add a goal.** Click **GOAL** and place it on the highest platform.
 5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Click **LIGHT** in Insert to add lamps, and set their **Color** and **Brightness**.
-6. **Play.** Press `F5` or the green **PLAY** button. Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
+6. **Test.** Press `F5` or the green **TEST** button (`F6` / **TEST HERE** starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
 7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
 8. **Script it.** Click **SCRIPT**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).
 
@@ -1284,6 +1289,7 @@ Add this to `claude_desktop_config.json` (or any MCP client's configuration), wi
 
 `SLCEngine.exe --mcp` starts the engine without a window and talks to Claude through its standard input and output. It uses the same projects as the launcher (the list in `launcher.ini`) and starts with the **project you used last**. Claude can switch to another project, or create a new one.
 
+- **A light shows when Claude is connected.** In the editor, **AI** in the top-right corner and a badge in the view say *CLAUDE IS CONNECTED* (green). While Claude works on your project the badge turns orange and shows what it is doing, for example *CLAUDE: added #16 Workspace/Tower*; the status bar shows it too. If Claude works on another project, the badge says which. The launcher shows *CLAUDE CONNECTED* under the CLAUDE (AI) button.
 - **Every change is saved at once.** If the project is open in the editor, the editor loads the change automatically. The status bar says *"UPDATED FROM DISK"*.
 - **Ctrl+Z in the editor** undoes a change Claude made. Claude can also undo its own last change.
 - **Your unsaved work is safe:** if you have unsaved changes when Claude changes the file, the editor doesn't load over them. It shows a warning instead. Save to keep yours, or click **OPEN** to load Claude's version.
@@ -1446,7 +1452,7 @@ A piece of SLC code. See [Scripting with SLC](scripting.md).
 | `Enabled` | ENABLED | `visible` | bool | true | Off = the script doesn't run |
 | `Source` | (code editor) | `line` | text | a hello-world example | The code. Edited in the code editor. |
 
-Properties also shows the number of lines, whether the code has a syntax error, and an **EDIT SCRIPT** button. A Script runs when you press Play, but only if it is inside Workspace.
+Properties also shows the number of lines, whether the code has a syntax error, and an **EDIT SCRIPT** button. A Script runs when you press Test, but only if it is inside Workspace or GUI.
 
 ---
 
@@ -1771,7 +1777,7 @@ Contents:
 
 ### When scripts run
 
-- Every **enabled** Script inside **Workspace** or **GUI** runs **once, from top to bottom, when you press Play**.
+- Every **enabled** Script inside **Workspace** or **GUI** runs **once, from top to bottom, when you press Test**.
 - Scripts in GameStorage, or with **ENABLED** turned off in Properties, don't run.
 - What keeps a game alive after that first run are **events** (`part.Touched`, `game.Update`) and **timers** (`after`, `every`).
 - When you stop playing, everything goes back to how it was. Objects created, moved or destroyed by scripts are restored.
@@ -2513,6 +2519,86 @@ The whole file is loaded into memory. A 3-minute stereo song takes about 60 MB, 
     }
     {
         std::string t;
+        t += R"SLCDOC(# Testing: Test, Test here, rewind, live code
+
+Testing is where you find out whether your game works. SLC Engine has a few tools for it that most engines don't.
+
+| Key | Button | What it does |
+|---|---|---|
+| `F5` | **TEST** | Plays the game from the player start |
+| `F6` | **TEST HERE** | Plays the game with the player standing **where the editor camera is**, looking the same way |
+| `F1` | | **Rewind**: pauses the game and lets you go back in time |
+| `F2` | | **Live code**: change scripts while the game keeps running |
+| `Esc` | | Back to the editor |
+
+After a test, everything goes back to how it was in the editor, unless you **keep** what the test changed.
+
+## Test here
+
+Fly the editor camera to the part of the level you are working on and press `F6` (or **TEST HERE** in the top bar). The player starts on the first solid floor under the camera, facing where the camera faces. No more running through the whole level to check one jump.
+
+Scripts still start from the beginning, as in a normal test. `R` (restart) and falling off the map take the player back to the real player start.
+
+## Rewind
+
+During a test the engine records the world 30 times a second (the last 2 minutes). Press `F1` and the game **pauses**:
+
+- A **timeline** appears at the bottom. Drag it to any moment and the world shows exactly what it looked like then: where everything was, its color, what the GUI said.
+- **> REPLAY** plays it forward, **<< REPLAY** backwards, `Space` starts and stops, `Left` / `Right` step one frame.
+- The **player** is shown as a see-through blue figure, with a yellow line where they were looking.
+- Hold the **right mouse button** and use `W` `A` `S` `D` (`Q` / `E` down / up) to fly around and look from anywhere.
+- **Click an object** to select it. Its name and position at that moment are shown in the top-right corner.
+- The **script output** on the left shows what was printed up to that moment. The yellow marks on the timeline are the moments something was printed, so you can jump right to them.
+
+When you're done:
+
+| Button | |
+|---|---|
+| **BACK TO NOW** / **> GO ON** (`F1`) | Back to the newest moment, and then the game goes on where it was paused |
+| **KEEP THIS MOMENT** | Ends the test and makes the world of that moment your editor scene |
+| **KEEP SELECTED** | Ends the test and keeps only the selected object (with everything inside it) as it was at that moment |
+| `Esc` | Ends the test (the usual "keep what the test changed" bar then appears, see below) |
+
+Keeping can be undone with `Ctrl+Z`.
+
+Rewind shows the past; it doesn't change it. When the game goes on, it goes on from the moment you paused (scripts keep their state).
+
+### What is recorded
+
+Position, rotation, size, color, visibility and parent of every object, the GUI's texts and layout, the lighting, the player's position and view, and the output. Objects created by scripts are recorded too, and objects destroyed later are still there in the past. Particles and sounds aren't recorded.
+
+## Live code
+
+Press `F2` during a test. A code editor opens on the right, and the game keeps running on the left.
+
+- The tabs at the top are the scripts in the game. Click one to edit it.
+- Change the code and press **APPLY** or `Ctrl+S`. The script's **new code runs at once**: everything the old version connected (events, timers) is stopped first, so nothing runs twice. Objects it already made stay.
+- If the code has a syntax error, nothing is applied and the error is shown.
+- **The changes stay** after the test: the script in the editor has the new code.
+- `F2` or `Esc` closes the code editor and gives the keyboard back to the game.
+
+While the code editor is open, the keyboard types code: the player doesn't move and scripts don't get the keys.
+
+Tip: put the things you are tuning (speeds, colors, times) at the top of a script as `local` variables, change them in live code and apply. You see the result in a second.
+
+## Keeping what a test changed
+
+Moved some crates around in a test and like where they ended up? When the test ends, a bar at the bottom of the view says how many objects the test changed:
+
+| Button | |
+|---|---|
+| **KEEP ALL** | The editor scene becomes the world as the test left it |
+| **KEEP SELECTED** | Only the objects selected in the editor take their state from the test |
+| **X** | Forget it |
+
+The bar disappears after 20 seconds or when you start another test. `Ctrl+Z` undoes keeping.
+
+Objects that only moved because of their **Spin**, **Bob** or **Collectible** behavior aren't counted and stay where you placed them in the editor. Objects that a script took out of the tree (`Parent = nil`) aren't kept.
+)SLCDOC";
+        list.push_back({"testing", t});
+    }
+    {
+        std::string t;
         t += R"SLCDOC(# VFX maker: effects
 
 An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, explosions, fountains, dust. You design it in the **VFX MAKER** in the Properties panel and see it live in the editor while you change it.
@@ -2522,7 +2608,7 @@ An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, expl
 1. Click **EFFECT** in the Insert panel. With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
 2. Pick a **preset**: SPARKLE, FIRE, SMOKE, SPARKS, MAGIC, SNOW, RAIN, EXPLOSION, FOUNTAIN, DUST.
 3. Change anything you like. The editor shows the result right away. **> EMIT NOW** shoots a burst to try it.
-4. Press Play. Particles also fly in the game, of course.
+4. Press **Test**. Particles also fly in the game, of course.
 
 In the editor an effect is shown as a small cube (like a light), only in the editor.
 

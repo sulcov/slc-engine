@@ -7,6 +7,7 @@
 #include "physics.h"
 #include "gui.h"
 #include "vfx.h"
+#include "mcpstatus.h"
 #include "json.h"
 #include <algorithm>
 #include <cstdio>
@@ -614,9 +615,15 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     if (!playing && !modal) handleSplitters(in);
     else plat::setCursor(plat::CURSOR_ARROW);
 
+    claudeCheck += dt;
+    if (claudeCheck > 1.0) { claudeCheck = 0; refreshClaude(); }
+    if (claudeFlash > 0) claudeFlash -= dt;
+    if (keepOffer && !playing) { keepTimer -= dt; if (keepTimer <= 0) keepOffer = false; }
+
     scene.refresh();
     layoutGui();
-    if (playing) playUpdate(in, dt);
+    if (playing && rewinding) rewindUpdate(in, dt);
+    else if (playing) playUpdate(in, dt);
     else if (!modal) editorUpdate(in, dt);
     scene.refresh();
     if (!playing) vfx::update(scene, dt, false);   // live preview of effects in the editor
@@ -641,7 +648,33 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     light.points = scene.pointLights();
     if (thumbPending && !playing) captureThumbnail(light);
     renderer.clear(winW, winH, theme::bgDark);
-    if (playing) {
+    if (playing && rewinding) {
+        drawScene(rewindCam, light, false);
+        // the player at that moment: a see-through figure
+        if (rewindFrame >= 0) {
+            const TLFrame& f = timeline.frame(rewindFrame);
+            DrawParams gp;
+            gp.tint = {0.35f, 0.75f, 1.0f};
+            gp.alpha = 0.55f;
+            gp.emissive = 0.5f;
+            renderer.drawMesh(meshes[(int)Shape::Cylinder], mat4::translate(f.playerPos + vec3(0, 0.875f, 0)) * mat4::scale({0.6f, 1.75f, 0.6f}), gp);
+            vec3 head = f.playerPos + vec3(0, 1.62f, 0);
+            vec3 look{std::sin(f.yaw) * std::cos(f.pitch), std::sin(f.pitch), -std::cos(f.yaw) * std::cos(f.pitch)};
+            renderer.drawLines({{head, {1, 1, 0.4f}}, {head + look * 1.2f, {1, 1, 0.4f}}}, false);
+        }
+        if (const Entity* se = scene.find(rewindSel)) {
+            if (se->hasTransform()) {
+                AABB b = se->isMarker() ? AABB{se->pos - vec3(0.2f, 0.2f, 0.2f), se->pos + vec3(0.2f, 0.2f, 0.2f)} : se->bounds();
+                vec3 c[8];
+                for (int i = 0; i < 8; ++i) c[i] = {(i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z};
+                std::vector<LineVert> lines;
+                const int edges[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
+                for (auto& ed : edges) { lines.push_back({c[ed[0]], {1, 0.6f, 0.1f}}); lines.push_back({c[ed[1]], {1, 0.6f, 0.1f}}); }
+                renderer.drawLines(lines, false);
+            }
+        }
+        drawRewindHud(in);
+    } else if (playing) {
         light.flashlight = flashlight;
         drawScene(playCam, light, false);
         drawPlayHud(in);
@@ -856,6 +889,7 @@ void Editor::handleShortcuts(const plat::Input& in) {
         // the code editor has the keyboard: only save and play stay global
         if (ctrl && in.pressed[plat::KEY_S]) saveScene();
         if (in.pressed[plat::KEY_F5]) startPlay();
+        if (in.pressed[plat::KEY_F6]) startPlay(true);
         return;
     }
     if (ui.wantsKeyboard() || flying) return;
@@ -880,6 +914,7 @@ void Editor::handleShortcuts(const plat::Input& in) {
     if (in.pressed[plat::KEY_F2] && scene.find(primary())) ui.requestFocus("name");
     if (in.pressed[plat::KEY_ESC]) clearSelection();
     if (in.pressed[plat::KEY_F5]) startPlay();
+    if (in.pressed[plat::KEY_F6]) startPlay(true);
 }
 
 // History: when the user finishes a change (releases the mouse, finishes typing), the previous state is stored.
@@ -1470,6 +1505,14 @@ void Editor::drawUI(const plat::Input& in) {
     std::snprintf(buf, sizeof(buf), "TOOL: %s%s", modeName, snap ? "  |  SNAP ON" : "");
     ui.rect(vx + 6 * s, vy + 6 * s, ui.textW(buf) + 8 * s, 11 * s, theme::bgDark, 0.6f);
     ui.label(vx + 10 * s, vy + 8 * s, buf, theme::text);
+    if (claude.connected) {
+        bool busy = claude.busy || claudeFlash > 0;
+        std::string t = claude.here ? (busy ? "CLAUDE: " + claude.lastAction : "CLAUDE IS CONNECTED")
+                                    : "CLAUDE IS ON " + (claude.project.empty() ? std::string("NO PROJECT") : claude.project);
+        float bw = 9 * s + ui.textW(t.c_str()) + 8 * s;
+        drawClaudeBadge(vx + vw - bw - 6 * s, vy + 6 * s, 11 * s, false);
+    }
+    if (keepOffer) drawKeepBanner();
     if (flying) {
         const char* f = "FLY: WASD  Q/E DOWN/UP  SHIFT FAST  WHEEL SPEED";
         ui.rect(vx + 6 * s, vy + vh - 17 * s, ui.textW(f) + 8 * s, 11 * s, theme::bgDark, 0.6f);
@@ -1529,12 +1572,47 @@ void Editor::drawTopBar() {
     if (btn("undo", "<-")) undo();
     if (btn("redo", "->")) redo();
 
-    // play button, centered above the properties
-    const char* pt = wide ? "> PLAY  F5" : "> PLAY";
-    float pw = ui.textW(pt) + 16 * s;
-    float px = winW - rightW + (rightW - pw) * 0.5f;
+    // test buttons above the properties, and the Claude light on the right
+    bool roomy = rightW >= 215 * s;
+    const char* pt = roomy ? "> TEST  F5" : "> TEST";
+    const char* ht = roomy ? "TEST HERE  F6" : "HERE";
+    float pw = ui.textW(pt) + 14 * s, hw = ui.textW(ht) + 14 * s;
+    float badge = claude.connected ? 9 * s + ui.textW("AI") + 8 * s : 0;
+    float px = winW - rightW + 4 * s;
     if (px < x) px = x;
     if (ui.button("play", px, y, pw, h, pt, false, &theme::play)) startPlay();
+    static const vec3 here{0.22f, 0.55f, 0.32f};
+    if (ui.button("playhere", px + pw + 2 * s, y, hw, h, ht, false, &here)) startPlay(true);
+    if (claude.connected && px + pw + hw + 6 * s + badge < winW) drawClaudeBadge(winW - badge - 4 * s, y, h, true);
+}
+
+void Editor::refreshClaude() {
+    claude = mcpstatus::read(hasProject ? project.folder : "");
+    if (claude.here && claude.actionId && claude.actionId != claudeSeen) {
+        if (claudeSeen && !claude.lastAction.empty()) {
+            status("CLAUDE " + claude.lastAction);
+            claudeFlash = 3;
+        }
+        claudeSeen = claude.actionId;
+    }
+}
+
+// A small light: green = Claude is connected to this project, pulsing = it is working right now.
+void Editor::drawClaudeBadge(float x, float y, float h, bool compact) {
+    float s = ui.s;
+    bool busy = claude.busy || claudeFlash > 0;
+    vec3 col = claude.here ? (busy ? vec3(0.95f, 0.65f, 0.25f) : vec3(0.36f, 0.80f, 0.45f)) : theme::dim;
+    float pulse = busy ? 0.55f + 0.45f * std::sin((float)clock * 8.0f) : 1.0f;
+    std::string t = compact ? "AI"
+                            : (claude.here ? (busy ? "CLAUDE: " + claude.lastAction : "CLAUDE IS CONNECTED")
+                                           : "CLAUDE IS ON " + (claude.project.empty() ? std::string("NO PROJECT") : claude.project));
+    float w = 9 * s + ui.textW(t.c_str()) + 8 * s;
+    ui.rect(x, y, w, h, theme::bgDark, 0.85f);
+    ui.outline(x, y, w, h, col * (0.5f + 0.5f * pulse), s * 0.5f);
+    float d = 5 * s;
+    ui.rect(x + 3 * s, y + (h - d) * 0.5f, d, d, col * pulse + theme::bgDark * (1 - pulse));
+    ui.label(x + 9 * s + 2 * s, y + (h - ui.textH()) * 0.5f, t.c_str(), busy ? col : theme::text);
+    ui.record(compact ? "claude_badge" : "claude_view_badge", x, y, w, h);
 }
 
 void Editor::drawLeftPanel(const plat::Input& in) {
@@ -1979,7 +2057,7 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
             "CTRL+Z / Y = UNDO / REDO",
             "CTRL+I = IMPORT MODEL/IMAGE/SOUND",
             "CTRL+S = SAVE",
-            "F = FOCUS, F5 = PLAY", "",
+            "F = FOCUS", "F5 = TEST, F6 = TEST HERE", "",
             "DRAG PANEL EDGES TO RESIZE",
         };
         for (const char* l : help) {
@@ -2769,8 +2847,13 @@ std::string Editor::gameName() const {
     return hasProject && !project.name.empty() ? project.name : fileName;
 }
 
-void Editor::startPlay() {
+void Editor::startPlay(bool here) {
     if (playing) return;
+    keepOffer = false;
+    rewinding = false;
+    liveCode = false;
+    rewindSel = 0;
+    timeline.clear();
     menu.open = false;
     sounds::stopAll(scene);   // editor previews
     vfx::clearAll();          // effects start fresh (their bursts fire again)
@@ -2792,6 +2875,20 @@ void Editor::startPlay() {
     }
     flashlight = scene.lighting.preset == 2;
     respawn();
+    if (here) {
+        // TEST HERE: feet on whatever is under the editor camera, looking the same way
+        vec3 o = edCam.pos;
+        vec3 feet = o - vec3(0, 1.62f, 0);
+        // the first solid floor below the camera (the player stands on it)
+        for (float yy = o.y - 0.1f; yy > o.y - 80; yy -= 0.05f) {
+            if (scene.collides(player.boxAt({o.x, yy - 0.05f, o.z}))) { feet = {o.x, yy, o.z}; break; }
+        }
+        player.pos = feet;
+        player.vel = {};
+        playCam.yaw = edCam.yaw;
+        playCam.pitch = clampf(edCam.pitch, -1.2f, 1.2f);
+        playCam.pos = player.eye();
+    }
     plat::setMouseLocked(true);
     scriptMouseFree = mouseFree = false;
     guiHover = guiPressed = guiDrag = 0;
@@ -2824,7 +2921,7 @@ void Editor::startPlay() {
     };
     int n = 0;
     for (const Entity& e : scene.entities) if (e.kind == Kind::Script && e.live && e.visible) ++n;
-    if (n) addOutput("--- play started, running " + std::to_string(n) + (n == 1 ? " script ---" : " scripts ---"), false);
+    if (n) addOutput("--- test started, running " + std::to_string(n) + (n == 1 ? " script ---" : " scripts ---"), false);
     // sounds that start with the game (before the scripts, so scripts can stop them)
     for (Entity& e : scene.entities)
         if (e.kind == Kind::Sound && e.live && e.autoplay) sounds::play(e);
@@ -2839,7 +2936,14 @@ void Editor::stopPlay() {
     dataSave.flush();
     vfx::clearAll();
     playing = false;
+    if (rewinding) { scene = liveScene; rewinding = false; }
+    liveCode = false;
+    testEnd = scene;
     scene = playBackup;  // everything goes back to the state before playing
+    // offer to keep what the test changed
+    keepCount = standalone ? 0 : countTestChanges(playBackup, testEnd);
+    keepOffer = keepCount > 0;
+    keepTimer = 20;
     mouseFree = scriptMouseFree = false;
     plat::setMouseLocked(false);
     if (standalone) plat::requestQuit();
@@ -2865,9 +2969,17 @@ void Editor::respawn() {
 }
 
 void Editor::playUpdate(const plat::Input& in, float dt) {
-    if (in.pressed[plat::KEY_ESC]) { stopPlay(); return; }
+    if (in.pressed[plat::KEY_ESC]) {
+        if (liveCode) { liveCode = false; code.focused = false; }
+        else { stopPlay(); return; }
+    }
+    if (in.pressed[plat::KEY_F1] && !standalone && timeline.count() > 0) { enterRewind(); return; }
+    if (in.pressed[plat::KEY_F2] && !standalone) {
+        if (liveCode) { liveCode = false; code.focused = false; }
+        else openLiveCode();
+    }
     // the mouse: locked for looking around, or free for GUI buttons (hold Alt, or a script sets MouseFree)
-    bool wantFree = scriptMouseFree || in.down[plat::KEY_ALT];
+    bool wantFree = scriptMouseFree || in.down[plat::KEY_ALT] || liveCode;
     if (wantFree && plat::mouseLocked()) plat::setMouseLocked(false);
     if (!wantFree && mouseFree) plat::setMouseLocked(true);   // Alt released: back to looking around
     mouseFree = wantFree;
@@ -2884,8 +2996,8 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         if (b == guiHover) scripts.clicked(b);
     }
 
-    // keyboard and mouse for scripts
-    {
+    // keyboard and mouse for scripts (not while typing code)
+    if (!liveCode) {
         for (int k = 0; k < plat::KEY_COUNT; ++k) {
             if (!*keyName(k)) continue;
             bool was = controls.keys[k];
@@ -2916,7 +3028,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     }
 
     PlayerInput pi;
-    if (active) {
+    if (active && !liveCode) {
         if (plat::mouseLocked()) {
             playCam.yaw += in.mouseDX * 0.0022f;
             playCam.pitch = clampf(playCam.pitch - in.mouseDY * 0.0022f, -1.5f, 1.5f);
@@ -3001,6 +3113,9 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     for (int id : fresh) scripts.touched(id);
     scripts.update(dt);
     scene.refresh();
+    // the recorder for rewind
+    if (!standalone) timeline.record(scene, player.pos, playCam.yaw, playCam.pitch, output.size(), dt);
+
     // effects, and the saved data (written at most once a second)
     vfx::update(scene, dt, true);
     dataSaveFlush += dt;
@@ -3016,6 +3131,11 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
 void Editor::drawPlayHud(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
     drawGui(false);
+    if (liveCode) {
+        drawLiveCode(in);
+        ui.end();
+        return;
+    }
     float s = ui.s;
     float cx = winW * 0.5f, cy = winH * 0.5f;
     if (mouseFree) {
@@ -3036,8 +3156,8 @@ void Editor::drawPlayHud(const plat::Input& in) {
     }
     const char* t = controls.defaultKeys
                         ? (standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART   ALT = MOUSE"
-                                      : "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART   ALT = MOUSE")
-                        : (standalone ? "ESC = QUIT   ALT = MOUSE" : "ESC = BACK TO EDITOR   ALT = MOUSE");
+                                      : "ESC = EDITOR   F1 = REWIND   F2 = CODE   F = LIGHT   R = RESTART   ALT = MOUSE")
+                        : (standalone ? "ESC = QUIT   ALT = MOUSE" : "ESC = EDITOR   F1 = REWIND   F2 = CODE   ALT = MOUSE");
     ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
     // recent script output (fades after a few seconds)
     {
@@ -3072,4 +3192,380 @@ bool Editor::gizmoScreen(int axis, float& cx, float& cy, float& tx, float& ty) {
     const Entity* e = scene.find(ids[0]);
     return worldToScreen(pivot, cx, cy) &&
            worldToScreen(pivot + gizmoAxis(axis, single, e) * gizmoSize(pivot) * 0.85f, tx, ty);
+}
+
+// ================================================================ testing extras: rewind, live code, keeping changes
+
+void Editor::enterRewind() {
+    if (!playing || rewinding || timeline.count() == 0) return;
+    rewinding = true;
+    liveCode = false;
+    code.focused = false;
+    liveScene = scene;
+    rewindFrame = timeline.count() - 1;
+    rewindTime = timeline.frame(rewindFrame).time;
+    rewindPlay = 0;
+    rewindCam = playCam;
+    rewindFly = false;
+    for (Entity& e : scene.entities)
+        if (e.voice) audio::setPaused(e.voice, true);
+    plat::setMouseLocked(false);
+    addOutput("--- rewind: the game is paused ---", false);
+}
+
+void Editor::leaveRewind() {
+    if (!rewinding) return;
+    scene = liveScene;
+    rewinding = false;
+    for (Entity& e : scene.entities)
+        if (e.voice) audio::setPaused(e.voice, false);
+    plat::setMouseLocked(true);
+    mouseFree = false;
+}
+
+void Editor::scrubTo(int f) {
+    if (!rewinding || timeline.count() == 0) return;
+    f = std::max(0, std::min(timeline.count() - 1, f));
+    rewindFrame = f;
+    rewindTime = timeline.frame(f).time;
+    timeline.rebuild(f, liveScene, scene);
+}
+
+void Editor::rewindUpdate(const plat::Input& in, float dt) {
+    if (in.pressed[plat::KEY_ESC]) { leaveRewind(); stopPlay(); return; }
+    if (in.pressed[plat::KEY_F1]) {
+        if (rewindFrame >= timeline.count() - 1) { leaveRewind(); return; }
+        scrubTo(timeline.count() - 1);
+    }
+    if (in.pressed[plat::KEY_SPACE]) rewindPlay = rewindPlay ? 0 : 1;
+    if (in.repeat[plat::KEY_LEFT]) { rewindPlay = 0; scrubTo(rewindFrame - 1); }
+    if (in.repeat[plat::KEY_RIGHT]) { rewindPlay = 0; scrubTo(rewindFrame + 1); }
+    if (rewindPlay != 0 && timeline.count() > 0) {
+        rewindTime += dt * rewindPlay;
+        float t0 = timeline.frame(0).time, t1 = timeline.frame(timeline.count() - 1).time;
+        if (rewindTime <= t0 || rewindTime >= t1) { rewindTime = clampf(rewindTime, t0, t1); rewindPlay = 0; }
+        int f = timeline.frameAt(rewindTime);
+        if (f != rewindFrame) {
+            float keepT = rewindTime;
+            scrubTo(f);
+            rewindTime = keepT;
+        }
+    }
+    // look around: right mouse + WASD, like in the editor
+    bool overBar = in.mouseY > winH - 62 * ui.s;
+    if (in.mousePressed[plat::MOUSE_RIGHT] && !overBar) { rewindFly = true; plat::setMouseLocked(true); }
+    if (rewindFly && !in.mouseDown[plat::MOUSE_RIGHT]) { rewindFly = false; plat::setMouseLocked(false); }
+    if (rewindFly) {
+        rewindCam.yaw += in.mouseDX * 0.0025f;
+        rewindCam.pitch = clampf(rewindCam.pitch - in.mouseDY * 0.0025f, -1.55f, 1.55f);
+        vec3 move;
+        if (in.down[plat::KEY_W]) move += rewindCam.forward();
+        if (in.down[plat::KEY_S]) move -= rewindCam.forward();
+        if (in.down[plat::KEY_D]) move += rewindCam.right();
+        if (in.down[plat::KEY_A]) move -= rewindCam.right();
+        if (in.down[plat::KEY_E]) move += vec3(0, 1, 0);
+        if (in.down[plat::KEY_Q]) move -= vec3(0, 1, 0);
+        if (length(move) > 0) rewindCam.pos += normalize(move) * flySpeed * (in.down[plat::KEY_SHIFT] ? 3.0f : 1.0f) * dt;
+    }
+    // click an object to see it (and to keep only it)
+    if (in.mousePressed[plat::MOUSE_LEFT] && !overBar && !rewindFly && !ui.busy()) {
+        mat4 proj = mat4::perspective(rewindCam.fov, (float)winW / (float)winH, 0.05f, 1000.0f);
+        mat4 view = mat4::lookAt(rewindCam.pos, rewindCam.pos + rewindCam.forward(), {0, 1, 0});
+        mat4 inv = (proj * view).inverse();
+        float nx = in.mouseX / winW * 2.0f - 1.0f, ny = 1.0f - in.mouseY / winH * 2.0f;
+        vec3 a = inv.transformPoint({nx, ny, -1}), b = inv.transformPoint({nx, ny, 1});
+        int hit = scene.pick(rewindCam.pos, normalize(b - a), true);
+        rewindSel = hit >= 0 ? scene.entities[hit].id : 0;
+    }
+}
+
+void Editor::drawRewindHud(const plat::Input& in) {
+    ui.begin(renderer, in, winW, winH);
+    drawGui(false);
+    float s = ui.s;
+    // top: what this is
+    const char* title = "REWIND - THE GAME IS PAUSED";
+    ui.rect(0, 0, (float)winW, 16 * s, {0.10f, 0.12f, 0.20f}, 0.85f);
+    ui.label(8 * s, 4.5f * s, title, {0.55f, 0.75f, 1.0f});
+    const char* hint = "SPACE = REPLAY   LEFT/RIGHT = STEP   RIGHT MOUSE + WASD = LOOK   CLICK = SELECT   F1 = BACK TO NOW   ESC = STOP";
+    if (ui.textW(hint) + ui.textW(title) + 24 * s < winW) ui.label(winW - ui.textW(hint) - 8 * s, 4.5f * s, hint, theme::dim);
+
+    // script output up to that moment
+    if (rewindFrame >= 0) {
+        size_t upTo = std::min(output.size(), timeline.frame(rewindFrame).outputCount);
+        int shown = 0;
+        float y = winH - 72 * s;
+        for (int i = (int)upTo - 1; i >= 0 && shown < 6; --i, ++shown) {
+            const OutLine& o = output[(size_t)i];
+            ui.rect(8 * s, y - 2 * s, ui.textW(o.text.c_str()) + 8 * s, ui.textH() + 4 * s, {0, 0, 0}, 0.5f);
+            ui.label(12 * s, y, o.text.c_str(), o.error ? vec3(1, 0.45f, 0.4f) : vec3(1, 1, 1));
+            y -= 13 * s;
+        }
+    }
+    // the selected object then
+    if (const Entity* se = scene.find(rewindSel)) {
+        std::string a = se->name, b;
+        char pb[96];
+        std::snprintf(pb, sizeof(pb), "AT %.1f, %.1f, %.1f", se->pos.x, se->pos.y, se->pos.z);
+        b = se->hasTransform() ? pb : "";
+        float w = std::fmax(ui.textW(a.c_str()), ui.textW(b.c_str())) + 16 * s;
+        ui.rect(winW - w - 8 * s, 22 * s, w, 26 * s, {0, 0, 0}, 0.6f);
+        ui.label(winW - w, 26 * s, a.c_str(), {1, 0.7f, 0.3f});
+        ui.label(winW - w, 37 * s, b.c_str(), theme::text);
+    }
+
+    // the timeline bar
+    float bh = 56 * s, by = winH - bh;
+    ui.rect(0, by, (float)winW, bh, {0.08f, 0.09f, 0.12f}, 0.92f);
+    int n = timeline.count();
+    float t0 = n ? timeline.frame(0).time : 0, t1 = n ? timeline.frame(n - 1).time : 0;
+    float tx = 12 * s, tw = winW - 24 * s, ty = by + 8 * s, th = 10 * s;
+    ui.rect(tx, ty, tw, th, theme::widget);
+    float frac = t1 > t0 ? (rewindTime - t0) / (t1 - t0) : 1;
+    ui.rect(tx, ty, tw * frac, th, {0.30f, 0.55f, 0.95f});
+    // a mark for every printed line
+    for (int i = 1; i < n; i += 1) {
+        if (timeline.frame(i).outputCount != timeline.frame(i - 1).outputCount) {
+            float mx = tx + tw * (timeline.frame(i).time - t0) / std::fmax(0.001f, t1 - t0);
+            ui.rect(mx, ty - 2 * s, s, th + 4 * s, {1, 0.85f, 0.3f});
+        }
+    }
+    ui.rect(tx + tw * frac - 1.5f * s, ty - 3 * s, 3 * s, th + 6 * s, {1, 1, 1});
+    ui.record("rw_bar", tx, ty, tw, th);
+    if (ui.in->mouseDown[plat::MOUSE_LEFT] && ui.mouseIn(tx, ty - 4 * s, tw, th + 8 * s) && n > 0) {
+        float want = t0 + (t1 - t0) * clampf((ui.mx - tx) / tw, 0, 1);
+        rewindPlay = 0;
+        scrubTo(timeline.frameAt(want));
+        rewindTime = want;
+    }
+    char tl[64];
+    std::snprintf(tl, sizeof(tl), "%.1f S  /  %.1f S", rewindTime, t1);
+    float bx = tx, yb = by + 26 * s, hb = 16 * s;
+    auto btn = [&](const char* id, const char* t, bool hl = false, const vec3* c = nullptr) {
+        float w = ui.textW(t) + 14 * s;
+        bool r = ui.button(id, bx, yb, w, hb, t, hl, c);
+        bx += w + 4 * s;
+        return r;
+    };
+    if (btn("rw_back", "<< REPLAY", rewindPlay < 0)) rewindPlay = rewindPlay < 0 ? 0 : -1;
+    if (btn("rw_play", rewindPlay > 0 ? "|| PAUSE" : "> REPLAY", rewindPlay > 0)) rewindPlay = rewindPlay > 0 ? 0 : 1;
+    ui.label(bx + 4 * s, yb + (hb - ui.textH()) * 0.5f, tl, theme::text);
+    bx += ui.textW(tl) + 14 * s;
+    bool atNow = rewindFrame >= n - 1;
+    static const vec3 keepCol{0.55f, 0.35f, 0.85f};
+    // right side: what to do with this moment
+    float rx = winW - 12 * s;
+    auto rbtn = [&](const char* id, const char* t, const vec3* c) {
+        float w = ui.textW(t) + 14 * s;
+        rx -= w;
+        bool r = ui.button(id, rx, yb, w, hb, t, false, c);
+        rx -= 4 * s;
+        return r;
+    };
+    if (rbtn("rw_now", atNow ? "> GO ON  F1" : "BACK TO NOW  F1", &theme::play)) {
+        if (atNow) { leaveRewind(); ui.end(); return; }
+        scrubTo(n - 1);
+    }
+    if (rbtn("rw_keep", "KEEP THIS MOMENT", &keepCol)) { ui.end(); keepMoment(false); return; }
+    if (rewindSel && rbtn("rw_keepsel", "KEEP SELECTED", &keepCol)) { ui.end(); keepMoment(true); return; }
+    ui.end();
+}
+
+// the play-only state is removed; animated objects (spin, bob) go back to how they are in the editor
+void Editor::cleanAfterTest(Scene& s, const Scene& editorVersion) const {
+    std::vector<int> loose;
+    for (const Entity& e : s.entities)
+        if (e.parent == NO_PARENT) loose.push_back(e.id);
+    for (int id : loose) s.removeTree(id);
+    for (Entity& e : s.entities) {
+        e.vel = {};
+        e.asleep = false;
+        e.voice = 0;
+        e.collected = false;
+        e.time = 0;
+        if (e.behavior == Behavior::Rotate || e.behavior == Behavior::Bob || e.behavior == Behavior::Collect) {
+            if (const Entity* o = editorVersion.find(e.id)) { e.pos = o->pos; e.rot = o->rot; }
+        }
+    }
+    s.refresh();
+}
+
+static bool differs(const Entity& a, const Entity& b) {
+    auto far = [](const vec3& p, const vec3& q) { return length(p - q) > 0.001f; };
+    if (a.behavior == Behavior::Rotate || a.behavior == Behavior::Bob || a.behavior == Behavior::Collect) return false;
+    return a.parent != b.parent || far(a.pos, b.pos) || far(a.rot, b.rot) || far(a.scale, b.scale) || far(a.color, b.color) ||
+           a.visible != b.visible || a.text != b.text || a.name != b.name || a.solid != b.solid || a.frozen != b.frozen ||
+           a.gpos.ox != b.gpos.ox || a.gpos.oy != b.gpos.oy || a.gpos.sx != b.gpos.sx || a.gpos.sy != b.gpos.sy ||
+           a.gsize.ox != b.gsize.ox || a.gsize.oy != b.gsize.oy || a.gsize.sx != b.gsize.sx || a.gsize.sy != b.gsize.sy ||
+           a.texture != b.texture || a.brightness != b.brightness;
+}
+
+int Editor::countTestChanges(const Scene& before, const Scene& after) const {
+    int n = 0;
+    for (const Entity& e : after.entities) {
+        if (e.parent == NO_PARENT) continue;
+        const Entity* o = before.find(e.id);
+        if (!o || differs(e, *o)) ++n;
+    }
+    for (const Entity& o : before.entities)
+        if (!after.find(o.id)) ++n;
+    return n;
+}
+
+void Editor::copyFromTest(const Scene& from, const std::vector<int>& ids) {
+    for (int root : ids) {
+        std::vector<int> all{root};
+        from.descendants(root, all);
+        for (int id : all) {
+            const Entity* src = from.find(id);
+            if (!src) continue;
+            Entity keep = *src;
+            keep.vel = {};
+            keep.voice = 0;
+            keep.collected = false;
+            keep.asleep = false;
+            if (Entity* dst = scene.find(id)) {
+                if (!scene.find(keep.parent) && !isService(keep.parent)) keep.parent = dst->parent;
+                *dst = keep;
+            }
+        }
+    }
+    scene.refresh();
+}
+
+void Editor::keepMoment(bool selectedOnly) {
+    if (!playing || !rewinding) return;
+    Scene moment = scene;   // the world shown in rewind
+    int sel = rewindSel;
+    float when = rewindTime;
+    stopPlay();
+    keepOffer = false;
+    undoStack.push_back(scene.serialize());
+    redoStack.clear();
+    if (selectedOnly) {
+        if (sel) copyFromTest(moment, {sel});
+    } else {
+        Scene before = scene;
+        scene = moment;
+        cleanAfterTest(scene, before);
+    }
+    committed = scene.serialize();
+    pruneSelection();
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "KEPT %s FROM %.1f S OF THE TEST (CTRL+Z TO UNDO)", selectedOnly ? "THE OBJECT" : "THE WORLD", when);
+    status(buf);
+}
+
+void Editor::keepTestChanges(bool selectedOnly) {
+    if (playing || !keepOffer) return;
+    undoStack.push_back(scene.serialize());
+    redoStack.clear();
+    if (selectedOnly) {
+        copyFromTest(testEnd, selection);
+        status("KEPT THE TEST'S CHANGES OF THE SELECTION (CTRL+Z TO UNDO)");
+    } else {
+        Scene before = scene;
+        scene = testEnd;
+        cleanAfterTest(scene, before);
+        status("KEPT EVERYTHING THE TEST CHANGED (CTRL+Z TO UNDO)");
+    }
+    committed = scene.serialize();
+    keepOffer = false;
+    pruneSelection();
+}
+
+void Editor::drawKeepBanner() {
+    float s = ui.s;
+    std::string t = "THE TEST CHANGED " + std::to_string(keepCount) + (keepCount == 1 ? " OBJECT" : " OBJECTS");
+    float bh = 16 * s, by = vy + vh - bh - 6 * s;
+    float bx = vx + 6 * s;
+    float w1 = ui.textW("KEEP ALL") + 14 * s, w2 = selection.empty() ? -4 * s : ui.textW("KEEP SELECTED") + 14 * s, w3 = 14 * s;
+    float total = ui.textW(t.c_str()) + 16 * s + w1 + w2 + w3 + 12 * s;
+    ui.rect(bx, by, total, bh, {0.16f, 0.12f, 0.26f}, 0.95f);
+    ui.outline(bx, by, total, bh, {0.55f, 0.35f, 0.85f}, s * 0.5f);
+    ui.label(bx + 8 * s, by + (bh - ui.textH()) * 0.5f, t.c_str(), theme::text);
+    float x = bx + ui.textW(t.c_str()) + 16 * s;
+    static const vec3 keepCol{0.55f, 0.35f, 0.85f};
+    if (ui.button("keep_all", x, by + 2 * s, w1, bh - 4 * s, "KEEP ALL", false, &keepCol)) keepTestChanges(false);
+    x += w1 + 4 * s;
+    if (!selection.empty() && ui.button("keep_sel", x, by + 2 * s, w2, bh - 4 * s, "KEEP SELECTED")) keepTestChanges(true);
+    x += w2 + 4 * s;
+    if (ui.button("keep_x", x, by + 2 * s, w3, bh - 4 * s, "X")) keepOffer = false;
+}
+
+void Editor::openLiveCode(int id) {
+    if (!playing) return;
+    if (!id) id = code.isOpen() && scene.find(code.scriptId) ? code.scriptId : 0;
+    if (!id)
+        for (const Entity& e : scene.entities)
+            if (e.kind == Kind::Script && e.live) { id = e.id; break; }
+    const Entity* e = scene.find(id);
+    if (!e || e->kind != Kind::Script) { addOutput("there is no script to edit", true); return; }
+    if (code.scriptId != id) code.open(id, e->source);
+    else if (code.text() != e->source && !code.focused) code.setText(e->source);
+    code.focused = true;
+    liveCode = true;
+}
+
+bool Editor::applyLiveCode() {
+    if (!playing || !code.isOpen()) return false;
+    Entity* e = scene.find(code.scriptId);
+    if (!e) return false;
+    std::string src = code.text();
+    try {
+        slc::parse(src);
+    } catch (const slc::ScriptError& err) {
+        addOutput(e->name + ":" + std::to_string(err.line) + ": " + err.msg + " (not applied)", true);
+        return false;
+    }
+    e->source = src;
+    // the new code stays after the test, too
+    if (Entity* b = playBackup.find(e->id)) b->source = src;
+    addOutput("--- " + e->name + " reloaded ---", false);
+    scripts.reloadScript(e->id, src);
+    return true;
+}
+
+void Editor::drawLiveCode(const plat::Input& in) {
+    float s = ui.s;
+    float w = std::fmax(winW * 0.48f, 300 * s), x = winW - w, h = (float)winH;
+    ui.rect(x, 0, w, h, theme::bg, 0.97f);
+    // tabs: every script in the game
+    float tx = x + 4 * s, th = 14 * s;
+    ui.rect(x, 0, w, th + 4 * s, theme::bgDark);
+    for (const Entity& e : scene.entities) {
+        if (e.kind != Kind::Script || !e.live) continue;
+        float tw = ui.textW(e.name.c_str()) + 12 * s;
+        if (tx + tw > x + w - 4 * s) break;
+        std::string id = "lc_tab" + std::to_string(e.id);
+        if (ui.button(id.c_str(), tx, 2 * s, tw, th, e.name.c_str(), e.id == code.scriptId)) openLiveCode(e.id);
+        tx += tw + 2 * s;
+    }
+    float barH = 18 * s;
+    float ey = th + 6 * s, eh = h - ey - barH - 4 * s;
+    plat::Input ci = in;
+    bool ctrl = in.down[plat::KEY_CTRL];
+    if (ctrl && in.pressed[plat::KEY_S]) { ci.pressed[plat::KEY_S] = false; applyLiveCode(); }
+    code.frame(ui, ci, x, ey, w, eh, clock);
+    float by = h - barH;
+    ui.rect(x, by, w, barH, theme::bgDark);
+    float bw = ui.textW("APPLY  CTRL+S") + 14 * s;
+    if (ui.button("lc_apply", x + 4 * s, by + 2 * s, bw, barH - 4 * s, "APPLY  CTRL+S", false, &theme::play)) applyLiveCode();
+    float cw = ui.textW("CLOSE  F2") + 14 * s;
+    if (ui.button("lc_close", x + 8 * s + bw, by + 2 * s, cw, barH - 4 * s, "CLOSE  F2")) { liveCode = false; code.focused = false; }
+    bool bad = code.hasSyntaxError();
+    const char* note = bad ? "SYNTAX ERROR - FIX IT FIRST" : "THE GAME GOES ON - APPLY RUNS THE NEW CODE";
+    ui.label(x + 16 * s + bw + cw, by + (barH - ui.textH()) * 0.5f, note, bad ? theme::danger : theme::dim);
+    // the output on the left, so you see what the new code prints
+    int shown = 0;
+    float y = winH - 30 * s;
+    for (int i = (int)output.size() - 1; i >= 0 && shown < 8; --i, ++shown) {
+        const OutLine& o = output[(size_t)i];
+        ui.rect(8 * s, y - 2 * s, std::fmin(ui.textW(o.text.c_str()) + 8 * s, x - 16 * s), ui.textH() + 4 * s, {0, 0, 0}, 0.55f);
+        ui.label(12 * s, y, o.text.c_str(), o.error ? vec3(1, 0.45f, 0.4f) : vec3(1, 1, 1));
+        y -= 13 * s;
+    }
+    const char* head = "LIVE CODE - YOUR CHANGES RUN WHILE THE GAME GOES ON";
+    ui.rect(6 * s, 4 * s, ui.textW(head) + 12 * s, 14 * s, {0.06f, 0.07f, 0.10f}, 0.8f);
+    ui.label(12 * s, 7.5f * s, head, {0.55f, 0.75f, 1.0f});
 }

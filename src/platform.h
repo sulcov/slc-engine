@@ -12,7 +12,7 @@ enum Key {
     KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
     KEY_SPACE, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_ESC, KEY_ENTER, KEY_BACKSPACE, KEY_DELETE, KEY_TAB,
     KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME, KEY_END,
-    KEY_F2, KEY_F5, KEY_F11,
+    KEY_F1, KEY_F2, KEY_F3, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F11,
     KEY_COUNT
 };
 
@@ -72,6 +72,7 @@ bool   takeDroppedFiles(std::vector<std::string>& files); // true if any files w
 // ---- standard input / output, for the MCP server (JSON-RPC over stdio)
 // Keeps the real stdout for protocol messages and points the C runtime's stdout at stderr,
 // so nothing else printed by the engine can break the protocol.
+int    processId();
 void   claimStdout();
 bool   readStdinLine(std::string& line);      // false at the end of input
 void   writeStdout(const std::string& text);  // written as-is

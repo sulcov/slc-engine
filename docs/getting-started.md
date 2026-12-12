@@ -32,7 +32,7 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 +------------------------------------------------------------------------+
 ```
 
-- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo and **Play**.
+- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo, **TEST** and **TEST HERE**.
 - **Insert** (left): buttons that add objects to the scene.
 - **Viewport** (middle): the 3D view of Workspace. When a script is open, tabs above it switch between the scene and the code.
 - **Output** (middle, bottom): what scripts print, and their errors.
@@ -49,7 +49,7 @@ Every panel can be **resized**: drag the border between two panels. See [Editor 
 3. **Add some platforms.** Add more cubes and drag the colored arrows to move them. Press `R` and drag to resize, `E` to rotate.
 4. **Add a goal.** Click **GOAL** and place it on the highest platform.
 5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Click **LIGHT** in Insert to add lamps, and set their **Color** and **Brightness**.
-6. **Play.** Press `F5` or the green **PLAY** button. Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
+6. **Test.** Press `F5` or the green **TEST** button (`F6` / **TEST HERE** starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
 7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
 8. **Script it.** Click **SCRIPT**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).
 

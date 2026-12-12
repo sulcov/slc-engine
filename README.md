@@ -2,7 +2,7 @@
 
 A 3D game engine with a Roblox Studio–style editor and its own scripting language, **SLC**, all written from scratch in C++17 and OpenGL 3.3.
 
-Build worlds in the editor, organize them in the Explorer, light them, import your own models and textures, then press **Play** and walk through them in first person.
+Build worlds in the editor, organize them in the Explorer, light them, import your own models and textures, then press **Test** and walk through them in first person.
 
 [![Build](https://github.com/sulcov/slc-engine/actions/workflows/build.yml/badge.svg)](https://github.com/sulcov/slc-engine/actions/workflows/build.yml)
 
@@ -87,7 +87,13 @@ The full documentation is in [`docs/`](docs/README.md):
 - Sky gradient, fog, glowing materials, flashlight
 - Day, sunset, night and fog presets, every value adjustable
 
-### Play mode
+### Testing
+- **TEST** (`F5`) and **TEST HERE** (`F6`: start where the editor camera is)
+- **Rewind** (`F1`): pause the test and go back in time on a timeline, look around, and keep any moment in the editor
+- **Live code** (`F2`): change scripts while the game runs; `Ctrl+S` runs the new code at once
+- **Keep changes**: after a test, keep what it changed with one click
+
+### Gameplay
 - First-person walking, sprinting, jumping and crouching
 - Collisions, stairs and ramps
 - Behaviors: spinning, bobbing, collectible crystals, lava (restart) and goal (win)
@@ -104,9 +110,9 @@ The full documentation is in [`docs/`](docs/README.md):
 | `Ctrl+I` | Import |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+S` | Save |
-| `F5` | Play |
+| `F5` / `F6` | Test / Test here |
 
-| Play mode | |
+| Testing | |
 |---|---|
 | `WASD`, mouse | Walk, look |
 | `Space` / `Shift` / `C` | Jump / sprint / crouch |

@@ -8,6 +8,11 @@
 #include "scriptapi.h"
 #include "version.h"
 #include "vfx.h"
+#include "mcpstatus.h"
+#include <atomic>
+#include <fstream>
+#include <mutex>
+#include <thread>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -111,6 +116,26 @@ private:
     ScriptRuntime rt;            // property access (same names as in scripts)
     std::vector<std::string> rtOut, rtErr;
     bool open = false;
+
+    // heartbeat: tells the editor and the launcher that Claude is connected
+    std::mutex beatLock;
+    std::string client = "an MCP client", lastAction;
+    std::string bProject, bFolder, bScene;   // copies for the heartbeat thread
+    std::mutex fileLock;
+    void notePlace() {
+        std::lock_guard<std::mutex> g(beatLock);
+        bProject = open ? ed.project.name : "";
+        bFolder = open ? ed.project.folder : "";
+        bScene = open ? ed.sceneFile() : "";
+    }
+    long long actionTime = 0, actionId = 0;
+    std::atomic<bool> beating{false};
+    std::thread beatThread;
+    std::string beatFile;
+    void writeBeat();
+    void startBeat();
+    void stopBeat();
+    void noteAction(const std::string& tool, const Value& result);
 
     struct Tool {
         std::string name, description;
@@ -1007,6 +1032,80 @@ void Server::registerTools() {
             });
 }
 
+// ---------------------------------------------------------------- heartbeat
+
+void Server::writeBeat() {
+    Value v = Value::object();
+    {
+        std::lock_guard<std::mutex> g(beatLock);
+        v["pid"] = (double)plat::processId();
+        v["time"] = (double)mcpstatus::now();
+        v["client"] = client;
+        v["project"] = bProject;
+        v["projectFolder"] = bFolder;
+        v["scene"] = bScene;
+        v["lastAction"] = lastAction;
+        v["actionTime"] = (double)actionTime;
+        v["actionId"] = (double)actionId;
+    }
+    std::lock_guard<std::mutex> fg(fileLock);
+    std::string tmp = beatFile + ".tmp";
+    {
+        std::ofstream f(fs::u8path(tmp), std::ios::binary);
+        f << json::dump(v);
+    }
+    std::error_code ec;
+    fs::rename(fs::u8path(tmp), fs::u8path(beatFile), ec);
+}
+
+void Server::startBeat() {
+    beatFile = (fs::u8path(mcpstatus::folder()) / (std::to_string(plat::processId()) + ".json")).u8string();
+    writeBeat();
+    beating = true;
+    beatThread = std::thread([this]() {
+        int ticks = 0;
+        while (beating) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (++ticks >= 20) { ticks = 0; writeBeat(); }
+        }
+    });
+}
+
+void Server::stopBeat() {
+    beating = false;
+    if (beatThread.joinable()) beatThread.join();
+    std::error_code ec;
+    fs::remove(fs::u8path(beatFile), ec);
+}
+
+void Server::noteAction(const std::string& tool, const Value& result) {
+    std::string what;
+    if (tool == "read_docs") what = "is reading the documentation";
+    else if (tool == "get_scene" || tool == "get_object" || tool == "list_assets" || tool == "list_scenes") what = "is looking at the scene";
+    else if (tool == "screenshot") what = "took a picture of the scene";
+    else if (tool == "play_test") what = "play-tested the game";
+    else if (tool == "check_slc") what = "checked a script";
+    else if (tool == "run_slc") what = "ran SLC code";
+    else if (tool == "list_projects") what = "is looking at your projects";
+    else {
+        // the first line of the answer: "Added #12 Workspace/Red Box", "Set Size on ..."
+        for (const Value& c : result.get("content").arr)
+            if (c.get("type").str() == "text") { what = c.get("text").str(); break; }
+        what = what.substr(0, what.find('\n'));
+        if (what.size() > 90) what = what.substr(0, 87) + "...";
+        if (!what.empty()) what[0] = (char)std::tolower((unsigned char)what[0]);
+    }
+    if (result.get("isError").boolean()) what = "tried: " + tool + " (it failed)";
+    notePlace();
+    {
+        std::lock_guard<std::mutex> g(beatLock);
+        lastAction = what;
+        actionTime = mcpstatus::now();
+        ++actionId;
+    }
+    writeBeat();
+}
+
 // ---------------------------------------------------------------- JSON-RPC
 
 Value Server::handle(const Value& msg, bool& reply) {
@@ -1015,6 +1114,11 @@ Value Server::handle(const Value& msg, bool& reply) {
     Value res = Value::object();
     if (method == "initialize") {
         std::string want = msg.get("params").get("protocolVersion").str();
+        {
+            std::lock_guard<std::mutex> g(beatLock);
+            std::string cn = msg.get("params").get("clientInfo").get("name").str();
+            if (!cn.empty()) client = cn;
+        }
         static const char* known[] = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
         std::string ver = "2025-06-18";
         for (const char* k : known) if (want == k) ver = want;
@@ -1048,13 +1152,16 @@ Value Server::handle(const Value& msg, bool& reply) {
         const Value& args = msg.get("params").get("arguments");
         for (const Tool& t : tools) {
             if (t.name != name) continue;
+            Value r;
             try {
-                return t.fn(args);
+                r = t.fn(args);
             } catch (const ToolError& e) {
-                return text(e.msg, true);
+                r = text(e.msg, true);
             } catch (const std::exception& e) {
-                return text(std::string("Internal error: ") + e.what(), true);
+                r = text(std::string("Internal error: ") + e.what(), true);
             }
+            noteAction(name, r);
+            return r;
         }
         return text("Unknown tool " + name, true);
     }
@@ -1081,6 +1188,8 @@ int Server::run() {
         break;
     }
     std::fprintf(stderr, "SLC Engine %s MCP server ready%s\n", SLC_VERSION, open ? (" - " + projectLine()).c_str() : "");
+    notePlace();
+    startBeat();
     std::string line;
     while (plat::readStdinLine(line)) {
         if (line.find_first_not_of(" \t") == std::string::npos) continue;
@@ -1104,6 +1213,7 @@ int Server::run() {
         else out["result"] = res;
         plat::writeStdout(json::dump(out) + "\n");
     }
+    stopBeat();
     return 0;
 }
 
