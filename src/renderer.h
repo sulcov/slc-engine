@@ -110,7 +110,9 @@ public:
     void rect2D(float x, float y, float w, float h, const vec3& color, float alpha = 1.0f);
     void text2D(float x, float y, float size, const char* text, const vec3& color, float alpha = 1.0f);
     static float textWidth(const char* text, float size);
-    void image2D(float x, float y, float w, float h, GLuint tex, int texW, int texH, float alpha = 1.0f);
+    // texW/texH > 0: crop to fill ("cover"); 0: stretch. tint multiplies the colors.
+    void image2D(float x, float y, float w, float h, GLuint tex, int texW, int texH, float alpha = 1.0f,
+                 const vec3& tint = vec3(1, 1, 1));
     void end2D();
 
 private:

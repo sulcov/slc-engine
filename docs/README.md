@@ -2,7 +2,7 @@
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Play** to walk through it in first person.
 
-This documentation describes **version 0.6.0**.
+This documentation describes **version 0.7.0**.
 
 ## Contents
 
@@ -15,7 +15,10 @@ This documentation describes **version 0.6.0**.
 | [Object reference](objects.md) | Every class and every property: Part, MeshPart, Light, Model, Folder, Workspace, Lighting, GameStorage |
 | [Lighting and shadows](lighting.md) | Sun, sky, fog, shadows and point lights |
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
-| [Play mode and gameplay](gameplay.md) | Player controls, physics, behaviors |
+| [Play mode and gameplay](gameplay.md) | Player controls, collisions, behaviors |
+| [Physics](physics.md) | Frozen and unfrozen parts: falling, stacking, pushing |
+| [Sound](sound.md) | Sound objects, 2D and 3D sound, WAV and OGG |
+| [GUI](gui.md) | Frames, labels, buttons and images on top of the game |
 | [Scene file format](scene-format.md) | The `.slc` text format, line by line |
 | [Scripting with SLC](scripting.md) | The SLC language, the code editor and the full game API |
 | [Engine architecture](architecture.md) | How the source code is organized, for engine developers |
@@ -24,11 +27,12 @@ This documentation describes **version 0.6.0**.
 
 - Every game is a **project**: a folder with its scenes and assets. The **launcher** lists your projects and keeps the engine up to date.
 - A **scene** is a tree of objects, like in Roblox Studio.
-- At the top are three **services**:
+- At the top are four **services**:
   - **Workspace** is the 3D world. Everything inside it is drawn and takes part in the game.
   - **Lighting** holds the global light settings: sun, sky, fog and shadows.
+  - **GUI** holds 2D elements drawn on top of the game: text, buttons, pictures.
   - **GameStorage** holds objects that are kept *out* of the world. They are not drawn and don't collide, but they still exist, so scripts can move them into Workspace (for example to spawn an enemy).
-- Objects are instances of a **class**: `Part`, `MeshPart`, `Light`, `Model`, `Folder` or `Script`.
+- Objects are instances of a **class**: `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, or one of the GUI classes `Frame`, `TextLabel`, `TextButton`, `ImageLabel`.
 - **Scripts** are written in **SLC**, the engine's own language, in the built-in code editor. They run when you press Play.
 - Every object has a **Name**, a **Parent** and a set of **properties** that you edit in the Properties panel.
 - A scene is saved as a readable text file with the `.slc` extension.

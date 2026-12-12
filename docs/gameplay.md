@@ -13,6 +13,7 @@ Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. A
 | `C` or `Ctrl` | Crouch |
 | `F` | Flashlight on / off |
 | `R` | Restart: back to the start, crystals reset |
+| hold `Alt` | Free the mouse to click GUI buttons. See [GUI](gui.md#clicking-buttons-in-the-game). |
 | `Esc` | Back to the editor (or quit, in standalone mode) |
 
 If the window loses focus, the mouse is released. Click to continue.
@@ -37,6 +38,7 @@ Falling below −40 m respawns the player.
 - Collisions use axis-aligned boxes. A rotated part collides as the box that encloses it.
 - **Ramps** are walkable slopes. Rotate them around Y only.
 - Spheres, cylinders and pyramids collide as their bounding box.
+- Parts that aren't **Frozen** fall and can be pushed. See [Physics](physics.md).
 
 ## Behaviors
 

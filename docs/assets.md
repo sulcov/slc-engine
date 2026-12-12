@@ -1,6 +1,6 @@
-# Assets: models and textures
+# Assets: models, textures and sounds
 
-You can bring your own **3D models** (`.obj`) and **images** (PNG, JPG, BMP, TGA) into a scene.
+You can bring your own **3D models** (`.obj`), **images** (PNG, JPG, BMP, TGA) and **sounds** (WAV, OGG) into a scene.
 
 ## Importing
 
@@ -15,6 +15,7 @@ What happens next depends on the file type:
 |---|---|
 | `.obj` model | A new **MeshPart** is added in front of the camera (inside the selected Model or Folder, if any) |
 | Image | If Parts or MeshParts are selected, the image becomes their **Texture**. Otherwise it is added to the project and you can pick it later. |
+| `.wav` / `.ogg` | A new **Sound** that plays it (inside the selected part = 3D sound), or the selected Sound gets the file. See [Sound](sound.md). |
 
 The file dialog and drag and drop are available on Windows.
 
@@ -32,8 +33,10 @@ MyProject/
     │       ├── chair.obj
     │       ├── chair.mtl
     │       └── textures/wood.png
-    └── textures/
-        └── bricks.png
+    ├── textures/
+    │   └── bricks.png
+    └── sounds/
+        └── jump.wav
 ```
 
 Scenes refer to assets with these relative paths (for example `assets/textures/bricks.png`). To share or back up a project, copy the whole project folder. Importing a file with the same name again replaces the earlier copy.

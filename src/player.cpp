@@ -43,6 +43,7 @@ void Player::update(const Scene& s, const PlayerInput& in, float yaw, float dt) 
 
     float speed = in.crouch ? crouchSpeed : (in.sprint ? sprintSpeed : walkSpeed);
     vec3 target = wish * speed;
+    wishVel = target;
     float accel = onGround ? 14.0f : 2.5f;
     float t = clampf(accel * dt, 0.0f, 1.0f);
     vel.x = lerpf(vel.x, target.x, t);

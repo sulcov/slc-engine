@@ -2,6 +2,10 @@
 #include "assets.h"
 #include "script.h"
 #include "version.h"
+#include "audio.h"
+#include "sounds.h"
+#include "physics.h"
+#include "gui.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -146,6 +150,42 @@ bool Editor::loadScene() {
 void Editor::status(const std::string& msg) {
     statusMsg = msg;
     statusTime = 4.0f;
+}
+
+// ---------------------------------------------------------------- GUI elements
+
+void Editor::layoutGui() {
+    gui::Rect area = playing ? gui::Rect{0, 0, (float)winW, (float)winH} : gui::Rect{(float)vx, (float)vy, (float)vw, (float)vh};
+    gui::layout(scene, area, guiLayout);
+}
+
+void Editor::drawGui(bool editorView) {
+    layoutGui();
+    if (editorView) ui.setClip((float)vx, (float)vy, (float)vw, (float)vh);
+    gui::draw(renderer, scene, guiLayout, playing ? guiHover : 0, playing ? guiPressed : 0);
+    if (editorView) {
+        // selected elements: an outline and the anchor point
+        float s = ui.s;
+        for (int id : selection) {
+            auto it = guiLayout.rects.find(id);
+            const Entity* e = scene.find(id);
+            if (it == guiLayout.rects.end() || !e) continue;
+            const gui::Rect& r = it->second;
+            ui.outline(r.x - s, r.y - s, r.w + 2 * s, r.h + 2 * s, theme::accent, s);
+            float axp = r.x + e->anchor.x * r.w, ayp = r.y + e->anchor.y * r.h;
+            ui.rect(axp - 2 * s, ayp - 2 * s, 4 * s, 4 * s, {1, 1, 1});
+            ui.rect(axp - s, ayp - s, 2 * s, 2 * s, theme::accent);
+        }
+        ui.clearClip();
+    }
+}
+
+void Editor::previewSound(Entity& e) {
+    if (e.audio.empty()) { status("CHOOSE A SOUND FILE FIRST (PROPERTIES > FILE)"); return; }
+    std::string err = audio::loadError(e.audio);
+    if (!err.empty()) { status("CAN'T PLAY: " + err); return; }
+    sounds::play(e);
+    if (!audio::hasDevice()) status("PLAYING (NO SOUND DEVICE FOUND - YOU WON'T HEAR IT)");
 }
 
 // ---------------------------------------------------------------- projects
@@ -422,9 +462,15 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     else plat::setCursor(plat::CURSOR_ARROW);
 
     scene.refresh();
+    layoutGui();
     if (playing) playUpdate(in, dt);
     else if (!modal) editorUpdate(in, dt);
     scene.refresh();
+    if (!playing) {
+        // sounds previewed in the editor: forget them when they end
+        for (Entity& e : scene.entities)
+            if (e.voice && !audio::isPlaying(e.voice)) e.voice = 0;
+    }
 
     // the open script must still exist; outside changes (undo) update the editor
     if (code.isOpen() && !playing) {
@@ -541,6 +587,16 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
             dragDirX = dx / len;
             dragDirY = dy / len;
             dragPxPerUnit = len / size;
+        } else if (int gid = gui::hit(scene, guiLayout, in.mouseX, in.mouseY, false)) {
+            // GUI elements are on top of the 3D view: select and start dragging
+            bool additive = in.down[plat::KEY_CTRL] || in.down[plat::KEY_SHIFT];
+            if (!(isSelected(gid) && !additive)) select(gid, additive);
+            guiDrag = gid;
+            guiDragX = in.mouseX;
+            guiDragY = in.mouseY;
+            guiOrig.clear();
+            for (int id : selection)
+                if (const Entity* ge = scene.find(id)) if (ge->isGui()) guiOrig.push_back({id, ge->gpos});
         } else {
             vec3 o, d;
             mouseRay(in.mouseX, in.mouseY, o, d);
@@ -560,6 +616,18 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
             bool additive = in.down[plat::KEY_CTRL] || in.down[plat::KEY_SHIFT];
             if (id) select(id, additive);
             else if (!additive) clearSelection();
+        }
+    }
+
+    // dragging GUI elements (snap: 5 pixels)
+    if (guiDrag) {
+        if (!in.mouseDown[plat::MOUSE_LEFT]) {
+            guiDrag = 0;
+        } else {
+            float dx = in.mouseX - guiDragX, dy = in.mouseY - guiDragY;
+            if (snap) { dx = std::round(dx / 5) * 5; dy = std::round(dy / 5) * 5; }
+            for (auto& o : guiOrig)
+                if (Entity* ge = scene.find(o.first)) { ge->gpos.ox = o.second.ox + dx; ge->gpos.oy = o.second.oy + dy; }
         }
     }
 
@@ -693,11 +761,29 @@ void Editor::redo() {
 
 int Editor::insertParent() const {
     int p = primary();
-    if (p == WORKSPACE || p == GAMESTORAGE) return p;
+    if (p == WORKSPACE || p == GAMESTORAGE || p == GUI_SERVICE) return p;
     const Entity* e = scene.find(p);
     if (!e) return WORKSPACE;
     if (e->isGroup()) return e->id;
     return e->parent;  // next to the selected object
+}
+
+// where a new object of this kind goes, given the selection
+int Editor::insertParentFor(Kind kind) const {
+    int p = insertParent();
+    const Entity* sel = scene.find(primary());
+    if (kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel) {
+        if (sel && sel->kind == Kind::Frame) return sel->id;   // inside the selected frame
+        if (primary() == GUI_SERVICE || (sel && sel->isGui())) return sel && sel->isGui() ? sel->parent : GUI_SERVICE;
+        return GUI_SERVICE;
+    }
+    if (kind == Kind::Sound) {
+        if (sel && (sel->isGeometry() || sel->kind == Kind::Light)) return sel->id;   // a 3D sound in the part
+        if (sel && sel->isGui()) return GUI_SERVICE;
+        return p == GUI_SERVICE ? GUI_SERVICE : p;
+    }
+    if (p == GUI_SERVICE || (scene.find(p) && scene.find(p)->isGui())) return kind == Kind::Script ? p : WORKSPACE;
+    return p;
 }
 
 vec3 Editor::placeInFront(float height) {
@@ -723,7 +809,7 @@ void Editor::addObject(Kind kind, Shape shape, int preset) {
             return;
         }
     }
-    int parent = insertParent();
+    int parent = insertParentFor(kind);
     Entity& e = scene.add(kind, shape, parent);
     if (preset == 1) {        // crystal
         e.scale = {0.5f, 0.5f, 0.5f};
@@ -756,12 +842,38 @@ void Editor::addObject(Kind kind, Shape shape, int preset) {
     select(id);
     status("ADDED: " + scene.find(id)->name);
     if (kind == Kind::Script) openScript(id);
+    if (kind == Kind::Sound && soundList.empty()) status("ADDED: " + scene.find(id)->name + " - IMPORT A .WAV OR .OGG FILE TO USE IT");
 }
 
 void Editor::importFiles(const std::vector<std::string>& paths) {
     for (const std::string& p : paths) {
         std::string rel, err;
         if (!assets::importFile(p, rel, err)) { status("IMPORT FAILED: " + err); continue; }
+        if (audio::isSoundFile(rel)) {
+            soundList = assets::listSounds();
+            std::string err = audio::loadError(rel);
+            if (!err.empty()) { status("IMPORT FAILED: " + err); continue; }
+            // into the selected Sound, or a new Sound (inside the selected part = 3D sound)
+            Entity* sel = scene.find(primary());
+            int id;
+            if (sel && sel->kind == Kind::Sound) {
+                id = sel->id;
+            } else {
+                Entity& e = scene.add(Kind::Sound, Shape::Cube, insertParentFor(Kind::Sound));
+                std::string stem = assets::fileName(rel);
+                stem = stem.substr(0, stem.find_last_of('.'));
+                bool used = false;
+                for (const Entity& o : scene.entities) if (o.id != e.id && o.name == stem) used = true;
+                e.name = used ? scene.uniqueName(stem) : stem;
+                id = e.id;
+            }
+            scene.find(id)->audio = rel;
+            select(id);
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "IMPORTED SOUND: %s (%.1f S)", assets::fileName(rel).c_str(), audio::length(rel));
+            status(buf);
+            continue;
+        }
         if (assets::isModelFile(rel)) {
             ModelAsset* m = assets::model(rel);
             if (!m->ok) { status("IMPORT FAILED: " + m->error); continue; }
@@ -831,6 +943,8 @@ void Editor::duplicateSelected() {
 void Editor::groupSelected(Kind kind) {
     std::vector<int> roots = selectionRoots(scene, selection);
     if (roots.empty()) return;
+    for (int id : roots)
+        if (scene.find(id)->isGui()) { status("GUI ELEMENTS CAN'T BE GROUPED - PUT THEM IN A FRAME INSTEAD"); return; }
     int parent = scene.find(roots[0])->parent;
     int g = scene.add(kind, Shape::Cube, parent).id;
     for (int id : roots) scene.setParent(id, g);
@@ -1148,6 +1262,7 @@ void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
     if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
     if (askExit != Exit::None) ui.setBlock(0, 0, (float)winW, (float)winH);
+    if (!(showCode && code.isOpen())) drawGui(true);
     drawTopBar();
     drawLeftPanel(in);
     drawExplorer(in, winW - rightW, topH, rightW, expH);
@@ -1273,7 +1388,9 @@ void Editor::drawLeftPanel(const plat::Input& in) {
         {"CRYSTAL", Kind::Part, Shape::Pyramid, 1}, {"LAVA", Kind::Part, Shape::Cube, 2},
         {"GOAL", Kind::Part, Shape::Cylinder, 3},  {"LIGHT", Kind::Light, Shape::Cube, 0},
         {"MODEL", Kind::Model, Shape::Cube, 0},    {"FOLDER", Kind::Folder, Shape::Cube, 0},
-        {"SCRIPT", Kind::Script, Shape::Cube, 0},
+        {"SCRIPT", Kind::Script, Shape::Cube, 0},  {"SOUND", Kind::Sound, Shape::Cube, 0},
+        {"FRAME", Kind::Frame, Shape::Cube, 0},    {"LABEL", Kind::TextLabel, Shape::Cube, 0},
+        {"BUTTON", Kind::TextButton, Shape::Cube, 0}, {"IMAGE", Kind::ImageLabel, Shape::Cube, 0},
     };
     const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
     // one column when the panel is narrow, two when there is room for the labels
@@ -1320,7 +1437,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
             }
         }
     } walk{this};
-    for (int svc : {WORKSPACE, LIGHTING, GAMESTORAGE}) {
+    for (int svc : {WORKSPACE, LIGHTING, GAMESTORAGE, GUI_SERVICE}) {
         bool has = !scene.children(svc).empty();
         rows.push_back({svc, 0, has});
         if (has && !collapsed.count(svc)) walk.kids(svc, 1);
@@ -1430,23 +1547,30 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
             if (r.id == WORKSPACE)   { ic = {0.30f, 0.60f, 0.95f}; letter = "W"; }
             if (r.id == LIGHTING)    { ic = {0.95f, 0.80f, 0.25f}; letter = "L"; }
             if (r.id == GAMESTORAGE) { ic = {0.65f, 0.45f, 0.90f}; letter = "S"; }
+            if (r.id == GUI_SERVICE) { ic = {0.95f, 0.45f, 0.60f}; letter = "G"; }
         } else {
             const Entity* e = scene.find(r.id);
             name = e->name;
-            dim = !e->live || (!e->visible && e->hasTransform());
+            dim = !e->live || (!e->visible && (e->hasTransform() || e->isGui()));
             switch (e->kind) {
                 case Kind::Model:    ic = {0.95f, 0.60f, 0.25f}; letter = "M"; break;
                 case Kind::Folder:   ic = {0.80f, 0.68f, 0.45f}; letter = "F"; break;
                 case Kind::Light:    ic = {1.00f, 0.90f, 0.45f}; letter = "*"; break;
                 case Kind::MeshPart: ic = {0.55f, 0.45f, 0.95f}; letter = "3"; break;
                 case Kind::Script:   ic = {0.35f, 0.85f, 0.70f}; letter = ">"; break;
+                case Kind::Sound:    ic = {0.40f, 0.80f, 0.95f}; letter = "~"; break;
+                case Kind::Frame:    ic = {0.80f, 0.82f, 0.88f}; letter = "#"; break;
+                case Kind::TextLabel:  ic = {0.80f, 0.82f, 0.88f}; letter = "T"; break;
+                case Kind::TextButton: ic = {0.45f, 0.70f, 1.00f}; letter = "B"; break;
+                case Kind::ImageLabel: ic = {0.80f, 0.82f, 0.88f}; letter = "I"; break;
                 default:
                     ic = e->color;
                     if (e->shape == Shape::Spawn) letter = "P";
                     break;
             }
             if ((e->kind == Kind::Light || e->kind == Kind::Script) && !e->visible) name += " (OFF)";
-            else if (!e->visible && e->hasTransform()) name += " (HIDDEN)";
+            else if (!e->visible && (e->hasTransform() || e->isGui())) name += " (HIDDEN)";
+            if (e->kind == Kind::Sound && e->voice && !playing) name += "  (PLAYING)";
         }
         float isz = 9 * s;
         ui.rect(x, ry + (rowH - isz) * 0.5f, isz, isz, ic);
@@ -1474,20 +1598,26 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
 void Editor::openMenu(int target, float x, float y) {
     menu.items.clear();
     menu.target = target;
+    const Entity* te = scene.find(target);
+    bool inGui = target == GUI_SERVICE || (te && te->isGui());
     if (target == LIGHTING) {
         menu.items = {"PRESET: DAY", "PRESET: SUNSET", "PRESET: NIGHT", "PRESET: FOG"};
     } else {
-        menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT"};
+        if (inGui) menu.items = {"INSERT FRAME", "INSERT TEXTLABEL", "INSERT TEXTBUTTON", "INSERT IMAGELABEL", "INSERT SOUND"};
+        else menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT", "INSERT SOUND"};
         if (!isService(target)) {
             const Entity* e = scene.find(target);
             menu.items.push_back("-");
             if (e && e->kind == Kind::Script) menu.items.push_back("EDIT SCRIPT");
             menu.items.push_back("DUPLICATE      CTRL+D");
             menu.items.push_back("RENAME         F2");
-            menu.items.push_back("GROUP          CTRL+G");
-            menu.items.push_back("GROUP AS FOLDER");
+            if (e && e->kind == Kind::Sound) menu.items.push_back(e->voice ? "STOP SOUND" : "PLAY SOUND");
+            if (!(e && e->isGui())) {
+                menu.items.push_back("GROUP          CTRL+G");
+                menu.items.push_back("GROUP AS FOLDER");
+            }
             if (e && e->isGroup()) menu.items.push_back("UNGROUP        CTRL+U");
-            if (scene.rootService(target) == GAMESTORAGE) menu.items.push_back("MOVE TO WORKSPACE");
+            if (scene.rootService(target) == GAMESTORAGE) menu.items.push_back(e && e->isGui() ? "MOVE TO GUI" : "MOVE TO WORKSPACE");
             else menu.items.push_back("MOVE TO GAMESTORAGE");
             menu.items.push_back("-");
             menu.items.push_back("DELETE         DEL");
@@ -1546,6 +1676,14 @@ void Editor::runMenuItem(const std::string& item) {
     else if (item == "INSERT MODEL") addObject(Kind::Model);
     else if (item == "INSERT FOLDER") addObject(Kind::Folder);
     else if (item == "INSERT SCRIPT") addObject(Kind::Script);
+    else if (item == "INSERT SOUND") addObject(Kind::Sound);
+    else if (item == "INSERT FRAME") addObject(Kind::Frame);
+    else if (item == "INSERT TEXTLABEL") addObject(Kind::TextLabel);
+    else if (item == "INSERT TEXTBUTTON") addObject(Kind::TextButton);
+    else if (item == "INSERT IMAGELABEL") addObject(Kind::ImageLabel);
+    else if (item == "PLAY SOUND") { if (Entity* e = scene.find(menu.target)) previewSound(*e); }
+    else if (item == "STOP SOUND") { if (Entity* e = scene.find(menu.target)) sounds::stop(*e); }
+    else if (item == "MOVE TO GUI") moveSelectedTo(GUI_SERVICE);
     else if (item == "EDIT SCRIPT") openScript(menu.target);
     else if (item == "DUPLICATE") duplicateSelected();
     else if (item == "RENAME") ui.requestFocus("name");
@@ -1668,7 +1806,7 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
             "CTRL+D = DUPLICATE",
             "DELETE = DELETE",
             "CTRL+Z / Y = UNDO / REDO",
-            "CTRL+I = IMPORT .OBJ/IMAGE",
+            "CTRL+I = IMPORT MODEL/IMAGE/SOUND",
             "CTRL+S = SAVE",
             "F = FOCUS, F5 = PLAY", "",
             "DRAG PANEL EDGES TO RESIZE",
@@ -1696,6 +1834,24 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
     }
     if (id == LIGHTING) {
         drawLightingProperties(x, y, iw);
+        return;
+    }
+    if (id == GUI_SERVICE) {
+        int n = 0;
+        for (const Entity& e : scene.entities) if (scene.rootService(e.id) == GUI_SERVICE) ++n;
+        y += wrapText(ui, x, y, iw, "2D ELEMENTS DRAWN ON TOP OF THE GAME: SCORES, MENUS, BUTTONS, PICTURES.", theme::dim) + p;
+        float bw = (iw - p) / 2;
+        if (ui.button("g_frame", x, y, bw, rh, "+ FRAME")) addObject(Kind::Frame);
+        if (ui.button("g_label", x + bw + p, y, bw, rh, "+ LABEL")) addObject(Kind::TextLabel);
+        y += rh + p;
+        if (ui.button("g_button", x, y, bw, rh, "+ BUTTON")) addObject(Kind::TextButton);
+        if (ui.button("g_image", x + bw + p, y, bw, rh, "+ IMAGE")) addObject(Kind::ImageLabel);
+        y += rh + 2 * p;
+        y += wrapText(ui, x, y, iw, "POSITION AND SIZE ARE PIXELS PLUS A PERCENTAGE OF THE PARENT (THE SCREEN OR A FRAME), "
+                                    "SO THE LAYOUT FITS ANY WINDOW SIZE. CLICK AND DRAG ELEMENTS IN THE VIEW.", theme::dim) + p;
+        y += wrapText(ui, x, y, iw, "IN THE GAME, HOLD ALT TO CLICK BUTTONS, OR SET game.Player.MouseFree = true IN A SCRIPT.", theme::dim) + p;
+        ui.label(x, y, ("ELEMENTS: " + std::to_string(n)).c_str(), theme::text);
+        y += rh;
         return;
     }
     if (id == GAMESTORAGE) {
@@ -1764,31 +1920,6 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         y += rh + p;
         return changed;
     };
-    auto colorEditor = [&](vec3& c) {
-        rowLabel("COLOR");
-        ui.rect(fx, y, fw, rh, c);
-        ui.outline(fx, y, fw, rh, theme::bgDark, s * 0.5f);
-        y += rh + p;
-        const char* ch[3] = {"R", "G", "B"};
-        for (int k = 0; k < 3; ++k) {
-            ui.label(x + 2 * s, y + (rh * 0.8f - ui.textH()) * 0.5f, ch[k], axisCol[k]);
-            char sid[16];
-            std::snprintf(sid, sizeof(sid), "col%d", k);
-            ui.slider(sid, fx, y, fw, rh * 0.8f, (&c.x)[k], 0, 1, axisCol[k]);
-            y += rh * 0.8f + s * 1.5f;
-        }
-        static const vec3 palette[10] = {
-            {0.92f, 0.92f, 0.92f}, {0.20f, 0.20f, 0.22f}, {0.85f, 0.25f, 0.22f}, {0.95f, 0.55f, 0.15f},
-            {0.97f, 0.85f, 0.25f}, {0.35f, 0.75f, 0.30f}, {0.25f, 0.55f, 0.95f}, {0.60f, 0.35f, 0.85f},
-            {0.70f, 0.50f, 0.32f}, {0.55f, 0.58f, 0.62f}};
-        float sw = (fw - 9 * s) / 10;
-        for (int i = 0; i < 10; ++i) {
-            char pid[16];
-            std::snprintf(pid, sizeof(pid), "pal%d", i);
-            if (ui.button(pid, fx + i * (sw + s), y, sw, sw, "", false, &palette[i])) c = palette[i];
-        }
-        y += sw + 2 * p;
-    };
     auto cycle = [&](const char* label, const char* idp, const std::string& text, int& dir) {
         rowLabel(label);
         dir = 0;
@@ -1798,6 +1929,186 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         if (ui.button(r.c_str(), fx + fw - rh, y, rh, rh, ">")) dir = 1;
         y += rh + p;
     };
+    auto colorEditorAs = [&](vec3& c, const char* label, const char* idp) {
+        rowLabel(label);
+        ui.rect(fx, y, fw, rh, c);
+        ui.outline(fx, y, fw, rh, theme::bgDark, s * 0.5f);
+        y += rh + p;
+        const char* ch[3] = {"R", "G", "B"};
+        for (int k = 0; k < 3; ++k) {
+            ui.label(x + 2 * s, y + (rh * 0.8f - ui.textH()) * 0.5f, ch[k], axisCol[k]);
+            char sid[24];
+            std::snprintf(sid, sizeof(sid), "%scol%d", idp, k);
+            ui.slider(sid, fx, y, fw, rh * 0.8f, (&c.x)[k], 0, 1, axisCol[k]);
+            y += rh * 0.8f + s * 1.5f;
+        }
+        static const vec3 palette[10] = {
+            {0.92f, 0.92f, 0.92f}, {0.20f, 0.20f, 0.22f}, {0.85f, 0.25f, 0.22f}, {0.95f, 0.55f, 0.15f},
+            {0.97f, 0.85f, 0.25f}, {0.35f, 0.75f, 0.30f}, {0.25f, 0.55f, 0.95f}, {0.60f, 0.35f, 0.85f},
+            {0.70f, 0.50f, 0.32f}, {0.55f, 0.58f, 0.62f}};
+        float sw = (fw - 9 * s) / 10;
+        for (int i = 0; i < 10; ++i) {
+            char pid[24];
+            std::snprintf(pid, sizeof(pid), "%spal%d", idp, i);
+            if (ui.button(pid, fx + i * (sw + s), y, sw, sw, "", false, &palette[i])) c = palette[i];
+        }
+        y += sw + 2 * p;
+    };
+    auto colorEditor = [&](vec3& c) { colorEditorAs(c, "COLOR", ""); };
+    auto pairRow = [&](const char* label, const char* idp, float& a, float& b, float speed, int dec) {
+        rowLabel(label);
+        float cw = (fw - s) / 2;
+        char fa[24], fb[24];
+        std::snprintf(fa, sizeof(fa), "%s0", idp);
+        std::snprintf(fb, sizeof(fb), "%s1", idp);
+        bool c1 = ui.dragFloat(fa, fx, y, cw, rh, a, speed, dec, &axisCol[0]);
+        bool c2 = ui.dragFloat(fb, fx + cw + s, y, cw, rh, b, speed, dec, &axisCol[1]);
+        y += rh + p;
+        return c1 || c2;
+    };
+    auto buttons = [&]() {
+        float bw = (iw - p) / 2;
+        if (ui.button("dup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
+        if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) deleteSelected();
+        y += rh;
+    };
+
+    // --- sounds
+    if (e0.kind == Kind::Sound) {
+        Entity& e = e0;
+        sectionRow(ui, x, y, iw, "SOUND");
+        int dir;
+        cycle("FILE", "snd", e.audio.empty() ? "NONE" : assets::fileName(e.audio), dir);
+        if (dir) {
+            soundList = assets::listSounds();
+            int n = (int)soundList.size() + 1, cur = 0;
+            for (int i = 0; i < (int)soundList.size(); ++i)
+                if (soundList[i] == e.audio) cur = i + 1;
+            cur = (cur + n + dir) % n;
+            e.audio = cur == 0 ? "" : soundList[cur - 1];
+            sounds::stop(e);
+            if (soundList.empty()) status("NO SOUNDS YET - IMPORT A .WAV OR .OGG FILE (CTRL+I OR DRAG IT INTO THE WINDOW)");
+        }
+        if (!e.audio.empty()) {
+            std::string err = audio::loadError(e.audio);
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "LENGTH %.2f S", audio::length(e.audio));
+            ui.label(fx + p, y, err.empty() ? buf : err.c_str(), err.empty() ? theme::dim : theme::danger);
+            y += rh;
+        }
+        bool on = e.voice != 0;
+        if (ui.button("sndplay", x, y, iw, rh, on ? "STOP" : "> PREVIEW", on, on ? nullptr : &theme::play)) {
+            if (on) sounds::stop(e); else previewSound(e);
+        }
+        y += rh + p;
+        rowLabel("VOLUME");
+        if (ui.dragFloat("vol", fx, y, fw, rh, e.volume, 0.01f, 2)) {
+            e.volume = clampf(e.volume, 0, 2);
+            if (e.voice) audio::setVolume(e.voice, e.volume);
+        }
+        y += rh + p;
+        rowLabel("PITCH");
+        if (ui.dragFloat("pitch", fx, y, fw, rh, e.pitch, 0.01f, 2)) {
+            e.pitch = clampf(e.pitch, 0.1f, 4);
+            if (e.voice) audio::setPitch(e.voice, e.pitch);
+        }
+        y += rh + p;
+        float half = iw / 2;
+        if (ui.checkbox("loop", x, y, half, "LOOPED", e.looped) && e.voice) audio::setLoop(e.voice, e.looped);
+        ui.checkbox("auto", x + half, y, half, "AUTOPLAY", e.autoplay);
+        y += rh + p;
+        const Entity* src = sounds::emitter(scene, e);
+        if (src) {
+            rowLabel("RANGE");
+            if (ui.dragFloat("range", fx, y, fw, rh, e.range, 0.1f, 1)) e.range = clampf(e.range, 0.5f, 1000);
+            y += rh + p;
+            y += wrapText(ui, x, y, iw, "3D SOUND: IT COMES FROM " + src->name + " AND FADES OUT TOWARDS THE RANGE.", theme::dim) + p;
+        } else {
+            y += wrapText(ui, x, y, iw, "HEARD EVERYWHERE THE SAME. PUT IT INSIDE A PART TO MAKE IT A 3D SOUND.", theme::dim) + p;
+        }
+        y += wrapText(ui, x, y, iw, "AUTOPLAY STARTS IT WITH THE GAME. SCRIPTS: sound:Play(), :Stop(), sound.Ended", theme::dim) + p;
+        buttons();
+        return;
+    }
+
+    // --- GUI elements
+    if (e0.isGui()) {
+        Entity& e = e0;
+        sectionRow(ui, x, y, iw, "LAYOUT");
+        pairRow("POSITION", "gp", e.gpos.ox, e.gpos.oy, 1, 0);
+        float psx = e.gpos.sx * 100, psy = e.gpos.sy * 100;
+        if (pairRow("POS %", "gps", psx, psy, 0.5f, 1)) { e.gpos.sx = psx / 100; e.gpos.sy = psy / 100; }
+        if (pairRow("SIZE", "gs", e.gsize.ox, e.gsize.oy, 1, 0)) { e.gsize.ox = std::fmax(e.gsize.ox, -10000.0f); }
+        float ssx = e.gsize.sx * 100, ssy = e.gsize.sy * 100;
+        if (pairRow("SIZE %", "gss", ssx, ssy, 0.5f, 1)) { e.gsize.sx = ssx / 100; e.gsize.sy = ssy / 100; }
+        float ax = e.anchor.x, ay = e.anchor.y;
+        if (pairRow("ANCHOR", "ga", ax, ay, 0.01f, 2)) { e.anchor.x = clampf(ax, 0, 1); e.anchor.y = clampf(ay, 0, 1); }
+        // quick placement: the nine anchor points
+        {
+            rowLabel("PLACE");
+            float cw = (fw - 2 * s) / 3, ch = rh * 0.7f;
+            const char* names[9] = {"TL", "T", "TR", "L", "C", "R", "BL", "B", "BR"};
+            for (int i = 0; i < 9; ++i) {
+                float bx = fx + (i % 3) * (cw + s), by = y + (i / 3) * (ch + s);
+                std::string bid = std::string("place") + names[i];
+                if (ui.button(bid.c_str(), bx, by, cw, ch, names[i])) {
+                    float fxr = (i % 3) * 0.5f, fyr = (i / 3) * 0.5f;
+                    e.anchor = {fxr, fyr, 0};
+                    e.gpos = {fxr, (fxr == 0 ? 20.0f : fxr == 1 ? -20.0f : 0.0f), fyr, (fyr == 0 ? 20.0f : fyr == 1 ? -20.0f : 0.0f)};
+                }
+            }
+            y += 3 * (ch + s) + p;
+        }
+        ui.checkbox("vis", x, y, iw, "VISIBLE", e.visible);
+        y += rh + p;
+
+        sectionRow(ui, x, y, iw, e.kind == Kind::ImageLabel ? "IMAGE" : "BACKGROUND");
+        if (e.kind == Kind::ImageLabel) {
+            int dir;
+            cycle("IMAGE", "img", e.texture.empty() ? "NONE" : assets::fileName(e.texture), dir);
+            if (dir) {
+                textureList = assets::listTextures();
+                int n = (int)textureList.size() + 1, cur = 0;
+                for (int i = 0; i < (int)textureList.size(); ++i)
+                    if (textureList[i] == e.texture) cur = i + 1;
+                cur = (cur + n + dir) % n;
+                e.texture = cur == 0 ? "" : textureList[cur - 1];
+                if (textureList.empty()) status("NO IMAGES YET - IMPORT ONE (CTRL+I OR DRAG IT INTO THE WINDOW)");
+            }
+            colorEditorAs(e.color, "TINT", "");
+        } else {
+            colorEditor(e.color);
+        }
+        rowLabel("OPACITY");
+        if (ui.dragFloat("bga", fx, y, fw, rh, e.bgAlpha, 0.01f, 2)) e.bgAlpha = clampf(e.bgAlpha, 0, 1);
+        y += rh + p;
+        rowLabel("BORDER");
+        if (ui.dragFloat("border", fx, y, fw, rh, e.border, 0.1f, 0)) e.border = clampf(std::round(e.border), 0, 50);
+        y += rh + p;
+        if (e.border > 0) colorEditorAs(e.borderColor, "BORDER C", "bc");
+
+        if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+            sectionRow(ui, x, y, iw, "TEXT");
+            rowLabel("TEXT");
+            ui.textField("text", fx, y, fw, rh, e.text);
+            y += rh + p;
+            float ts = (float)e.textSize;
+            rowLabel("SIZE");
+            if (ui.dragFloat("tsize", fx, y, fw, rh, ts, 0.05f, 0)) e.textSize = (int)clampf(std::round(ts), 1, 16);
+            y += rh + p;
+            int dir;
+            const char* al[3] = {"LEFT", "CENTER", "RIGHT"};
+            cycle("ALIGN", "align", al[e.align], dir);
+            if (dir) e.align = (e.align + 3 + dir) % 3;
+            colorEditorAs(e.textColor, "TEXT C", "tc");
+        }
+        if (e.kind == Kind::TextButton)
+            y += wrapText(ui, x, y, iw, "SCRIPTS: button.Clicked:Connect(function() ... end). IN THE GAME, HOLD ALT TO USE THE MOUSE.", theme::dim) + p;
+        else
+            y += wrapText(ui, x, y, iw, "DRAWN ON TOP OF THE GAME. DRAG IT IN THE VIEW TO MOVE IT.", theme::dim) + p;
+        buttons();
+        return;
+    }
 
     // --- scripts
     if (e0.kind == Kind::Script) {
@@ -1945,7 +2256,13 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     y += rh + p;
     sectionRow(ui, x, y, iw, "PHYSICS");
     ui.checkbox("solid", x, y, iw, "SOLID (PLAYER COLLIDES)", e.solid);
-    y += rh + p;
+    y += rh + s;
+    if (!spawn) {
+        if (ui.checkbox("frozen", x, y, iw, "FROZEN (STAYS IN PLACE)", e.frozen)) e.vel = {};
+        y += rh + s;
+        y += wrapText(ui, x, y, iw, e.frozen ? "UNTICK IT TO MAKE THE OBJECT FALL, SLIDE AND GET PUSHED IN THE GAME."
+                                             : "IN THE GAME IT FALLS, LANDS ON THINGS AND THE PLAYER CAN PUSH IT.", theme::dim) + p;
+    }
 
     // behavior
     sectionRow(ui, x, y, iw, "BEHAVIOR");
@@ -2168,6 +2485,7 @@ void Editor::drawStatusBar() {
 void Editor::startPlay() {
     if (playing) return;
     menu.open = false;
+    sounds::stopAll(scene);   // editor previews
     playBackup = scene;
     playing = true;
     gemsTotal = gemsTaken = 0;
@@ -2184,6 +2502,12 @@ void Editor::startPlay() {
     flashlight = scene.lighting.preset == 2;
     respawn();
     plat::setMouseLocked(true);
+    scriptMouseFree = mouseFree = false;
+    guiHover = guiPressed = guiDrag = 0;
+    for (Entity& e : scene.entities) {
+        e.vel = {};
+        e.asleep = false;
+    }
     gizmoDrag = -1;
     flying = false;
     touching.clear();
@@ -2197,9 +2521,20 @@ void Editor::startPlay() {
     ctx.message = [this](const std::string& t, float secs) { playMsg = t; msgTime = secs; won = false; };
     ctx.output = [this](const std::string& t, bool err) { addOutput(t, err); };
     ctx.respawn = [this]() { respawn(); };
+    ctx.mouseFree = &scriptMouseFree;
+    ctx.guiRect = [this](int id, float& x, float& y, float& w, float& h) {
+        layoutGui();
+        auto it = guiLayout.rects.find(id);
+        if (it == guiLayout.rects.end()) return false;
+        x = it->second.x; y = it->second.y; w = it->second.w; h = it->second.h;
+        return true;
+    };
     int n = 0;
     for (const Entity& e : scene.entities) if (e.kind == Kind::Script && e.live && e.visible) ++n;
     if (n) addOutput("--- play started, running " + std::to_string(n) + (n == 1 ? " script ---" : " scripts ---"), false);
+    // sounds that start with the game (before the scripts, so scripts can stop them)
+    for (Entity& e : scene.entities)
+        if (e.kind == Kind::Sound && e.live && e.autoplay) sounds::play(e);
     scripts.start(ctx);
     scene.refresh();
 }
@@ -2207,8 +2542,10 @@ void Editor::startPlay() {
 void Editor::stopPlay() {
     if (!playing) return;
     scripts.stop();
+    sounds::stopAll(scene);
     playing = false;
     scene = playBackup;  // everything goes back to the state before playing
+    mouseFree = scriptMouseFree = false;
     plat::setMouseLocked(false);
     if (standalone) plat::requestQuit();
 }
@@ -2234,13 +2571,30 @@ void Editor::respawn() {
 
 void Editor::playUpdate(const plat::Input& in, float dt) {
     if (in.pressed[plat::KEY_ESC]) { stopPlay(); return; }
-    if (!plat::mouseLocked() && in.mousePressed[plat::MOUSE_LEFT]) plat::setMouseLocked(true);
-    bool active = plat::mouseLocked();
+    // the mouse: locked for looking around, or free for GUI buttons (hold Alt, or a script sets MouseFree)
+    bool wantFree = scriptMouseFree || in.down[plat::KEY_ALT];
+    if (wantFree && plat::mouseLocked()) plat::setMouseLocked(false);
+    if (!wantFree && mouseFree) plat::setMouseLocked(true);   // Alt released: back to looking around
+    mouseFree = wantFree;
+    if (!mouseFree && !plat::mouseLocked() && in.mousePressed[plat::MOUSE_LEFT]) plat::setMouseLocked(true);
+    bool active = plat::mouseLocked() || mouseFree;
+
+    // GUI buttons
+    layoutGui();
+    guiHover = mouseFree ? gui::hit(scene, guiLayout, in.mouseX, in.mouseY, true) : 0;
+    if (mouseFree && in.mousePressed[plat::MOUSE_LEFT]) guiPressed = guiHover;
+    if (guiPressed && !in.mouseDown[plat::MOUSE_LEFT]) {
+        int b = guiPressed;
+        guiPressed = 0;
+        if (b == guiHover) scripts.clicked(b);
+    }
 
     PlayerInput pi;
     if (active) {
-        playCam.yaw += in.mouseDX * 0.0022f;
-        playCam.pitch = clampf(playCam.pitch - in.mouseDY * 0.0022f, -1.5f, 1.5f);
+        if (plat::mouseLocked()) {
+            playCam.yaw += in.mouseDX * 0.0022f;
+            playCam.pitch = clampf(playCam.pitch - in.mouseDY * 0.0022f, -1.5f, 1.5f);
+        }
         pi.forward = (in.down[plat::KEY_W] ? 1.f : 0.f) - (in.down[plat::KEY_S] ? 1.f : 0.f);
         pi.right   = (in.down[plat::KEY_D] ? 1.f : 0.f) - (in.down[plat::KEY_A] ? 1.f : 0.f);
         pi.jump    = in.down[plat::KEY_SPACE];
@@ -2269,6 +2623,11 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     while (left > 0) {
         float step = left > 1.0f / 120.0f ? 1.0f / 120.0f : left;
         player.update(scene, pi, playCam.yaw, step);
+        physics::Body body;
+        body.exists = true;
+        body.box = player.boxAt(player.pos);
+        body.vel = player.wishVel;
+        physics::step(scene, step, body);
         left -= step;
     }
     float targetEye = pi.crouch ? 1.0f : 1.62f;
@@ -2316,14 +2675,21 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     for (int id : fresh) scripts.touched(id);
     scripts.update(dt);
     scene.refresh();
+    // sounds: 3D position, and Ended events
+    std::vector<int> ended;
+    sounds::update(scene, playCam.pos, playCam.right(), ended);
+    for (int id : ended) scripts.soundEnded(id);
     if (msgTime > 0) msgTime -= dt;
 }
 
 void Editor::drawPlayHud(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
+    drawGui(false);
     float s = ui.s;
     float cx = winW * 0.5f, cy = winH * 0.5f;
-    if (plat::mouseLocked()) {
+    if (mouseFree) {
+        // no crosshair: the mouse is for the GUI
+    } else if (plat::mouseLocked()) {
         ui.rect(cx - 9, cy - 1, 18, 2, {1, 1, 1}, 0.85f);
         ui.rect(cx - 1, cy - 9, 2, 18, {1, 1, 1}, 0.85f);
     } else {
@@ -2337,8 +2703,8 @@ void Editor::drawPlayHud(const plat::Input& in) {
         ui.rect(8 * s, 8 * s, ui.textW(buf) + 10 * s, 13 * s, {0, 0, 0}, 0.45f);
         ui.label(13 * s, 11 * s, buf, {0.6f, 1.0f, 1.0f});
     }
-    const char* t = standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART"
-                               : "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART";
+    const char* t = standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART   ALT = MOUSE"
+                               : "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART   ALT = MOUSE";
     ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
     // recent script output (fades after a few seconds)
     {

@@ -1,4 +1,7 @@
 #include "scriptapi.h"
+#include "physics.h"
+#include "sounds.h"
+#include "audio.h"
 #include <algorithm>
 
 using slc::Value;
@@ -39,6 +42,11 @@ static const char* classOf(Kind k) {
         case Kind::Light:    return "Light";
         case Kind::MeshPart: return "MeshPart";
         case Kind::Script:   return "Script";
+        case Kind::Sound:    return "Sound";
+        case Kind::Frame:    return "Frame";
+        case Kind::TextLabel:  return "TextLabel";
+        case Kind::TextButton: return "TextButton";
+        case Kind::ImageLabel: return "ImageLabel";
         default:             return "?";
     }
 }
@@ -136,15 +144,19 @@ void ScriptRuntime::update(float dt) {
     timers.erase(std::remove_if(timers.begin(), timers.end(), [](const Timer& t) { return !t.alive; }), timers.end());
 }
 
-void ScriptRuntime::touched(int partId) {
+void ScriptRuntime::fire(int owner, const char* event, const std::vector<Value>& args) {
     if (!active) return;
     size_t n = conns.size();
     for (size_t i = 0; i < n && i < conns.size(); ++i) {
-        if (!conns[i].alive || conns[i].owner != partId || conns[i].event != "Touched") continue;
+        if (!conns[i].alive || conns[i].owner != owner || conns[i].event != event) continue;
         Conn c = conns[i];
-        c.in->callSafe(c.fn, {Value::object(PLAYER_ID)});
+        c.in->callSafe(c.fn, args);
     }
 }
+
+void ScriptRuntime::touched(int partId) { fire(partId, "Touched", {Value::object(PLAYER_ID)}); }
+void ScriptRuntime::clicked(int buttonId) { fire(buttonId, "Clicked", {}); }
+void ScriptRuntime::soundEnded(int soundId) { fire(soundId, "Ended", {}); }
 
 void ScriptRuntime::output(const std::string& t, bool error) {
     if (ctx.output) ctx.output(t, error);
@@ -155,6 +167,7 @@ void ScriptRuntime::output(const std::string& t, bool error) {
 void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
     in.setGlobal("game", Value::object(GAME_ID));
     in.setGlobal("workspace", Value::object(WORKSPACE));
+    in.setGlobal("gui", Value::object(GUI_SERVICE));
     in.setGlobal("script", Value::object(scriptId));
     in.setGlobal("after", Value::nativeFn("after", [this](Interp& in, std::vector<Value>& a, int line) {
         if (a.size() < 2 || a[1].t != Type::Function) in.error("use: after(seconds, function() ... end)", line);
@@ -182,14 +195,14 @@ void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
     }));
     in.setGlobal("time", Value::nativeFn("time", [this](Interp&, std::vector<Value>&, int) { return Value::number(time); }));
     in.setGlobal("new", Value::nativeFn("new", [this](Interp& in, std::vector<Value>& a, int line) {
-        if (a.empty()) in.error("use: new(\"Part\") - classes: Part, Light, Model, Folder", line);
+        const char* classes = "Part, Light, Model, Folder, Sound, Frame, TextLabel, TextButton, ImageLabel";
+        if (a.empty()) in.error(std::string("use: new(\"Part\") - classes: ") + classes, line);
         std::string cls = text(in, a[0], "the class name", line);
-        Kind k;
-        if (cls == "Part") k = Kind::Part;
-        else if (cls == "Light") k = Kind::Light;
-        else if (cls == "Model") k = Kind::Model;
-        else if (cls == "Folder") k = Kind::Folder;
-        else in.error("new() can create Part, Light, Model or Folder, not '" + cls + "'", line);
+        Kind k = Kind::Count;
+        for (Kind c : {Kind::Part, Kind::Light, Kind::Model, Kind::Folder, Kind::Sound, Kind::Frame, Kind::TextLabel,
+                       Kind::TextButton, Kind::ImageLabel})
+            if (cls == classOf(c)) k = c;
+        if (k == Kind::Count) in.error("new() can create " + std::string(classes) + ", not '" + cls + "'", line);
         Entity& e = ctx.scene->add(k, Shape::Cube, NO_PARENT);
         e.name = cls;
         int id = e.id;
@@ -288,10 +301,11 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Workspace") return Value::object(WORKSPACE);
         if (n == "Lighting") return Value::object(LIGHTING);
         if (n == "GameStorage") return Value::object(GAMESTORAGE);
+        if (n == "GUI") return Value::object(GUI_SERVICE);
         if (n == "Player") return Value::object(PLAYER_ID);
         if (n == "Update") return Value::event(GAME_ID, "Update");
         if (n == "Time") return Value::number(time);
-        in.error("'" + n + "' is not part of game (try Workspace, Lighting, GameStorage, Player, Update, Time)", line);
+        in.error("'" + n + "' is not part of game (try Workspace, Lighting, GameStorage, GUI, Player, Update, Time)", line);
     }
     if (id == PLAYER_ID) {
         Player& p = *ctx.player;
@@ -302,9 +316,10 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "JumpPower") return Value::number(p.jumpSpeed);
         if (n == "OnGround") return Value::boolean(p.onGround);
         if (n == "LookDirection") return Value::vector(ctx.lookDir ? *ctx.lookDir : vec3(0, 0, -1));
+        if (n == "MouseFree") return Value::boolean(ctx.mouseFree && *ctx.mouseFree);
         if (n == "Name") return Value::string("Player");
         if (n == "ClassName") return Value::string("Player");
-        in.error("'" + n + "' is not a property of the Player (try Position, Velocity, WalkSpeed, SprintSpeed, JumpPower, OnGround, LookDirection)", line);
+        in.error("'" + n + "' is not a property of the Player (try Position, Velocity, WalkSpeed, SprintSpeed, JumpPower, OnGround, LookDirection, MouseFree)", line);
     }
     if (n == "ClassName") { checkAlive(in, id, line); return Value::string(className(id)); }
     if (isService(id)) {
@@ -347,6 +362,47 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Touched") return Value::event(id, "Touched");
         if (e.kind == Kind::Part && n == "Shape") return Value::string(shapeKeyName(e.shape));
         if (e.kind == Kind::MeshPart && n == "Mesh") return Value::string(e.mesh);
+        if (n == "Frozen") return Value::boolean(e.frozen);
+        if (n == "Velocity") return Value::vector(e.vel);
+        if (n == "Mass") return Value::number(physics::mass(e));
+    }
+    if (e.kind == Kind::Sound) {
+        if (n == "SoundFile") return Value::string(e.audio);
+        if (n == "Volume") return Value::number(e.volume);
+        if (n == "Pitch") return Value::number(e.pitch);
+        if (n == "Looped") return Value::boolean(e.looped);
+        if (n == "Autoplay") return Value::boolean(e.autoplay);
+        if (n == "Range") return Value::number(e.range);
+        if (n == "Playing") return Value::boolean(sounds::playing(e));
+        if (n == "Paused") return Value::boolean(sounds::paused(e));
+        if (n == "TimePosition") return Value::number(sounds::position(e));
+        if (n == "TimeLength") return Value::number(audio::length(e.audio));
+        if (n == "Ended") return Value::event(id, "Ended");
+    }
+    if (e.isGui()) {
+        if (n == "Visible") return Value::boolean(e.visible);
+        if (n == "Position") return Value::vector({e.gpos.ox, e.gpos.oy, 0});
+        if (n == "Size") return Value::vector({e.gsize.ox, e.gsize.oy, 0});
+        if (n == "PositionScale") return Value::vector({e.gpos.sx, e.gpos.sy, 0});
+        if (n == "SizeScale") return Value::vector({e.gsize.sx, e.gsize.sy, 0});
+        if (n == "AnchorPoint") return Value::vector({e.anchor.x, e.anchor.y, 0});
+        if (n == "BackgroundColor" || n == "Color") return Value::color(e.color);
+        if (n == "BackgroundOpacity") return Value::number(e.bgAlpha);
+        if (n == "BorderSize") return Value::number(e.border);
+        if (n == "BorderColor") return Value::color(e.borderColor);
+        if (n == "AbsolutePosition" || n == "AbsoluteSize") {
+            float x = 0, y = 0, w = 0, h = 0;
+            if (ctx.guiRect) ctx.guiRect(id, x, y, w, h);
+            return n == "AbsolutePosition" ? Value::vector({x, y, 0}) : Value::vector({w, h, 0});
+        }
+        if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+            if (n == "Text") return Value::string(e.text);
+            if (n == "TextColor") return Value::color(e.textColor);
+            if (n == "TextSize") return Value::number(e.textSize);
+            if (n == "TextAlign") return Value::string(e.align == 0 ? "Left" : e.align == 2 ? "Right" : "Center");
+        }
+        if (e.kind == Kind::ImageLabel && n == "Image") return Value::string(e.texture);
+        if (e.kind == Kind::TextButton && n == "Clicked") return Value::event(id, "Clicked");
     }
     if (e.kind == Kind::Light) {
         if (n == "Brightness") return Value::number(e.brightness);
@@ -387,7 +443,8 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "WalkSpeed") { p.walkSpeed = (float)num(in, v, n, line); return; }
         if (n == "SprintSpeed") { p.sprintSpeed = (float)num(in, v, n, line); return; }
         if (n == "JumpPower") { p.jumpSpeed = (float)num(in, v, n, line); return; }
-        in.error("the Player's '" + n + "' can't be set (try Position, Velocity, WalkSpeed, SprintSpeed, JumpPower)", line);
+        if (n == "MouseFree") { bool b = boolean(in, v, n, line); if (ctx.mouseFree) *ctx.mouseFree = b; return; }
+        in.error("the Player's '" + n + "' can't be set (try Position, Velocity, WalkSpeed, SprintSpeed, JumpPower, MouseFree)", line);
     }
     if (isService(id)) {
         if (id == WORKSPACE && n == "Gravity") { ctx.scene->gravity = (float)num(in, v, n, line); ctx.player->gravity = ctx.scene->gravity; return; }
@@ -407,8 +464,16 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
             in.error("Parent must be an object or nil", line);
         }
         if (e.kind == Kind::Part && e.shape == Shape::Spawn && target == NO_PARENT) in.error("the player start can't be removed", line);
-        if (!ctx.scene->setParent(id, target))
-            in.error(target == LIGHTING ? "Lighting can't hold objects" : "an object can't be put inside itself", line);
+        if (!ctx.scene->setParent(id, target)) {
+            if (target == LIGHTING) in.error("Lighting can't hold objects", line);
+            const Entity* t = ctx.scene->find(target);
+            bool guiTarget = target == GUI_SERVICE || (t && t->isGui());
+            if (e.isGui() && !guiTarget) in.error("GUI elements go in game.GUI (or inside other GUI elements)", line);
+            if (guiTarget) in.error("only GUI elements, Scripts and Sounds can go in GUI", line);
+            if (t && (t->kind == Kind::Script || t->kind == Kind::Sound)) in.error("a " + std::string(classOf(t->kind)) + " can't hold objects", line);
+            in.error("an object can't be put inside itself", line);
+        }
+        if (e.kind == Kind::Sound && !e.live) sounds::stop(e);
         return;
     }
     bool part = e.isGeometry();
@@ -436,6 +501,8 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
                 if (b == behaviorKey((Behavior)i)) { e.behavior = (Behavior)i; e.basePos = e.pos; e.time = 0; return; }
             in.error("Behavior must be \"None\", \"Spin\", \"Bob\", \"Collectible\", \"Lava\" or \"Goal\"", line);
         }
+        if (n == "Frozen") { e.frozen = boolean(in, v, n, line); e.asleep = false; if (e.frozen) e.vel = {}; return; }
+        if (n == "Velocity") { e.vel = vector(in, v, n, line); e.asleep = false; return; }
         if (e.kind == Kind::Part && n == "Shape") {
             std::string s = text(in, v, n, line);
             for (int i = 0; i < (int)Shape::Spawn; ++i)
@@ -449,6 +516,41 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
     }
     if (e.kind == Kind::Script && n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
+    if (e.kind == Kind::Sound) {
+        if (n == "SoundFile") { e.audio = text(in, v, n, line); return; }
+        if (n == "Volume") { e.volume = std::max(0.0f, (float)num(in, v, n, line)); return; }
+        if (n == "Pitch") { e.pitch = std::max(0.05f, (float)num(in, v, n, line)); return; }
+        if (n == "Looped") { e.looped = boolean(in, v, n, line); return; }
+        if (n == "Autoplay") { e.autoplay = boolean(in, v, n, line); return; }
+        if (n == "Range") { e.range = std::max(0.5f, (float)num(in, v, n, line)); return; }
+        if (n == "Playing") { if (boolean(in, v, n, line)) sounds::resume(e); else sounds::pause(e); return; }
+        if (n == "TimePosition") { sounds::setPosition(e, (float)num(in, v, n, line)); return; }
+    }
+    if (e.isGui()) {
+        auto v2 = [&](float& a, float& b) { vec3 q = vector(in, v, n, line); a = q.x; b = q.y; };
+        if (n == "Visible") { e.visible = boolean(in, v, n, line); return; }
+        if (n == "Position") { v2(e.gpos.ox, e.gpos.oy); return; }
+        if (n == "Size") { v2(e.gsize.ox, e.gsize.oy); return; }
+        if (n == "PositionScale") { v2(e.gpos.sx, e.gpos.sy); return; }
+        if (n == "SizeScale") { v2(e.gsize.sx, e.gsize.sy); return; }
+        if (n == "AnchorPoint") { v2(e.anchor.x, e.anchor.y); return; }
+        if (n == "BackgroundColor" || n == "Color") { e.color = color(in, v, n, line); return; }
+        if (n == "BackgroundOpacity") { e.bgAlpha = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line))); return; }
+        if (n == "BorderSize") { e.border = std::max(0.0f, (float)num(in, v, n, line)); return; }
+        if (n == "BorderColor") { e.borderColor = color(in, v, n, line); return; }
+        if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+            if (n == "Text") { e.text = in.toString(v); return; }
+            if (n == "TextColor") { e.textColor = color(in, v, n, line); return; }
+            if (n == "TextSize") { e.textSize = std::max(1, std::min(16, (int)num(in, v, n, line))); return; }
+            if (n == "TextAlign") {
+                std::string a = text(in, v, n, line);
+                if (a == "Left") e.align = 0; else if (a == "Center") e.align = 1; else if (a == "Right") e.align = 2;
+                else in.error("TextAlign must be \"Left\", \"Center\" or \"Right\"", line);
+                return;
+            }
+        }
+        if (e.kind == Kind::ImageLabel && n == "Image") { e.texture = text(in, v, n, line); return; }
+    }
     if (e.isGroup() && n == "Pivot") {
         std::vector<Value> args{v};
         callMethod(in, id, "PivotTo", args, line);
@@ -500,10 +602,25 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
         if (e.kind == Kind::Part && e.shape == Shape::Spawn) in.error("the player start can't be destroyed", line);
         std::vector<int> all{id};
         ctx.scene->descendants(id, all);
+        for (int d : all)
+            if (Entity* de = ctx.scene->find(d)) if (de->kind == Kind::Sound) sounds::stop(*de);
         for (Conn& c : conns)
             if (std::find(all.begin(), all.end(), c.owner) != all.end()) c.alive = false;
         ctx.scene->removeTree(id);
         ctx.scene->refresh();
+        return Value();
+    }
+    if (e.kind == Kind::Sound) {
+        if (m == "Play") { sounds::play(e); return Value(); }
+        if (m == "Stop") { sounds::stop(e); return Value(); }
+        if (m == "Pause") { sounds::pause(e); return Value(); }
+        if (m == "Resume") { sounds::resume(e); return Value(); }
+    }
+    if (e.isGeometry() && m == "ApplyImpulse") {
+        if (a.empty()) in.error("use: part:ApplyImpulse(Vector(x, y, z))", line);
+        vec3 j = vector(in, a[0], "the impulse", line);
+        e.vel += j * (1.0f / physics::mass(e));
+        e.asleep = false;
         return Value();
     }
     if (m == "GetPivot") return getProp(in, id, "Pivot", line);

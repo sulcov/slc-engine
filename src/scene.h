@@ -4,6 +4,7 @@
 //   Workspace    - the 3D world; everything under it is rendered and simulated
 //   Lighting     - global lighting settings (sun, sky, fog, shadows)
 //   GameStorage  - objects kept out of the world; scripts can move them into Workspace
+//   GUI          - 2D elements drawn on top of the game (frames, labels, buttons, images)
 // Objects can be nested inside Models and Folders.
 #pragma once
 #include "kmath.h"
@@ -16,10 +17,16 @@ constexpr int NO_PARENT   = 0;    // not in the tree (only while playing, e.g. a
 constexpr int WORKSPACE   = -1;
 constexpr int LIGHTING    = -2;
 constexpr int GAMESTORAGE = -3;
-const char* serviceName(int id);   // "Workspace", "Lighting", "GameStorage"
-inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id == GAMESTORAGE; }
+constexpr int GUI_SERVICE = -4;
+const char* serviceName(int id);   // "Workspace", "Lighting", "GameStorage", "GUI"
+inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id == GAMESTORAGE || id == GUI_SERVICE; }
 
-enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Count };
+enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Count };
+
+// a 2D position or size: a fraction of the parent (scale) plus pixels (offset), like Roblox's UDim2
+struct UDim2 {
+    float sx = 0, ox = 0, sy = 0, oy = 0;
+};
 enum class Shape { Cube, Sphere, Cylinder, Pyramid, Ramp, Spawn, Count };
 enum class Behavior { None, Rotate, Bob, Collect, Lava, Goal, Count };
 
@@ -69,15 +76,41 @@ struct Entity {
     // scripts
     std::string source;               // SLC code
 
+    // physics: frozen objects never move by themselves; the others fall, slide and can be pushed
+    bool        frozen = true;
+
+    // sounds (the file is in `audio`; `range` is how far a 3D sound is heard)
+    std::string audio;
+    float       volume = 0.5f;
+    float       pitch = 1.0f;
+    bool        looped = false;
+    bool        autoplay = false;     // starts by itself when the game starts
+
+    // GUI elements (color = background, texture = image, visible = shown)
+    UDim2       gpos;
+    UDim2       gsize{0, 200, 0, 50};
+    vec3        anchor;               // x, y: 0..1, which point of the element sits at gpos
+    float       bgAlpha = 1.0f;       // 0 = invisible background
+    std::string text;
+    vec3        textColor{1, 1, 1};
+    int         textSize = 2;         // size of one font pixel, in screen pixels
+    int         align = 1;            // 0 left, 1 center, 2 right
+    float       border = 0;           // border width in pixels
+    vec3        borderColor{0.1f, 0.1f, 0.1f};
+
     // computed / play-mode state (not saved)
     bool  live = true;                // is in Workspace (directly or nested)
     vec3  basePos;
     float baseRotY = 0;
     float time = 0;
     bool  collected = false;
+    vec3  vel;                        // unfrozen parts
+    bool  asleep = false;             // resting: not simulated until something touches it
+    int   voice = 0;                  // the playing sound
 
     bool isGroup() const { return kind == Kind::Model || kind == Kind::Folder; }
-    bool hasTransform() const { return !isGroup() && kind != Kind::Script; }
+    bool isGui() const { return kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel; }
+    bool hasTransform() const { return !isGroup() && kind != Kind::Script && kind != Kind::Sound && !isGui(); }
     bool isGeometry() const { return kind == Kind::Part || kind == Kind::MeshPart; }
     void localBounds(vec3& mn, vec3& mx) const;  // object space
     mat4 model() const;
@@ -134,7 +167,7 @@ public:
     bool  canParent(int id, int newParent) const;
     bool  setParent(int id, int newParent);          // moves to the end of the new parent
     int   rootService(int id) const;                 // which service the object lives under
-    void  refresh();                                 // updates Entity::live
+    void  refresh();                                 // updates Entity::live (in Workspace or GUI)
     std::string uniqueName(const std::string& base) const;
 
     // saving
@@ -144,7 +177,9 @@ public:
     bool        load(const std::string& path);
 
     // gameplay
-    bool collides(const AABB& box) const;            // solid geometry in Workspace
+    bool collides(const AABB& box, int ignore = 0) const;   // solid geometry in Workspace (except `ignore`)
+    // id of a solid object in the box (0 = none)
+    int  overlapping(const AABB& box, int ignore = 0) const;
     // mouse ray: index of the nearest object in Workspace or -1 (lights only when includeLights)
     int  pick(const vec3& origin, const vec3& dir, bool includeLights, float* outDist = nullptr) const;
     const Entity* spawn() const;

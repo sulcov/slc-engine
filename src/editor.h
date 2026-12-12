@@ -8,6 +8,7 @@
 #include "scriptapi.h"
 #include "codeedit.h"
 #include "project.h"
+#include "gui.h"
 #include <set>
 #include <string>
 #include <vector>
@@ -71,6 +72,8 @@ public:
     const Player& playerState() const { return player; }
     void teleportPlayer(const vec3& p) { player.pos = p; player.vel = {}; }
     const UI& uiState() const { return ui; }
+    const gui::Layout& guiState() const { return guiLayout; }
+    bool mouseIsFree() const { return mouseFree; }
     bool menuOpen() const { return menu.open; }
     bool codeOpen() const { return code.isOpen() && showCode; }
     int  editingScript() const { return code.scriptId; }
@@ -95,6 +98,17 @@ private:
     float outY = 0, outH = 0, tabH = 0;
     float outputScroll = 0;
     bool  outputFollow = true;       // keep showing the newest lines
+
+    // GUI elements on screen (editor viewport or game window)
+    gui::Layout guiLayout;
+    int   guiHover = 0, guiPressed = 0;
+    bool  scriptMouseFree = false;   // game.Player.MouseFree
+    bool  mouseFree = false;         // the mouse is free for GUI this frame (Alt or script)
+    int   guiDrag = 0;               // dragging GUI elements in the editor view
+    float guiDragX = 0, guiDragY = 0;
+    std::vector<std::pair<int, UDim2>> guiOrig;
+    void  layoutGui();
+    void  drawGui(bool editorView);
 
     // leaving the editor
     Exit askExit = Exit::None, doneExit = Exit::None;
@@ -146,8 +160,9 @@ private:
         std::vector<std::string> items;
     } menu;
 
-    // texture picker
+    // texture and sound pickers
     std::vector<std::string> textureList;
+    std::vector<std::string> soundList;
 
     std::string statusMsg;
     float statusTime = 0;
@@ -209,6 +224,8 @@ private:
     void respawn();
 
     int  insertParent() const;     // where new objects go (selected container or Workspace)
+    int  insertParentFor(Kind kind) const;
+    void previewSound(Entity& e);  // plays a Sound in the editor (2D)
     vec3 placeInFront(float height);
     std::string displayName(int id) const;
 

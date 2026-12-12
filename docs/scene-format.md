@@ -56,7 +56,7 @@ end
 
 ## Structure
 
-1. The first line is the header `SLC_SCENE <version>`. The current version is **2**.
+1. The first line is the header `SLC_SCENE <version>`. The current version is **3** (0.7: sounds, GUI and `frozen`).
 2. `workspace` and `lighting` lines hold service properties.
 3. Each object is a block from `entity` to `end`.
 
@@ -83,8 +83,8 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | Key | Classes | Value |
 |---|---|---|
 | `id` | all | Positive integer, unique in the file |
-| `class` | all | `part`, `meshpart`, `light`, `model`, `folder`, `script` (missing = `part`) |
-| `parent` | all | `-1` Workspace, `-3` GameStorage, or the `id` of another object |
+| `class` | all | `part`, `meshpart`, `light`, `model`, `folder`, `script`, `sound`, `frame`, `textlabel`, `textbutton`, `imagelabel` (missing = `part`) |
+| `parent` | all | `-1` Workspace, `-3` GameStorage, `-4` GUI, or the `id` of another object |
 | `name` | all | The rest of the line (may contain spaces) |
 | `pos` | part, meshpart, light | x y z |
 | `rot` | part, meshpart | Degrees x y z |
@@ -102,7 +102,17 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | `shadow` | part, meshpart | 0/1, casts shadow |
 | `behavior` | part, meshpart | 0 None, 1 Spin, 2 Bob, 3 Collectible, 4 Lava, 5 Goal |
 | `brightness` | light | Number |
-| `range` | light | Meters |
+| `range` | light, sound | Meters |
+| `frozen` | part, meshpart | 0/1 (missing = 1) |
+| `audio` | sound | Project-relative `.wav` / `.ogg` path |
+| `volume`, `pitch` | sound | Numbers |
+| `looped`, `autoplay` | sound | 0/1 |
+| `gpos`, `gsize` | GUI elements | scale-x offset-x scale-y offset-y |
+| `anchor` | GUI elements | x y (0–1) |
+| `color`, `bgalpha`, `visible` | GUI elements | Background color, opacity (0–1), shown |
+| `border`, `bordercolor` | GUI elements | Pixels; r g b |
+| `text`, `textcolor`, `textsize`, `align` | textlabel, textbutton | The rest of the line; r g b; 1–16; 0 left, 1 center, 2 right |
+| `texture` | imagelabel | The image |
 
 Objects can appear in any order. A child may come before its parent.
 

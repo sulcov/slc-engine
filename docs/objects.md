@@ -16,7 +16,7 @@ Positions and sizes are in meters (1 unit = 1 m). Rotations are in degrees. Colo
 |---|---|---|---|---|
 | `Name` | NAME | `name` | text | Display name. Doesn't have to be unique. |
 | `Parent` | PARENT | `parent` | object / service | What the object is inside. See [Explorer](explorer.md). |
-| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model`, `Folder` or `Script`. Read-only. |
+| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, `Frame`, `TextLabel`, `TextButton` or `ImageLabel`. Read-only. |
 
 Every object also has a numeric **id** (file key `id`) that is unique within the scene. It identifies the object in the file and never changes.
 
@@ -41,6 +41,9 @@ The basic building block: a solid shape.
 | `Checker` | CHECKER | `checker` | bool | false | Adds a one-meter checker pattern, handy for floors |
 | `CastsShadow` | CASTS SHADOW | `shadow` | bool | true | Casts a sun shadow |
 | `Behavior` | BEHAVIOR | `behavior` | enum | `None` | What it does in play mode. See [Gameplay](gameplay.md#behaviors). |
+| `Frozen` | FROZEN | `frozen` | bool | true | Stays in place. Unfrozen parts fall, slide and can be pushed in the game. See [Physics](physics.md). |
+| `Velocity` | – | – | vector | 0, 0, 0 | Scripts only: speed of an unfrozen part |
+| `Mass` | – | – | number | volume | Scripts only, read-only |
 
 ### Shapes
 
@@ -71,6 +74,8 @@ A 3D model imported from an `.obj` file. It has the same properties as a Part, e
 MeshParts have no `Shape`, `Tiling` or `Checker`. They collide using their bounding box. If the `.obj` file is missing, a pink cube is shown instead.
 
 ---
+
+MeshParts also have **Frozen**, `Velocity` and `Mass`, like Parts.
 
 ## Light
 
@@ -150,3 +155,15 @@ See [Lighting and shadows](lighting.md) for the presets.
 ## GameStorage (service)
 
 GameStorage has no properties. It shows how many objects it holds. See [Explorer](explorer.md#gamestorage-in-practice).
+
+## Sound
+
+Plays a `.wav` or `.ogg` file. Inside a part it is a 3D sound. All properties are on the [Sound](sound.md#properties) page.
+
+## Frame, TextLabel, TextButton, ImageLabel
+
+2D elements in the **GUI** service, drawn on top of the game. All properties are on the [GUI](gui.md#properties) page.
+
+## GUI (service)
+
+Holds the GUI elements. Selecting it shows buttons to add elements. See [GUI](gui.md).

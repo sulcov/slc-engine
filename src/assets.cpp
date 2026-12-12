@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "audio.h"
 #include "image.h"
 #include <algorithm>
 #include <cctype>
@@ -305,8 +306,26 @@ bool importFile(const std::string& source, std::string& outPath, std::string& er
         outPath = ustr(dst);
         return true;
     }
-    error = "Unsupported file type: " + fileName(source) + " (use .obj, .png, .jpg, .bmp or .tga)";
+    if (audio::isSoundFile(source)) {
+        fs::path dst = fs::path("assets") / "sounds" / src.filename();
+        if (!copyFile(src, dst, error)) return false;
+        outPath = ustr(dst);
+        audio::forget(outPath);  // reload if it was imported before
+        return true;
+    }
+    error = "Unsupported file type: " + fileName(source) + " (use .obj, .png, .jpg, .bmp, .tga, .wav or .ogg)";
     return false;
+}
+
+std::vector<std::string> listSounds() {
+    std::vector<std::string> out;
+    std::error_code ec;
+    if (!fs::is_directory("assets", ec)) return out;
+    for (auto it = fs::recursive_directory_iterator("assets", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->is_regular_file(ec) && audio::isSoundFile(ustr(it->path()))) out.push_back(ustr(it->path()));
+    }
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 std::vector<std::string> listTextures() {

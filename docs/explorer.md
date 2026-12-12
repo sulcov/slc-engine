@@ -20,13 +20,14 @@ GameStorage            <- kept out of the world
 
 ## Services
 
-Services are the three fixed top-level entries. They can't be deleted, renamed or moved.
+Services are the four fixed top-level entries. They can't be deleted, renamed or moved.
 
 | Service | Purpose | Children |
 |---|---|---|
 | **Workspace** | The 3D world. Everything inside it (at any depth) is drawn, lit, collides and runs its behavior in play mode. | Any objects |
 | **Lighting** | Global lighting: sun, sky, fog and shadows. Select it to edit its properties. | None |
 | **GameStorage** | Storage outside the world. Objects here are saved with the scene but are not drawn, don't collide, don't emit light and their scripts don't run. Scripts can move them into Workspace. | Any objects |
+| **GUI** | 2D elements drawn on top of the game: frames, labels, buttons, images. See [GUI](gui.md). Scripts and Sounds inside it work too. | GUI elements, Scripts, Sounds |
 
 An object is **in the world** when Workspace is somewhere above it. Objects in GameStorage are shown dimmed in the Explorer.
 

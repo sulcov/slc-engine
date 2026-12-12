@@ -15,6 +15,7 @@ public:
     float height = 1.75f;
     float eyeHeight = 1.62f;
     bool  onGround = false;
+    vec3  wishVel;        // where the player wants to go (for pushing objects)
 
     float walkSpeed = 5.0f;
     float sprintSpeed = 8.5f;

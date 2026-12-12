@@ -42,6 +42,7 @@ bool importFile(const std::string& source, std::string& outPath, std::string& er
 
 bool isModelFile(const std::string& path);
 std::vector<std::string> listTextures();   // every image under assets/, sorted
+std::vector<std::string> listSounds();     // every .wav / .ogg under assets/, sorted
 std::string fileName(const std::string& path);  // "assets/textures/wood.png" -> "wood.png"
 
 } // namespace assets

@@ -93,12 +93,16 @@ The **Insert** panel adds:
 | LIGHT | A point `Light` |
 | MODEL, FOLDER | An empty group |
 | SCRIPT | A `Script`, opened in the code editor |
+| SOUND | A `Sound`. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |
+| FRAME, LABEL, BUTTON, IMAGE | GUI elements, in **GUI** or inside the selected Frame. See [GUI](gui.md). |
 
 New objects are placed where the camera is looking. **Where they go in the tree** depends on the selection:
 
 - a Model, Folder, Workspace or GameStorage is selected → inside it
 - another object is selected → next to it (same parent)
 - nothing is selected → Workspace
+
+GUI elements always go into GUI (or the selected Frame), and 3D objects never do. **Click and drag GUI elements in the view** to move them.
 
 ## Scripts and the code editor
 

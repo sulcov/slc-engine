@@ -574,7 +574,7 @@ bool Renderer::textureSize(GLuint t, int& w, int& h) {
     return w > 0 && h > 0;
 }
 
-void Renderer::image2D(float x, float y, float w, float h, GLuint tex, int texW, int texH, float alpha) {
+void Renderer::image2D(float x, float y, float w, float h, GLuint tex, int texW, int texH, float alpha, const vec3& tint) {
     if (w <= 0 || h <= 0 || !tex) return;
     // "cover": fill the rectangle, crop what doesn't fit
     float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
@@ -592,7 +592,7 @@ void Renderer::image2D(float x, float y, float w, float h, GLuint tex, int texW,
     glUniform1i(uUiUseTex, 1);
     glUniform4f(uUiUV, u0, v0, u1, v1);
     glUniform4f(uUiRect, nx, ny, w / width * 2.0f, h / height * 2.0f);
-    glUniform4f(uUiColor, 1, 1, 1, alpha);
+    glUniform4f(uUiColor, tint.x, tint.y, tint.z, alpha);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDrawArrays(GL_TRIANGLES, 1, 3);
     glUniform1i(uUiUseTex, 0);

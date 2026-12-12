@@ -22,6 +22,9 @@ struct ScriptContext {
     std::function<void(const std::string&, float)> message;     // big text on screen
     std::function<void(const std::string&, bool)> output;       // print / errors
     std::function<void()> respawn;
+    bool*   mouseFree = nullptr;                                // game.Player.MouseFree
+    // screen rectangle of a GUI element (false = not shown)
+    std::function<bool(int, float&, float&, float&, float&)> guiRect;
 };
 
 class ScriptRuntime : public slc::Host {
@@ -30,6 +33,8 @@ public:
     void stop();
     void update(float dt);                  // timers and game.Update
     void touched(int partId);               // the player started touching a part
+    void clicked(int buttonId);             // a TextButton was clicked
+    void soundEnded(int soundId);           // a Sound finished playing
     bool running() const { return active; }
     int  scriptCount() const { return (int)runners.size(); }
 
@@ -81,4 +86,5 @@ private:
     slc::Value lightingProp(const std::string& name, bool& found);
     bool setLightingProp(slc::Interp& in, const std::string& name, const slc::Value& v, int line);
     void prepareNew(int rootId);   // play-mode state for objects created by scripts
+    void fire(int owner, const char* event, const std::vector<slc::Value>& args);
 };

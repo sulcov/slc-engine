@@ -8,6 +8,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.7.0] - 2026-12-12
+
+Sound, physics and GUI: games can now make noise, things can fall over, and there is a screen on top of the world. 🔊
+
+### ✨ Added
+- **Sound** objects:
+  - Plays **WAV** (8/16/24/32-bit, float) and **OGG Vorbis** files, imported like models and images (`assets/sounds/`).
+  - **3D sound**: a Sound inside a part comes from that part. It gets quieter with distance (**Range**) and is louder in the ear facing it. Elsewhere it is heard the same everywhere (music, interface).
+  - **Volume**, **Pitch**, **Looped**, **Autoplay** (starts with the game).
+  - **> PREVIEW** in Properties and **PLAY SOUND** in the right-click menu to listen in the editor.
+  - Scripts: `:Play()`, `:Stop()`, `:Pause()`, `:Resume()`, `Playing`, `TimePosition`, `TimeLength`, and the **`Ended`** event.
+  - Own mixer (up to 128 sounds at once, with a soft limiter) playing through the standard Windows sound output.
+- **Frozen** for Parts and MeshParts (Properties → Physics). **Unfrozen** objects **fall**, **land**, **stack**, **slide** with friction, rest on ramps, and the **player can push** them (heavy ones move slower). Resting objects sleep until something touches them.
+  - Scripts: `part.Frozen`, `part.Velocity`, `part.Mass`, `part:ApplyImpulse(vector)`.
+- **GUI** service with four new classes:
+  - **Frame**, **TextLabel**, **TextButton** and **ImageLabel**.
+  - Position and size in **pixels plus a percentage of the parent**, with an **AnchorPoint**, so a layout fits any window size. **PLACE** buttons snap an element to a corner, an edge or the middle.
+  - Elements nest inside Frames. Background color and opacity, borders, text color, size and alignment, word wrap, images with a tint.
+  - Shown in the editor view, where you **click and drag** them to move them.
+  - Buttons light up under the mouse. In the game, **hold `Alt`** (or set `game.Player.MouseFree = true` in a script) to use the mouse.
+  - Scripts: the `gui` shortcut, `button.Clicked`, every property, `AbsolutePosition` / `AbsoluteSize`, and `new("TextLabel")` etc.
+- Insert buttons **SOUND**, **FRAME**, **LABEL**, **BUTTON**, **IMAGE**, and matching right-click menu items.
+- Scripts inside **GUI** run too.
+- New documentation pages: [Sound](docs/sound.md), [Physics](docs/physics.md) and [GUI](docs/gui.md). The scripting reference, object reference and scene format are updated.
+
+### 🔄 Changed
+- Scene files are now version **3** (new keys for sounds, GUI and `frozen`). Older scenes load unchanged, with everything frozen as before.
+- The **Spare Crate** in the demo scene is unfrozen, so it falls when the Welcome script brings it into the world.
+- The automatic test covers sounds, physics and the GUI (110 checks in total).
+
 ## [0.6.0] - 2026-12-12
 
 The launcher update: a start screen for all your games, and an engine that updates itself. 🚀
@@ -150,7 +180,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.7.0
 [0.6.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.6.0
 [0.5.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.5.0
 [0.4.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.4.0

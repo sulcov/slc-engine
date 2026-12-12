@@ -40,7 +40,7 @@ Contents:
 
 ### When scripts run
 
-- Every **enabled** Script inside **Workspace** runs **once, from top to bottom, when you press Play**.
+- Every **enabled** Script inside **Workspace** or **GUI** runs **once, from top to bottom, when you press Play**.
 - Scripts in GameStorage, or with **ENABLED** turned off in Properties, don't run.
 - What keeps a game alive after that first run are **events** (`part.Touched`, `game.Update`) and **timers** (`after`, `every`).
 - When you stop playing, everything goes back to how it was. Objects created, moved or destroyed by scripts are restored.
@@ -283,7 +283,7 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 | `time()` | Seconds since play started |
 | `after(seconds, fn)` | Calls `fn` once, later. Returns a timer. |
 | `every(seconds, fn)` | Calls `fn` repeatedly. Returns a timer. |
-| `new(className, parent)` | Creates `"Part"`, `"Light"`, `"Model"` or `"Folder"`. `parent` is optional. |
+| `new(className, parent)` | Creates `"Part"`, `"Light"`, `"Model"`, `"Folder"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"` or `"ImageLabel"`. `parent` is optional. |
 | `Vector(x, y, z)` | A vector |
 | `Color(r, g, b)` | A color, 0–1 |
 | `rgb(r, g, b)` | A color, 0–255 |
@@ -322,13 +322,14 @@ part.Position = Vector(p.X, 5, p.Z)
 |---|---|
 | `game` | The root of everything |
 | `workspace` | Same as `game.Workspace` |
+| `gui` | Same as `game.GUI` |
 | `script` | The Script object that is running (e.g. `script.Parent`) |
 
 ### game
 
 | Property | |
 |---|---|
-| `game.Workspace`, `game.Lighting`, `game.GameStorage` | The services |
+| `game.Workspace`, `game.Lighting`, `game.GameStorage`, `game.GUI` | The services |
 | `game.Player` | The player |
 | `game.Update` | Event fired every frame with the frame time `dt` |
 | `game.Time` | Seconds since play started |
@@ -371,7 +372,7 @@ Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChi
 |---|---|---|
 | `Name` | text | Readable and writable |
 | `Parent` | object / `nil` | Setting it moves the object. `nil` takes it out of the tree. |
-| `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Workspace"`, … Read-only. |
+| `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"`, `"Workspace"`, … Read-only. |
 
 Moving objects between **GameStorage** and **Workspace** is how you spawn and hide things:
 
@@ -401,6 +402,13 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Shape` | text | Part only: `"Cube"`, `"Sphere"`, `"Cylinder"`, `"Pyramid"`, `"Ramp"` |
 | `Mesh` | text | MeshPart only, read-only: the `.obj` path |
 | `Touched` | event | Fires when the player starts touching it |
+| `Frozen` | boolean | `false` = physics moves it (falls, slides, can be pushed). See [Physics](physics.md). |
+| `Velocity` | vector | Speed of an unfrozen part. Setting it launches the part. |
+| `Mass` | number | Its volume in m³. Read-only. |
+
+| Method | |
+|---|---|
+| `part:ApplyImpulse(vector)` | Pushes an unfrozen part: adds `vector / Mass` to its velocity |
 
 ### Light
 
@@ -411,6 +419,24 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Brightness` | number |
 | `Range` | number |
 | `Enabled` | boolean |
+
+### Sound
+
+`SoundFile`, `Volume`, `Pitch`, `Looped`, `Autoplay`, `Range`, `Playing`, `Paused` (read-only), `TimePosition`, `TimeLength` (read-only). Methods `:Play()`, `:Stop()`, `:Pause()`, `:Resume()`. Event `Ended`. Details and examples: [Sound](sound.md).
+
+```lua
+workspace.Music.Volume = 0.3
+workspace.Explosion:Play()
+```
+
+### GUI elements
+
+Frame, TextLabel, TextButton and ImageLabel: `Position`, `PositionScale`, `Size`, `SizeScale`, `AnchorPoint` (vectors, x and y), `Visible`, `BackgroundColor`, `BackgroundOpacity`, `BorderSize`, `BorderColor`, `AbsolutePosition`, `AbsoluteSize` (read-only). Text elements add `Text`, `TextColor`, `TextSize`, `TextAlign`; ImageLabel adds `Image`; TextButton has the event `Clicked`. Details and examples: [GUI](gui.md).
+
+```lua
+gui.Score.Text = "Score: " .. points
+gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
+```
 
 ### Model and Folder
 
@@ -453,6 +479,7 @@ game.Lighting.FogDensity = 0.08
 | `JumpPower` | number | Default 7 |
 | `OnGround` | boolean | Read-only |
 | `LookDirection` | vector | Where the camera looks. Read-only. |
+| `MouseFree` | boolean | `true` shows the mouse cursor so the player can click GUI buttons (the camera stops turning). Default `false`. |
 
 | Method | |
 |---|---|
@@ -477,6 +504,8 @@ connection:Disconnect()   -- stop listening
 |---|---|---|
 | `part.Touched` | When the player starts touching the part (once per contact) | the player |
 | `game.Update` | Every frame | `dt`, the frame time in seconds |
+| `button.Clicked` | When a TextButton is clicked | nothing |
+| `sound.Ended` | When a Sound plays to its end | nothing |
 
 `Touched` also works on parts that aren't Solid (pickups, invisible trigger zones).
 

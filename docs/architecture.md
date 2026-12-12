@@ -4,7 +4,7 @@ This page is for people working on the engine itself.
 
 ## Overview
 
-SLC Engine is C++17 with OpenGL 3.3 Core. It doesn't use a windowing library, a GL loader, a UI library or a scripting library: those parts are written in the engine, including its own language, SLC. The only third-party code is [stb_image](https://github.com/nothings/stb) (public domain) for decoding PNG, JPG, BMP and TGA images.
+SLC Engine is C++17 with OpenGL 3.3 Core. It doesn't use a windowing library, a GL loader, a UI library or a scripting library: those parts are written in the engine, including its own language, SLC. The only third-party code is [stb_image](https://github.com/nothings/stb) for decoding PNG, JPG, BMP and TGA images and [stb_vorbis](https://github.com/nothings/stb) for OGG sounds (both public domain).
 
 ```
 main.cpp ──► App ──► Launcher (projects, updates) ──► project, Updater
@@ -38,6 +38,10 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `editor.*` | Editor and play mode: layout, Explorer, Properties, gizmos, selection, undo, context menu, import, HUD, the "unsaved changes" prompt and project thumbnails |
 | `project.*` | Project folders: `project.slcproj`, templates, the launcher's project list (`launcher.ini`), BMP writer for thumbnails |
 | `updater.*` | Update check and install: GitHub Releases API over WinHTTP (on a background thread), a small JSON reader, version compare, exe swap |
+| `audio.*` | Sound files (WAV reader, OGG through stb_vorbis) and the mixer: voices with volume, pitch, pan and looping, mixed on a thread into waveOut (Windows) |
+| `sounds.*` | Sound objects: play / stop / pause, 3D volume and panning from the camera, `Ended` |
+| `physics.*` | Unfrozen parts: gravity, axis-separated box collisions, ramps, friction, sleeping, pushing by the player |
+| `gui.*` | GUI layout (scale + offset + anchor, nested), drawing and hit-testing |
 | `launcher.*` | The start screen: project cards, new-project dialog, right-click menu, What's New page, update box and banner |
 | `main.cpp` | Entry point, `App` (switches between the launcher and the editor), main loop, `--project`, `--play` and the `--test` automatic test |
 | `version.h` | `SLC_VERSION`. Bumping it publishes a release. |

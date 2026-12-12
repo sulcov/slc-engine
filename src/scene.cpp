@@ -1,5 +1,6 @@
 #include "scene.h"
 #include "assets.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +15,7 @@ const char* serviceName(int id) {
         case WORKSPACE:   return "Workspace";
         case LIGHTING:    return "Lighting";
         case GAMESTORAGE: return "GameStorage";
+        case GUI_SERVICE: return "GUI";
     }
     return "?";
 }
@@ -26,6 +28,11 @@ const char* kindName(Kind k) {
         case Kind::Light:    return "LIGHT";
         case Kind::MeshPart: return "MESHPART";
         case Kind::Script:   return "SCRIPT";
+        case Kind::Sound:    return "SOUND";
+        case Kind::Frame:    return "FRAME";
+        case Kind::TextLabel:  return "TEXTLABEL";
+        case Kind::TextButton: return "TEXTBUTTON";
+        case Kind::ImageLabel: return "IMAGELABEL";
         default:             return "?";
     }
 }
@@ -37,6 +44,11 @@ static const char* kindKey(Kind k) {
         case Kind::Light:    return "light";
         case Kind::MeshPart: return "meshpart";
         case Kind::Script:   return "script";
+        case Kind::Sound:    return "sound";
+        case Kind::Frame:    return "frame";
+        case Kind::TextLabel:  return "textlabel";
+        case Kind::TextButton: return "textbutton";
+        case Kind::ImageLabel: return "imagelabel";
         default:             return "part";
     }
 }
@@ -243,7 +255,45 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
             e.castShadow = false;
             e.source = "-- " + std::string("New script\n") + "print(\"Hello from \" .. script.Name)\n";
             break;
+        case Kind::Sound:
+            base = "SOUND";
+            e.range = 30;
+            break;
+        case Kind::Frame:
+            base = "FRAME";
+            e.color = {0.12f, 0.13f, 0.16f};
+            e.bgAlpha = 0.8f;
+            e.gpos = {0, 20, 0, 20};
+            e.gsize = {0, 240, 0, 140};
+            break;
+        case Kind::TextLabel:
+            base = "TEXTLABEL";
+            e.text = "Label";
+            e.color = {0.12f, 0.13f, 0.16f};
+            e.bgAlpha = 0;
+            e.gpos = {0, 20, 0, 20};
+            e.gsize = {0, 200, 0, 40};
+            e.textSize = 3;
+            break;
+        case Kind::TextButton:
+            base = "TEXTBUTTON";
+            e.text = "Button";
+            e.color = {0.26f, 0.56f, 0.96f};
+            e.gpos = {0, 20, 0, 20};
+            e.gsize = {0, 180, 0, 44};
+            e.textSize = 3;
+            break;
+        case Kind::ImageLabel:
+            base = "IMAGELABEL";
+            e.color = {1, 1, 1};
+            e.gpos = {0, 20, 0, 20};
+            e.gsize = {0, 120, 0, 120};
+            break;
         default: break;
+    }
+    if (kind == Kind::Sound || e.isGui()) {
+        e.solid = false;
+        e.castShadow = false;
     }
     // "CUBE" -> "Cube"
     for (size_t i = 1; i < base.size(); ++i) base[i] = (char)std::tolower((unsigned char)base[i]);
@@ -257,6 +307,7 @@ int Scene::duplicate(int id, int parent) {
     const Entity* src = find(id);
     if (!src) return 0;
     Entity e = *src;
+    e.voice = 0;  // a copy isn't playing
     e.id = nextId++;
     e.parent = parent;
     std::string base = src->name;
@@ -337,6 +388,15 @@ bool Scene::canParent(int id, int newParent) const {
     if (id == newParent || isService(id)) return false;
     if (newParent == NO_PARENT) return find(id) != nullptr;
     if (newParent == LIGHTING) return false;              // Lighting only holds settings
+    if (const Entity* e = find(id)) {
+        // GUI elements live in GUI (or in other GUI elements, or in storage); only they go there
+        const Entity* np = isService(newParent) ? nullptr : find(newParent);
+        bool guiTarget = newParent == GUI_SERVICE || (np && np->isGui());
+        if (guiTarget && !(e->isGui() || e->kind == Kind::Script || e->kind == Kind::Sound)) return false;
+        if (e->isGui() && !(guiTarget || newParent == GAMESTORAGE || (np && np->kind == Kind::Folder && rootService(newParent) != WORKSPACE)))
+            return false;
+        if (np && (np->kind == Kind::Script || np->kind == Kind::Sound)) return false;  // they hold nothing
+    }
     if (!isService(newParent) && !find(newParent)) return false;
     if (!isService(newParent) && isAncestor(id, newParent)) return false;  // can't go inside itself
     return find(id) != nullptr;
@@ -366,7 +426,10 @@ int Scene::rootService(int id) const {
 }
 
 void Scene::refresh() {
-    for (Entity& e : entities) e.live = rootService(e.id) == WORKSPACE;
+    for (Entity& e : entities) {
+        int root = rootService(e.id);
+        e.live = root == WORKSPACE || root == GUI_SERVICE;
+    }
 }
 
 void Scene::makeBaseplate() {
@@ -447,6 +510,7 @@ void Scene::makeDefault() {
     spare.name = "Spare Crate";
     spare.color = {0.75f, 0.52f, 0.32f};
     spare.pos = {0, 0.5f, 0};
+    spare.frozen = false;   // it falls when a script brings it into the world
 
     Entity& sc = add(Kind::Script);
     sc.name = "Welcome";
@@ -491,7 +555,7 @@ static void putVec(std::ostringstream& o, const char* key, const vec3& v) {
 
 std::string Scene::serialize() const {
     std::ostringstream o;
-    o << "SLC_SCENE 2\n";
+    o << "SLC_SCENE 3\n";
     o << "workspace gravity " << gravity << "\n";
     const Lighting& l = lighting;
     o << "lighting preset " << l.preset << "\n";
@@ -511,6 +575,34 @@ std::string Scene::serialize() const {
         o << "parent " << e.parent << "\n";
         o << "name " << e.name << "\n";
         if (e.isGroup()) { o << "end\n"; continue; }
+        if (e.kind == Kind::Sound) {
+            if (!e.audio.empty()) o << "audio " << e.audio << "\n";
+            o << "volume " << e.volume << "\n";
+            o << "pitch " << e.pitch << "\n";
+            o << "looped " << (e.looped ? 1 : 0) << "\n";
+            o << "autoplay " << (e.autoplay ? 1 : 0) << "\n";
+            o << "range " << e.range << "\n";
+            o << "end\n";
+            continue;
+        }
+        if (e.isGui()) {
+            o << "gpos " << e.gpos.sx << " " << e.gpos.ox << " " << e.gpos.sy << " " << e.gpos.oy << "\n";
+            o << "gsize " << e.gsize.sx << " " << e.gsize.ox << " " << e.gsize.sy << " " << e.gsize.oy << "\n";
+            o << "anchor " << e.anchor.x << " " << e.anchor.y << "\n";
+            putVec(o, "color", e.color);
+            o << "bgalpha " << e.bgAlpha << "\n";
+            o << "visible " << (e.visible ? 1 : 0) << "\n";
+            if (e.border > 0) { o << "border " << e.border << "\n"; putVec(o, "bordercolor", e.borderColor); }
+            if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+                o << "text " << e.text << "\n";
+                putVec(o, "textcolor", e.textColor);
+                o << "textsize " << e.textSize << "\n";
+                o << "align " << e.align << "\n";
+            }
+            if (e.kind == Kind::ImageLabel && !e.texture.empty()) o << "texture " << e.texture << "\n";
+            o << "end\n";
+            continue;
+        }
         if (e.kind == Kind::Script) {
             o << "visible " << (e.visible ? 1 : 0) << "\n";
             // the code, one "line" entry per line of source
@@ -549,6 +641,7 @@ std::string Scene::serialize() const {
         o << "glow " << (e.glow ? 1 : 0) << "\n";
         o << "shadow " << (e.castShadow ? 1 : 0) << "\n";
         o << "behavior " << (int)e.behavior << "\n";
+        o << "frozen " << (e.frozen ? 1 : 0) << "\n";
         o << "end\n";
     }
     return o.str();
@@ -626,6 +719,22 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "shadow") cur.castShadow = std::atoi(r) != 0;
         else if (key == "brightness") cur.brightness = (float)std::atof(r);
         else if (key == "range") cur.range = (float)std::atof(r);
+        else if (key == "frozen") cur.frozen = std::atoi(r) != 0;
+        else if (key == "audio") cur.audio = rest;
+        else if (key == "volume") cur.volume = (float)std::atof(r);
+        else if (key == "pitch") cur.pitch = (float)std::atof(r);
+        else if (key == "looped") cur.looped = std::atoi(r) != 0;
+        else if (key == "autoplay") cur.autoplay = std::atoi(r) != 0;
+        else if (key == "gpos") std::sscanf(r, "%f %f %f %f", &cur.gpos.sx, &cur.gpos.ox, &cur.gpos.sy, &cur.gpos.oy);
+        else if (key == "gsize") std::sscanf(r, "%f %f %f %f", &cur.gsize.sx, &cur.gsize.ox, &cur.gsize.sy, &cur.gsize.oy);
+        else if (key == "anchor") std::sscanf(r, "%f %f", &cur.anchor.x, &cur.anchor.y);
+        else if (key == "bgalpha") cur.bgAlpha = (float)std::atof(r);
+        else if (key == "border") cur.border = (float)std::atof(r);
+        else if (key == "bordercolor") cur.borderColor = readVec(r);
+        else if (key == "text") cur.text = rest;
+        else if (key == "textcolor") cur.textColor = readVec(r);
+        else if (key == "textsize") cur.textSize = std::max(1, std::min(16, std::atoi(r)));
+        else if (key == "align") cur.align = std::max(0, std::min(2, std::atoi(r)));
         else if (key == "behavior") {
             int b = std::atoi(r);
             cur.behavior = (b >= 0 && b < (int)Behavior::Count) ? (Behavior)b : Behavior::None;
@@ -633,7 +742,7 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "end") {
             if (cur.kind == Kind::Light) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
             if (cur.kind == Kind::Part && cur.shape == Shape::Spawn) cur.castShadow = false;
-            if (cur.kind == Kind::Script) { cur.solid = false; cur.castShadow = false; }
+            if (cur.kind == Kind::Script || cur.kind == Kind::Sound || cur.isGui()) { cur.solid = false; cur.castShadow = false; }
             if (cur.id <= 0 || s.indexOf(cur.id) >= 0) cur.id = 0;  // missing or duplicate id -> new one
             s.entities.push_back(cur);
             inEntity = false;
@@ -672,13 +781,17 @@ bool Scene::load(const std::string& path) {
 
 // ---------------------------------------------------------------- collisions and picking
 
-bool Scene::collides(const AABB& box) const {
+bool Scene::collides(const AABB& box, int ignore) const {
+    return overlapping(box, ignore) != 0;
+}
+
+int Scene::overlapping(const AABB& box, int ignore) const {
     for (const Entity& e : entities) {
-        if (!e.live || !e.isGeometry() || !e.solid || e.collected) continue;  // invisible objects are still solid (invisible walls)
+        if (!e.live || !e.isGeometry() || !e.solid || e.collected || e.id == ignore) continue;  // invisible objects are still solid (invisible walls)
         if (e.kind == Kind::Part && (e.shape == Shape::Spawn || e.shape == Shape::Ramp)) continue;
-        if (e.bounds().overlaps(box)) return true;
+        if (e.bounds().overlaps(box)) return e.id;
     }
-    return false;
+    return 0;
 }
 
 const Entity* Scene::spawn() const {

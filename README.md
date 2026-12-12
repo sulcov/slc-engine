@@ -25,6 +25,9 @@ The full documentation is in [`docs/`](docs/README.md):
 [Lighting](docs/lighting.md) ·
 [Assets](docs/assets.md) ·
 [Gameplay](docs/gameplay.md) ·
+[Physics](docs/physics.md) ·
+[Sound](docs/sound.md) ·
+[GUI](docs/gui.md) ·
 [Scene format](docs/scene-format.md) ·
 [Scripting with SLC](docs/scripting.md) ·
 [Architecture](docs/architecture.md)
@@ -50,6 +53,11 @@ The full documentation is in [`docs/`](docs/README.md):
 - **Move / rotate / scale gizmos** with snapping.
 - **Import** `.obj` models and PNG/JPG/BMP/TGA textures with a button or by dragging files into the window.
 - **Undo / redo**, duplicate, group, rename. Scenes are saved as readable `.slc` text files.
+
+### Sound, physics and GUI
+- **Sounds**: WAV and OGG, music and effects, **3D sound** from objects (louder close by, from the right direction), looping, autoplay, pitch
+- **Physics**: untick **Frozen** and objects fall, stack, slide and can be pushed by the player
+- **GUI**: frames, text, buttons and images on top of the game, laid out in pixels and percentages so they fit any screen; buttons for scripts (`Clicked`)
 
 ### Scripting
 - **SLC**, the engine's own language (Lua-like): variables, functions, closures, lists, maps, loops
@@ -117,7 +125,7 @@ On Linux you need the X11 development package (`libx11-dev`).
 
 ## Third-party code
 
-The engine is written from scratch, apart from [stb_image](https://github.com/nothings/stb) (public domain / MIT), which decodes image files. See [`third_party/`](third_party/).
+The engine is written from scratch, apart from [stb_image](https://github.com/nothings/stb) and [stb_vorbis](https://github.com/nothings/stb) (public domain / MIT), which decode image files and OGG sounds. See [`third_party/`](third_party/).
 
 ## Requirements
 

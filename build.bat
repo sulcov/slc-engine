@@ -15,7 +15,7 @@ if %errorlevel%==0 (
 
 where g++ >nul 2>nul
 if %errorlevel%==0 (
-    g++ -std=c++17 -O2 -mwindows -static src\*.cpp -o SLCEngine.exe -lopengl32 -lgdi32 -luser32 -lcomdlg32 -lshell32 -lole32 -lwinhttp
+    g++ -std=c++17 -O2 -mwindows -static src\*.cpp -o SLCEngine.exe -lopengl32 -lgdi32 -luser32 -lcomdlg32 -lshell32 -lole32 -lwinhttp -lwinmm
     if exist SLCEngine.exe ( echo Done: SLCEngine.exe ) else ( echo Build failed. )
     goto :end
 )

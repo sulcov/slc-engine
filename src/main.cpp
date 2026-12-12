@@ -7,6 +7,12 @@
 #include "editor.h"
 #include "launcher.h"
 #include "updater.h"
+#include "audio.h"
+#include "gui.h"
+#include "physics.h"
+#include <chrono>
+#include <cmath>
+#include <thread>
 #include <filesystem>
 #include <functional>
 #include "version.h"
@@ -183,6 +189,25 @@ struct Tester {
     }
 };
 
+// a short beep (16-bit mono WAV) to test sounds
+static void writeTestWav(const std::string& path, float seconds, float hz) {
+    const int rate = 22050;
+    int n = (int)(seconds * rate);
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return;
+    auto u32 = [&](unsigned v) { std::fwrite(&v, 4, 1, f); };
+    auto u16 = [&](unsigned short v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f); u32(36 + n * 2); std::fwrite("WAVE", 1, 4, f);
+    std::fwrite("fmt ", 1, 4, f); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
+    std::fwrite("data", 1, 4, f); u32(n * 2);
+    for (int i = 0; i < n; ++i) {
+        float env = std::fmin(1.0f, std::fmin(i / 200.0f, (n - i) / 200.0f));
+        short v = (short)(std::sin(i * hz * 6.2831853f / rate) * 12000 * env);
+        u16((unsigned short)v);
+    }
+    std::fclose(f);
+}
+
 // writes a small textured model (a crate) and an image, to test importing
 static void writeTestAssets(const std::string& dir) {
     // 64x64 TGA checker texture
@@ -218,6 +243,7 @@ static void writeTestAssets(const std::string& dir) {
 }
 
 static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 1024);
     Tester t{ed, dir, w, h, {}, 0, 0, 0, nullptr};
     auto rect = [&](const std::string& id, UI::Rect& r) {
         bool ok = ed.uiState().rectOf(id, r);
@@ -568,6 +594,191 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
 
     std::remove("test_scene.slc");
 
+    // ---------------- 0.7: sounds, physics, GUI
+    std::printf("sounds, physics, gui\n");
+    ed.loadOrDefault();
+    ed.scene.makeDefault();
+    t.frame(2);
+    {
+        // sound files and the mixer
+        std::error_code mk;
+        std::filesystem::create_directories(std::filesystem::u8path(dir), mk);
+        writeTestWav(dir + "/beep.wav", 0.3f, 440);
+        t.check(std::fabs(audio::length(dir + "/beep.wav") - 0.3f) < 0.01f, "WAV file loads with the right length");
+        t.check(!audio::loadError(dir + "/missing.ogg").empty(), "a missing sound reports an error");
+        int v = audio::play(dir + "/beep.wav", 1.0f, 1.0f, false);
+        std::vector<short> buf(2048 * 2);
+        audio::mixFrames(buf.data(), 2048);
+        int peak = 0;
+        for (short x : buf) peak = std::max(peak, std::abs((int)x));
+        t.check(v != 0 && peak > 3000, "the mixer plays the sound");
+        audio::stop(v);
+        t.check(!audio::isPlaying(v), "stop() stops it");
+
+        // import: a Sound object is created
+        ed.clearSelection();
+        ed.importFiles({dir + "/beep.wav"});
+        int snd = findName("beep");
+        const Entity* se = ed.scene.find(snd);
+        t.check(se && se->kind == Kind::Sound && se->audio == "assets/sounds/beep.wav" && se->parent == WORKSPACE,
+                "importing a .wav makes a Sound in Workspace");
+        if (!se) { std::printf("Test finished: %d failures (stopped early)\n", t.fails + 1); return t.fails + 1; }
+        ed.scene.find(snd)->autoplay = true;
+        // a 3D sound inside the platform
+        ed.select(findName("Platform"));
+        t.frame(2);
+        clickId("ins:SOUND");
+        const Entity* s3 = ed.scene.find(ed.primary());
+        t.check(s3 && s3->kind == Kind::Sound && s3->parent == findName("Platform"), "a Sound inserted with a part selected goes inside it (3D)");
+        t.shot("22_sound_properties");
+    }
+    {
+        // GUI: insert, nest, drag
+        ed.select(GUI_SERVICE);
+        t.frame(2);
+        clickId("ins:FRAME");
+        int frame = ed.primary();
+        t.check(ed.scene.find(frame) && ed.scene.find(frame)->parent == GUI_SERVICE, "FRAME goes into GUI");
+        clickId("ins:BUTTON");
+        int btn = ed.primary();
+        t.check(ed.scene.find(btn) && ed.scene.find(btn)->parent == frame, "BUTTON with a frame selected goes inside the frame");
+        ed.scene.find(btn)->name = "PlayButton";
+        ed.scene.find(btn)->text = "Click me";
+        ed.scene.find(btn)->gpos = {0.5f, 0, 1, -16};
+        ed.scene.find(btn)->anchor = {0.5f, 1, 0};
+        ed.select(frame);
+        t.frame(1);
+        clickId("ins:LABEL");
+        int lbl = ed.primary();
+        ed.scene.find(lbl)->name = "Status";
+        ed.scene.find(lbl)->text = "Hello GUI";
+        ed.scene.find(lbl)->gpos = {0.5f, 0, 0, 14};
+        ed.scene.find(lbl)->anchor = {0.5f, 0, 0};
+        t.frame(2);
+        gui::Rect fr = ed.guiState().rects.count(frame) ? ed.guiState().rects.at(frame) : gui::Rect{};
+        float ox = ed.scene.find(frame)->gpos.ox;
+        t.drag(fr.x + 5, fr.y + fr.h * 0.5f, fr.x + 45, fr.y + fr.h * 0.5f + 30);
+        t.check(std::fabs(ed.scene.find(frame)->gpos.ox - (ox + 40)) < 0.5f && ed.primary() == frame, "dragging a frame in the view moves it");
+        t.check(!ed.scene.canParent(findName("Ramp 1"), GUI_SERVICE) && !ed.scene.canParent(frame, WORKSPACE), "3D objects stay out of GUI and GUI out of Workspace");
+
+        // layout math: centered element
+        Scene ls;
+        Entity& c = ls.add(Kind::Frame, Shape::Cube, GUI_SERVICE);
+        c.gpos = {0.5f, 0, 0.5f, 0};
+        c.gsize = {0, 100, 0.5f, 0};
+        c.anchor = {0.5f, 0.5f, 0};
+        int cid = c.id;
+        Entity& k = ls.add(Kind::TextLabel, Shape::Cube, cid);
+        k.gpos = {1, -10, 0, 0};
+        k.gsize = {0, 20, 0, 20};
+        gui::Layout L;
+        gui::layout(ls, {0, 0, 1000, 500}, L);
+        gui::Rect rc = L.rects[cid], rk = L.rects[k.id];
+        t.check(rc.x == 450 && rc.y == 125 && rc.w == 100 && rc.h == 250, "GUI layout: scale + offset + anchor");
+        t.check(rk.x == 540 && rk.y == 125, "GUI layout: children are placed inside their parent");
+
+        // the save file keeps everything
+        std::string a = ed.scene.serialize();
+        Scene back;
+        back.deserialize(a);
+        t.check(back.serialize() == a, "sounds, GUI and Frozen survive saving and loading");
+        t.shot("23_gui_editor");
+
+        // physics: an unfrozen crate falls, and the player pushes another
+        ed.addObject(Kind::Part, Shape::Cube);
+        int fall = ed.primary();
+        Entity* fe = ed.scene.find(fall);
+        fe->name = "Falling";
+        fe->pos = {6, 6, 6};
+        fe->frozen = false;
+        ed.addObject(Kind::Part, Shape::Cube);
+        int push = ed.primary();
+        Entity* pe = ed.scene.find(push);
+        pe->name = "Pushable";
+        pe->pos = {0, 0.5f, 5.5f};
+        pe->color = {0.9f, 0.5f, 0.2f};
+        pe->frozen = false;
+
+        // a script: button clicks, sound events, physics from code
+        ed.addObject(Kind::Script);
+        int sc = ed.primary();
+        ed.closeScript();
+        ed.scene.find(sc)->name = "GuiTest";
+        ed.scene.find(sc)->source =
+            "local clicks = 0\n"
+            "local status = gui:FindFirstChild(\"Status\", true)\n"
+            "local button = gui:FindFirstChild(\"PlayButton\", true)\n"
+            "button.Clicked:Connect(function()\n"
+            "    clicks += 1\n"
+            "    status.Text = \"Clicks: \" .. clicks\n"
+            "    print(\"clicked \" .. clicks)\n"
+            "end)\n"
+            "workspace.beep.Ended:Connect(function() print(\"beep ended\") end)\n"
+            "print(\"playing: \" .. tostring(workspace.beep.Playing))\n"
+            "local score = new(\"TextLabel\")\n"
+            "score.Name = \"Score\"\n"
+            "score.Text = \"Score: 0\"\n"
+            "score.PositionScale = Vector(1, 0, 0)\n"
+            "score.AnchorPoint = Vector(1, 0, 0)\n"
+            "score.Position = Vector(-20, 20, 0)\n"
+            "score.TextAlign = \"Right\"\n"
+            "score.Parent = gui\n"
+            "local ball = new(\"Part\", workspace)\n"
+            "ball.Name = \"Thrown\"\n"
+            "ball.Shape = \"Sphere\"\n"
+            "ball.Position = Vector(-6, 3, 4)\n"
+            "ball.Frozen = false\n"
+            "ball:ApplyImpulse(Vector(0, 0, -4))\n"
+            "print(\"mass \" .. ball.Mass)\n";
+        auto printed = [&](const std::string& what) {
+            for (const auto& o : ed.outputLines()) if (o.text.find(what) != std::string::npos) return true;
+            return false;
+        };
+        t.key(plat::KEY_F5);
+        t.check(ed.playing && printed("playing: true"), "Autoplay sounds start with the game");
+        t.check(findName("Score") && ed.scene.find(findName("Score"))->parent == GUI_SERVICE, "scripts create GUI elements with new()");
+        t.frame(90);
+        const Entity* f2 = ed.scene.find(fall);
+        std::printf("  falling crate: y=%.3f asleep=%d\n", f2->pos.y, f2->asleep ? 1 : 0);
+        t.check(std::fabs(f2->pos.y - 0.5f) < 0.02f && f2->asleep, "an unfrozen crate fell onto the ground and came to rest");
+        const Entity* th = ed.scene.find(findName("Thrown"));
+        t.check(th && th->pos.z < 3.5f && th->pos.y < 1.0f, "ApplyImpulse threw a part");
+        std::this_thread::sleep_for(std::chrono::milliseconds(450));
+        t.frame(2);
+        t.check(printed("beep ended"), "Sound.Ended fires when the sound finishes");
+
+        // walk into the pushable crate
+        float z0 = ed.scene.find(push)->pos.z;
+        t.in.down[plat::KEY_W] = true;
+        t.frame(70);
+        t.in.down[plat::KEY_W] = false;
+        t.frame(30);
+        std::printf("  pushed crate: z %.2f -> %.2f\n", z0, ed.scene.find(push)->pos.z);
+        t.check(ed.scene.find(push)->pos.z < z0 - 1.0f, "the player pushes an unfrozen crate");
+        t.check(ed.scene.find(fall)->pos.y > 0.4f, "frozen objects still hold unfrozen ones");
+
+        // free the mouse with Alt and click the button
+        t.in.down[plat::KEY_ALT] = true;
+        t.frame(2);
+        t.check(ed.mouseIsFree(), "holding Alt frees the mouse");
+        gui::Rect br = ed.guiState().rects.count(btn) ? ed.guiState().rects.at(btn) : gui::Rect{};
+        t.click(br.x + br.w * 0.5f, br.y + br.h * 0.5f);
+        t.click(br.x + br.w * 0.5f, br.y + br.h * 0.5f);
+        t.frame(2);
+        t.check(printed("clicked 2") && ed.scene.find(lbl)->text == "Clicks: 2", "TextButton.Clicked runs the script");
+        t.move(br.x + br.w * 0.5f, br.y + br.h * 0.5f);
+        t.shot("24_play_gui");
+        t.in.down[plat::KEY_ALT] = false;
+        t.frame(2);
+        t.check(!ed.mouseIsFree(), "releasing Alt locks the mouse again");
+        t.key(plat::KEY_ESC);
+        t.check(!ed.playing && !findName("Score") && ed.scene.find(fall)->pos.y > 5.9f, "after play everything is back");
+        t.check(audio::voiceCount() == 0, "sounds stop with the game");
+        // keep the GUI test scene out of the next tests
+        ed.scene.makeDefault();
+        ed.clearSelection();
+    }
+
     // ---------------- 0.6: launcher, projects, updates
     std::printf("launcher\n");
     namespace fs = std::filesystem;
@@ -654,7 +865,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         app.library.save();
         app.launcher.refresh();
     }
-    app.updater.fake("0.7.0", "## The next update\n\n### Added\n- **Something** new and `useful` for your games.\n- A longer line that goes on and on to show that the notes wrap nicely when they are too long for one line on the screen.\n\n### Fixed\n- A bug.\n");
+    app.updater.fake("0.8.0", "## The next update\n\n### Added\n- **Something** new and `useful` for your games.\n- A longer line that goes on and on to show that the notes wrap nicely when they are too long for one line on the screen.\n\n### Fixed\n- A bug.\n");
     t.frame(3);
     t.check(app.updater.state() == Updater::State::Available, "a newer version shows as available");
     t.shot("17_launcher_update");
@@ -748,10 +959,12 @@ int main(int argc, char** argv) {
     Editor editor;
     if (!editor.init()) return 1;
     App app(editor);
+    audio::init();
 
     if (test) {
         app.init(false);
         int r = runTest(editor, app, testDir, 1600, 900);
+        audio::shutdown();
         editor.shutdown();
         plat::destroyWindow();
         return r;
@@ -804,6 +1017,7 @@ int main(int argc, char** argv) {
         if (title != lastTitle) { plat::setTitle(title.c_str()); lastTitle = title; }
     }
 
+    audio::shutdown();
     editor.shutdown();
     plat::destroyWindow();
     return 0;
