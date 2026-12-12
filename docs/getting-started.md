@@ -1,0 +1,47 @@
+# Getting started
+
+## Installing
+
+1. Download `SLCEngine.exe` (or the zip) from the [Releases](https://github.com/sulcov/slc-engine/releases) page.
+2. Put it in its own folder, for example `C:\Games\MyProject`. This folder becomes your **project folder**: scenes (`.slc`) and imported assets (`assets/`) are stored next to the exe.
+3. Run it. Windows may show *"Windows protected your PC"* because the exe isn't code-signed. Click **More info → Run anyway**.
+
+Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically any PC from the last ~12 years).
+
+## The editor window
+
+```
++------------------------------------------------------------------------+
+| SLC ENGINE  NEW SAVE OPEN  FILE:[scene].SLC  IMPORT  MOVE ROTATE SCALE |  top bar
++--------------+------------------------------------------+--------------+
+| INSERT       |                                          | PROPERTIES   |
+|  CUBE SPHERE |                                          |              |
+|  ...         |            3D viewport                   |  Name        |
++--------------+                                          |  Position    |
+| EXPLORER     |                                          |  Color ...   |
+|  Workspace   |                                          |              |
+|  Lighting    |                                          |              |
+|  GameStorage |                                          |              |
++--------------+------------------------------------------+--------------+
+| status messages                          scene.slc | OBJECTS | FPS     |  status bar
++------------------------------------------------------------------------+
+```
+
+- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo and **Play**.
+- **Insert**: buttons that add objects to the scene.
+- **Explorer**: the tree of everything in the scene. See [Explorer](explorer.md).
+- **Viewport**: the 3D view of Workspace.
+- **Properties**: the properties of whatever is selected. See [Object reference](objects.md).
+- **Status bar**: what just happened (on the left), the file name (`*` = unsaved changes), object count and FPS.
+
+## Your first level in five minutes
+
+1. **Look around.** Hold the **right mouse button** and use `W` `A` `S` `D` to fly. `Q` / `E` move down / up. The mouse wheel zooms.
+2. **Add a floor.** Click **CUBE** in Insert. In Properties set **Scale** to `20`, `1`, `20` and **Position Y** to `-0.5`. Tick **CHECKER** for a tiled look.
+3. **Add some platforms.** Add more cubes and drag the colored arrows to move them. Press `R` and drag to resize, `E` to rotate.
+4. **Add a goal.** Click **GOAL** and place it on the highest platform.
+5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Click **LIGHT** in Insert to add lamps, and set their **Color** and **Brightness**.
+6. **Play.** Press `F5` or the green **PLAY** button. Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
+7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
+
+Next: [Editor](editor.md).

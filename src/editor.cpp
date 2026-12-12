@@ -1,4 +1,6 @@
 #include "editor.h"
+#include "assets.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -15,14 +17,16 @@ bool Editor::init() {
     meshes[(int)Shape::Pyramid]  = meshPyramid();
     meshes[(int)Shape::Ramp]     = meshRamp();
     meshes[(int)Shape::Spawn]    = meshCylinder(20);
-    edCam.pos = {9, 7, 14};
+    edCam.pos = {10, 7.5f, 15};
     edCam.yaw = -0.55f;
     edCam.pitch = -0.38f;
+    textureList = assets::listTextures();
     return true;
 }
 
 void Editor::shutdown() {
     for (Mesh& m : meshes) meshFree(m);
+    assets::releaseGpu();
     renderer.shutdown();
 }
 
@@ -38,7 +42,7 @@ void Editor::loadOrDefault() {
     committed = scene.serialize();
     undoStack.clear();
     redoStack.clear();
-    selectedId = -1;
+    selection.clear();
 }
 
 bool Editor::saveScene() {
@@ -59,7 +63,7 @@ bool Editor::loadScene() {
     redoStack.clear();
     scene = s;
     committed = savedState = scene.serialize();
-    selectedId = -1;
+    selection.clear();
     status("OPENED: " + fileName + ".slc");
     return true;
 }
@@ -73,7 +77,7 @@ void Editor::layout() {
     ui.s = winH >= 1300 ? 3.0f : 2.0f;
     float s = ui.s;
     topH = 16 * s;
-    leftW = 118 * s;
+    leftW = 132 * s;
     rightW = (winW >= 1500 ? 170 : 150) * s;
     statusH = 11 * s;
     if (playing) {
@@ -88,23 +92,127 @@ void Editor::layout() {
     if (vh < 1) vh = 1;
 }
 
+// ================================================================ selection
+
+bool Editor::isSelected(int id) const {
+    return std::find(selection.begin(), selection.end(), id) != selection.end();
+}
+
+void Editor::select(int id, bool additive) {
+    if (isService(id) || !additive) {
+        selection = {id};
+        return;
+    }
+    // services can't be mixed with objects
+    if (!selection.empty() && isService(selection.front())) selection.clear();
+    auto it = std::find(selection.begin(), selection.end(), id);
+    if (it != selection.end()) selection.erase(it);
+    else selection.push_back(id);
+}
+
+void Editor::pruneSelection() {
+    selection.erase(std::remove_if(selection.begin(), selection.end(),
+                                   [&](int id) { return !isService(id) && !scene.find(id); }),
+                    selection.end());
+}
+
+// the selected objects without the ones already inside another selected object
+static std::vector<int> selectionRoots(const Scene& scene, const std::vector<int>& sel) {
+    std::vector<int> out;
+    for (int id : sel) {
+        if (isService(id) || !scene.find(id)) continue;
+        bool inside = false;
+        for (int other : sel)
+            if (other != id && !isService(other) && scene.isAncestor(other, id)) inside = true;
+        if (!inside) out.push_back(id);
+    }
+    return out;
+}
+
+void Editor::transformTargets(std::vector<int>& ids, vec3& pivot, bool& single) const {
+    ids.clear();
+    single = false;
+    std::vector<int> roots = selectionRoots(scene, selection);
+    if (roots.size() == 1) {
+        const Entity* e = scene.find(roots[0]);
+        if (e && e->hasTransform()) {
+            if (e->live) { ids.push_back(e->id); pivot = e->pos; single = true; }
+            return;
+        }
+    }
+    std::vector<int> all;
+    for (int r : roots) {
+        all.push_back(r);
+        scene.descendants(r, all);
+    }
+    for (int id : all) {
+        const Entity* e = scene.find(id);
+        if (e && e->live && e->hasTransform() && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+    }
+    AABB b;
+    if (selectionBounds(b)) pivot = (b.min + b.max) * 0.5f;
+}
+
+bool Editor::selectionBounds(AABB& box) const {
+    std::vector<int> roots = selectionRoots(scene, selection), all;
+    for (int r : roots) {
+        all.push_back(r);
+        scene.descendants(r, all);
+    }
+    bool any = false;
+    for (int id : all) {
+        const Entity* e = scene.find(id);
+        if (!e || !e->live || !e->hasTransform()) continue;
+        AABB b = e->kind == Kind::Light ? AABB{e->pos - vec3(0.2f, 0.2f, 0.2f), e->pos + vec3(0.2f, 0.2f, 0.2f)} : e->bounds();
+        if (!any) box = b;
+        box.min = {std::fmin(box.min.x, b.min.x), std::fmin(box.min.y, b.min.y), std::fmin(box.min.z, b.min.z)};
+        box.max = {std::fmax(box.max.x, b.max.x), std::fmax(box.max.y, b.max.y), std::fmax(box.max.z, b.max.z)};
+        any = true;
+    }
+    return any;
+}
+
+std::string Editor::displayName(int id) const {
+    if (isService(id)) return serviceName(id);
+    const Entity* e = scene.find(id);
+    return e ? e->name : "?";
+}
+
 // ================================================================ frame
 
-void Editor::frame(const plat::Input& in, float dt, int w, int h) {
+void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     winW = w > 0 ? w : 1;
     winH = h > 0 ? h : 1;
     layout();
+    clock += dt;
 
     fpsTimer += dt;
     ++fpsFrames;
     if (fpsTimer >= 0.5f) { fps = (int)(fpsFrames / fpsTimer + 0.5f); fpsTimer = 0; fpsFrames = 0; }
     if (statusTime > 0) statusTime -= dt;
 
+    plat::Input in = input;
+    std::vector<std::string> dropped;
+    if (plat::takeDroppedFiles(dropped) && !playing) importFiles(dropped);
+
+    // an open context menu: a click outside closes it and does nothing else
+    if (menu.open && !playing) {
+        bool inside = in.mouseX >= menu.x && in.mouseX < menu.x + menu.w && in.mouseY >= menu.y && in.mouseY < menu.y + menu.h;
+        if ((in.mousePressed[plat::MOUSE_LEFT] || in.mousePressed[plat::MOUSE_RIGHT]) && !inside) {
+            menu.open = false;
+            in.mousePressed[plat::MOUSE_LEFT] = in.mousePressed[plat::MOUSE_RIGHT] = false;
+        }
+        if (in.pressed[plat::KEY_ESC]) { menu.open = false; in.pressed[plat::KEY_ESC] = false; }
+    }
+
+    scene.refresh();
     if (playing) playUpdate(in, dt);
     else editorUpdate(in, dt);
+    scene.refresh();
 
     renderer.clear(winW, winH, theme::bgDark);
-    Light light = makeLight(scene.env);
+    Light light = makeLight(scene.lighting);
+    light.points = scene.pointLights();
     if (playing) {
         light.flashlight = flashlight;
         drawScene(playCam, light, false);
@@ -118,10 +226,15 @@ void Editor::frame(const plat::Input& in, float dt, int w, int h) {
 
 // ================================================================ editor: input
 
-void Editor::editorUpdate(const plat::Input& in, float dt) {
-    bool mouseInView = inViewport(in.mouseX, in.mouseY);
+static GizmoMode effectiveMode(GizmoMode m, bool single, const Entity* e) {
+    if (single && e && e->kind == Kind::Light) return GizmoMode::Move;  // lights only move
+    return m;
+}
 
-    // fly camera: hold right mouse + WASD (like Unity)
+void Editor::editorUpdate(const plat::Input& in, float dt) {
+    bool mouseInView = inViewport(in.mouseX, in.mouseY) && !menu.open;
+
+    // fly camera: hold right mouse + WASD (like Unity and Roblox Studio)
     if (in.mousePressed[plat::MOUSE_RIGHT] && mouseInView && !ui.busy()) {
         flying = true;
         plat::setMouseLocked(true);
@@ -157,16 +270,23 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
 
     handleShortcuts(in);
 
+    std::vector<int> ids;
+    vec3 pivot;
+    bool single = false;
+    transformTargets(ids, pivot, single);
+    const Entity* first = ids.empty() ? nullptr : scene.find(ids[0]);
+    GizmoMode mode = effectiveMode(gizmo, single, first);
+
     // gizmo: hover
-    Entity* sel = selected();
     gizmoHover = -1;
-    if (sel && gizmoDrag < 0 && mouseInView && !ui.busy()) {
+    if (!ids.empty() && gizmoDrag < 0 && mouseInView && !ui.busy()) {
         float cx, cy;
-        if (worldToScreen(sel->pos, cx, cy)) {
+        if (worldToScreen(pivot, cx, cy)) {
             float best = 9.0f * ui.s / 2.0f + 4.0f;
             for (int a = 0; a < 3; ++a) {
+                if (mode == GizmoMode::Rotate && !single && a != 1) continue;  // groups rotate around Y only
                 float tx, ty;
-                if (!worldToScreen(sel->pos + gizmoAxis(*sel, a) * gizmoSize(*sel), tx, ty)) continue;
+                if (!worldToScreen(pivot + gizmoAxis(a, single, first) * gizmoSize(pivot), tx, ty)) continue;
                 // mouse distance from the segment center -> axis tip
                 float dx = tx - cx, dy = ty - cy;
                 float len2 = dx * dx + dy * dy;
@@ -181,58 +301,99 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
 
     // left click: gizmo or object selection
     if (in.mousePressed[plat::MOUSE_LEFT] && mouseInView && !ui.busy()) {
-        if (sel && gizmoHover >= 0) {
+        if (gizmoHover >= 0) {
             gizmoDrag = gizmoHover;
             dragMouseX = in.mouseX;
             dragMouseY = in.mouseY;
-            dragStart = gizmo == GizmoMode::Move ? sel->pos : (gizmo == GizmoMode::Rotate ? sel->rot : sel->scale);
+            dragPivot = pivot;
+            dragOrig.clear();
+            for (int id : ids) dragOrig.push_back(*scene.find(id));
             float cx, cy, tx, ty;
-            worldToScreen(sel->pos, cx, cy);
-            worldToScreen(sel->pos + gizmoAxis(*sel, gizmoDrag) * gizmoSize(*sel), tx, ty);
+            float size = gizmoSize(pivot);
+            worldToScreen(pivot, cx, cy);
+            worldToScreen(pivot + gizmoAxis(gizmoDrag, single, first) * size, tx, ty);
             float dx = tx - cx, dy = ty - cy;
             float len = std::sqrt(dx * dx + dy * dy);
             dragDirX = dx / len;
             dragDirY = dy / len;
-            dragPxPerUnit = len / gizmoSize(*sel);
+            dragPxPerUnit = len / size;
         } else {
             vec3 o, d;
             mouseRay(in.mouseX, in.mouseY, o, d);
-            int hit = scene.pick(o, d);
-            selectedId = hit >= 0 ? scene.entities[hit].id : -1;
+            int hit = scene.pick(o, d, true);
+            int id = hit >= 0 ? scene.entities[hit].id : 0;
+            // clicking a part of a model selects the whole model (Alt = the part itself)
+            if (id && !in.down[plat::KEY_ALT]) {
+                const Entity* e = scene.find(id);
+                int top = 0;
+                while (e && !isService(e->parent)) {
+                    const Entity* p = scene.find(e->parent);
+                    if (p && p->kind == Kind::Model) top = p->id;
+                    e = p;
+                }
+                if (top) id = top;
+            }
+            bool additive = in.down[plat::KEY_CTRL] || in.down[plat::KEY_SHIFT];
+            if (id) select(id, additive);
+            else if (!additive) clearSelection();
         }
     }
 
     // gizmo dragging
     if (gizmoDrag >= 0) {
-        sel = selected();
-        if (!sel || !in.mouseDown[plat::MOUSE_LEFT]) {
+        bool ok = in.mouseDown[plat::MOUSE_LEFT] && !dragOrig.empty();
+        for (const Entity& o : dragOrig) if (!scene.find(o.id)) ok = false;
+        if (!ok) {
             gizmoDrag = -1;
+            dragOrig.clear();
         } else {
             float px = (in.mouseX - dragMouseX) * dragDirX + (in.mouseY - dragMouseY) * dragDirY;
             float units = px / dragPxPerUnit;
             int a = gizmoDrag;
-            if (gizmo == GizmoMode::Move) {
-                float v = (&dragStart.x)[a] + units;
-                if (snap) v = std::round(v * 4.0f) / 4.0f;
-                (&sel->pos.x)[a] = v;
-            } else if (gizmo == GizmoMode::Rotate) {
-                float v = (&dragStart.x)[a] + px * 0.6f;
-                if (snap) v = std::round(v / 15.0f) * 15.0f;
-                while (v > 180) v -= 360;
-                while (v < -180) v += 360;
-                (&sel->rot.x)[a] = v;
-            } else {
-                if (in.down[plat::KEY_SHIFT]) {
-                    // uniform scale
-                    float f = 1.0f + units / gizmoSize(*sel);
-                    if (f < 0.05f) f = 0.05f;
-                    vec3 v = dragStart * f;
-                    if (snap) v = {std::round(v.x * 4) / 4, std::round(v.y * 4) / 4, std::round(v.z * 4) / 4};
-                    sel->scale = {std::fmax(v.x, 0.05f), std::fmax(v.y, 0.05f), std::fmax(v.z, 0.05f)};
-                } else {
-                    float v = (&dragStart.x)[a] + units;
+            bool one = dragOrig.size() == 1 && single;
+            if (mode == GizmoMode::Move) {
+                vec3 axis = gizmoAxis(a, false, nullptr);
+                float d = units;
+                if (one) {
+                    float v = (&dragOrig[0].pos.x)[a] + units;
                     if (snap) v = std::round(v * 4.0f) / 4.0f;
-                    (&sel->scale.x)[a] = std::fmax(v, 0.05f);
+                    d = v - (&dragOrig[0].pos.x)[a];
+                } else if (snap) {
+                    d = std::round(d * 4.0f) / 4.0f;
+                }
+                for (const Entity& o : dragOrig) scene.find(o.id)->pos = o.pos + axis * d;
+            } else if (mode == GizmoMode::Rotate) {
+                float ang = px * 0.6f;
+                auto wrap = [](float v) { while (v > 180) v -= 360; while (v < -180) v += 360; return v; };
+                if (one) {
+                    float v = (&dragOrig[0].rot.x)[a] + ang;
+                    if (snap) v = std::round(v / 15.0f) * 15.0f;
+                    (&scene.find(dragOrig[0].id)->rot.x)[a] = wrap(v);
+                } else {
+                    if (snap) ang = std::round(ang / 15.0f) * 15.0f;
+                    mat4 r = mat4::rotateY(-ang * DEG);
+                    for (const Entity& o : dragOrig) {
+                        Entity* e = scene.find(o.id);
+                        e->pos = dragPivot + r.transformDir(o.pos - dragPivot);
+                        e->rot.y = wrap(o.rot.y + ang);
+                    }
+                }
+            } else {
+                float size = gizmoSize(dragPivot);
+                if (one && !in.down[plat::KEY_SHIFT]) {
+                    float v = (&dragOrig[0].scale.x)[a] + units;
+                    if (snap) v = std::round(v * 4.0f) / 4.0f;
+                    (&scene.find(dragOrig[0].id)->scale.x)[a] = std::fmax(v, 0.05f);
+                } else {
+                    // uniform scale (Shift, or several objects around their pivot)
+                    float f = std::fmax(1.0f + units / size, 0.05f);
+                    if (snap) f = std::fmax(std::round(f * 20.0f) / 20.0f, 0.05f);
+                    for (const Entity& o : dragOrig) {
+                        Entity* e = scene.find(o.id);
+                        if (!one) e->pos = dragPivot + (o.pos - dragPivot) * f;
+                        if (e->kind != Kind::Light)
+                            e->scale = {std::fmax(o.scale.x * f, 0.02f), std::fmax(o.scale.y * f, 0.02f), std::fmax(o.scale.z * f, 0.02f)};
+                    }
                 }
             }
         }
@@ -247,6 +408,12 @@ void Editor::handleShortcuts(const plat::Input& in) {
         if (in.pressed[plat::KEY_Y]) redo();
         if (in.pressed[plat::KEY_S]) saveScene();
         if (in.pressed[plat::KEY_D]) duplicateSelected();
+        if (in.pressed[plat::KEY_G]) groupSelected(in.down[plat::KEY_ALT] ? Kind::Folder : Kind::Model);
+        if (in.pressed[plat::KEY_U]) ungroupSelected();
+        if (in.pressed[plat::KEY_I]) {
+            std::vector<std::string> files;
+            if (plat::openFileDialog(files)) importFiles(files);
+        }
         return;
     }
     if (in.pressed[plat::KEY_W]) gizmo = GizmoMode::Move;
@@ -254,7 +421,8 @@ void Editor::handleShortcuts(const plat::Input& in) {
     if (in.pressed[plat::KEY_R]) gizmo = GizmoMode::Scale;
     if (in.pressed[plat::KEY_DELETE]) deleteSelected();
     if (in.pressed[plat::KEY_F]) focusSelected();
-    if (in.pressed[plat::KEY_ESC]) selectedId = -1;
+    if (in.pressed[plat::KEY_F2] && scene.find(primary())) ui.requestFocus("name");
+    if (in.pressed[plat::KEY_ESC]) clearSelection();
     if (in.pressed[plat::KEY_F5]) startPlay();
 }
 
@@ -276,7 +444,7 @@ void Editor::undo() {
     scene.deserialize(undoStack.back());
     undoStack.pop_back();
     committed = scene.serialize();
-    if (!scene.find(selectedId)) selectedId = -1;
+    pruneSelection();
     status("UNDONE (CTRL+Z)");
 }
 
@@ -286,92 +454,194 @@ void Editor::redo() {
     scene.deserialize(redoStack.back());
     redoStack.pop_back();
     committed = scene.serialize();
-    if (!scene.find(selectedId)) selectedId = -1;
+    pruneSelection();
     status("REDONE (CTRL+Y)");
 }
 
 // ================================================================ editor: actions
 
-void Editor::addObject(Shape shape, int preset) {
-    if (shape == Shape::Spawn) {
-        if (const Entity* sp = scene.spawn()) {
-            selectedId = sp->id;
-            status("PLAYER START ALREADY EXISTS - SELECTED IT");
-            return;
-        }
-    }
-    Entity& e = scene.add(shape);
-    if (preset == 1) {        // crystal
-        e.name = "Crystal";
-        e.scale = {0.5f, 0.5f, 0.5f};
-        e.color = {0.25f, 0.95f, 1.0f};
-        e.glow = true;
-        e.solid = false;
-        e.behavior = Behavior::Collect;
-    } else if (preset == 2) { // lava
-        e.name = "Lava";
-        e.scale = {3, 0.2f, 3};
-        e.color = {1.0f, 0.35f, 0.08f};
-        e.glow = true;
-        e.behavior = Behavior::Lava;
-    } else if (preset == 3) { // goal
-        e.name = "Goal";
-        e.scale = {2, 0.2f, 2};
-        e.color = {1.0f, 0.82f, 0.2f};
-        e.glow = true;
-        e.behavior = Behavior::Goal;
-    }
-    if (preset) {
-        // unique name for presets too
-        std::string base = e.name;
-        for (int n = 1;; ++n) {
-            std::string nm = base + " " + std::to_string(n);
-            bool used = false;
-            for (const Entity& o : scene.entities) if (&o != &e && o.name == nm) used = true;
-            if (!used) { e.name = nm; break; }
-        }
-    }
+int Editor::insertParent() const {
+    int p = primary();
+    if (p == WORKSPACE || p == GAMESTORAGE) return p;
+    const Entity* e = scene.find(p);
+    if (!e) return WORKSPACE;
+    if (e->isGroup()) return e->id;
+    return e->parent;  // next to the selected object
+}
 
-    // place in front of the camera: on the surface the camera is looking at
+vec3 Editor::placeInFront(float height) {
+    // on the surface the camera is looking at
     vec3 o, d;
     mouseRay(vx + vw * 0.5f, vy + vh * 0.5f, o, d);
     float dist = 0;
-    int hit = scene.pick(o, d, &dist);
+    int hit = scene.pick(o, d, false, &dist);
     vec3 p;
     if (hit >= 0 && dist < 60) p = o + d * dist;
     else if (d.y < -0.05f && -o.y / d.y < 60) p = o + d * (-o.y / d.y);
     else p = o + d * 8.0f;
-    p.y += e.scale.y * 0.5f;
+    p.y += height * 0.5f;
     if (snap) { p.x = std::round(p.x * 2) / 2; p.z = std::round(p.z * 2) / 2; p.y = std::round(p.y * 4) / 4; }
-    e.pos = p;
-    selectedId = e.id;
-    status("ADDED: " + e.name);
+    return p;
+}
+
+void Editor::addObject(Kind kind, Shape shape, int preset) {
+    if (kind == Kind::Part && shape == Shape::Spawn) {
+        if (const Entity* sp = scene.spawn()) {
+            select(sp->id);
+            status("PLAYER START ALREADY EXISTS - SELECTED IT");
+            return;
+        }
+    }
+    int parent = insertParent();
+    Entity& e = scene.add(kind, shape, parent);
+    if (preset == 1) {        // crystal
+        e.scale = {0.5f, 0.5f, 0.5f};
+        e.color = {0.25f, 0.95f, 1.0f};
+        e.glow = true;
+        e.solid = false;
+        e.castShadow = false;
+        e.behavior = Behavior::Collect;
+        e.name = scene.uniqueName("Crystal");
+    } else if (preset == 2) { // lava
+        e.scale = {3, 0.2f, 3};
+        e.color = {1.0f, 0.35f, 0.08f};
+        e.glow = true;
+        e.behavior = Behavior::Lava;
+        e.name = scene.uniqueName("Lava");
+    } else if (preset == 3) { // goal
+        e.scale = {2, 0.2f, 2};
+        e.color = {1.0f, 0.82f, 0.2f};
+        e.glow = true;
+        e.behavior = Behavior::Goal;
+        e.name = scene.uniqueName("Goal");
+    }
+    int id = e.id;
+    if (e.hasTransform()) {
+        float h = kind == Kind::Light ? 4.0f : e.scale.y;
+        vec3 p = placeInFront(h);
+        scene.find(id)->pos = p;
+    }
+    if (!isService(parent)) collapsed.erase(parent);
+    select(id);
+    status("ADDED: " + scene.find(id)->name);
+}
+
+void Editor::importFiles(const std::vector<std::string>& paths) {
+    for (const std::string& p : paths) {
+        std::string rel, err;
+        if (!assets::importFile(p, rel, err)) { status("IMPORT FAILED: " + err); continue; }
+        if (assets::isModelFile(rel)) {
+            ModelAsset* m = assets::model(rel);
+            if (!m->ok) { status("IMPORT FAILED: " + m->error); continue; }
+            int parent = insertParent();
+            Entity& e = scene.add(Kind::MeshPart, Shape::Cube, parent);
+            e.mesh = rel;
+            std::string stem = assets::fileName(rel);
+            stem = stem.substr(0, stem.find_last_of('.'));
+            bool used = false;
+            for (const Entity& o : scene.entities) if (o.id != e.id && o.name == stem) used = true;
+            e.name = used ? scene.uniqueName(stem) : stem;
+            // make huge or tiny models a usable size (the real size can be set in Properties)
+            vec3 ext = m->bmax - m->bmin;
+            float mx = std::fmax(ext.x, std::fmax(ext.y, ext.z));
+            float f = mx > 30.0f ? 4.0f / mx : (mx < 0.1f ? 1.0f / mx : 1.0f);
+            e.scale = {f, f, f};
+            int id = e.id;
+            scene.find(id)->pos = placeInFront(ext.y * f);
+            select(id);
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "IMPORTED MODEL: %s (%d TRIANGLES)", scene.find(id)->name.c_str(), m->triangles);
+            status(buf);
+        } else {
+            textureList = assets::listTextures();
+            int applied = 0;
+            for (int id : selection) {
+                Entity* e = scene.find(id);
+                if (e && e->isGeometry()) { e->texture = rel; ++applied; }
+            }
+            status("IMPORTED TEXTURE: " + assets::fileName(rel) +
+                   (applied ? " - APPLIED TO THE SELECTION" : " - CHOOSE IT IN PROPERTIES > TEXTURE"));
+        }
+    }
 }
 
 void Editor::deleteSelected() {
-    Entity* e = selected();
-    if (!e) return;
-    status("DELETED: " + e->name + "  (CTRL+Z TO UNDO)");
-    scene.remove(selectedId);
-    selectedId = -1;
+    std::vector<int> roots = selectionRoots(scene, selection);
+    if (roots.empty()) return;
+    std::string name = scene.find(roots[0])->name;
+    for (int id : roots) scene.removeTree(id);
+    selection.clear();
+    status(roots.size() == 1 ? "DELETED: " + name + "  (CTRL+Z TO UNDO)"
+                             : "DELETED " + std::to_string(roots.size()) + " OBJECTS  (CTRL+Z TO UNDO)");
 }
 
 void Editor::duplicateSelected() {
-    Entity* e = selected();
-    if (!e) return;
-    if (e->shape == Shape::Spawn) { status("THERE CAN BE ONLY ONE PLAYER START"); return; }
-    Entity copy = *e;
-    Entity& n = scene.addCopy(copy);
-    n.pos.x += 1.0f;
-    selectedId = n.id;
-    status("DUPLICATED: " + n.name);
+    std::vector<int> roots = selectionRoots(scene, selection);
+    std::vector<int> created;
+    for (int id : roots) {
+        int parent = scene.find(id)->parent;
+        int n = scene.duplicate(id, parent);
+        if (!n) { status("THERE CAN BE ONLY ONE PLAYER START"); continue; }
+        created.push_back(n);
+        std::vector<int> all{n};
+        scene.descendants(n, all);
+        for (int d : all) {
+            Entity* e = scene.find(d);
+            if (e->hasTransform()) e->pos.x += 1.0f;
+        }
+    }
+    if (created.empty()) return;
+    selection = created;
+    status(created.size() == 1 ? "DUPLICATED: " + scene.find(created[0])->name
+                               : "DUPLICATED " + std::to_string(created.size()) + " OBJECTS");
+}
+
+void Editor::groupSelected(Kind kind) {
+    std::vector<int> roots = selectionRoots(scene, selection);
+    if (roots.empty()) return;
+    int parent = scene.find(roots[0])->parent;
+    int g = scene.add(kind, Shape::Cube, parent).id;
+    for (int id : roots) scene.setParent(id, g);
+    selection = {g};
+    collapsed.erase(g);
+    status(std::string(kind == Kind::Model ? "GROUPED AS MODEL: " : "GROUPED AS FOLDER: ") + scene.find(g)->name);
+}
+
+void Editor::ungroupSelected() {
+    std::vector<int> freed;
+    for (int id : selectionRoots(scene, selection)) {
+        Entity* g = scene.find(id);
+        if (!g || !g->isGroup()) continue;
+        int parent = g->parent;
+        for (int k : scene.children(id)) {
+            scene.setParent(k, parent);
+            freed.push_back(k);
+        }
+        scene.removeTree(id);
+    }
+    if (freed.empty()) { status("SELECT A MODEL OR FOLDER TO UNGROUP"); return; }
+    selection = freed;
+    status("UNGROUPED " + std::to_string(freed.size()) + " OBJECTS");
+}
+
+void Editor::moveSelectedTo(int parent) {
+    int moved = 0;
+    for (int id : selectionRoots(scene, selection))
+        if (scene.setParent(id, parent)) ++moved;
+    if (moved) {
+        collapsed.erase(parent);
+        status("MOVED " + std::to_string(moved) + (moved == 1 ? " OBJECT TO " : " OBJECTS TO ") + displayName(parent));
+    } else {
+        status("CANNOT MOVE THERE");
+    }
 }
 
 void Editor::focusSelected() {
-    Entity* e = selected();
-    if (!e) return;
-    float r = length(e->scale) * 0.5f + 1.0f;
-    edCam.pos = e->pos - edCam.forward() * (r * 2.2f + 2.0f);
+    AABB b;
+    if (!selectionBounds(b)) return;
+    vec3 c = (b.min + b.max) * 0.5f;
+    float r = length(b.max - b.min) * 0.5f + 1.0f;
+    edCam.pos = c - edCam.forward() * (r * 2.2f + 2.0f);
 }
 
 // ================================================================ coordinate conversions
@@ -397,59 +667,111 @@ void Editor::mouseRay(float mx, float my, vec3& origin, vec3& dir) const {
     dir = normalize(b - a);
 }
 
-vec3 Editor::gizmoAxis(const Entity& e, int axis) const {
+static mat4 rotationOf(const Entity& e) {
+    return mat4::rotateY(-e.rot.y * DEG) * mat4::rotateX(e.rot.x * DEG) * mat4::rotateZ(e.rot.z * DEG);
+}
+
+vec3 Editor::gizmoAxis(int axis, bool single, const Entity* e) const {
     vec3 a = axis == 0 ? vec3(1, 0, 0) : (axis == 1 ? vec3(0, 1, 0) : vec3(0, 0, 1));
-    if (gizmo == GizmoMode::Scale) {
-        // scale uses the object's local axes
-        mat4 r = mat4::rotateY(-e.rot.y * DEG) * mat4::rotateX(e.rot.x * DEG) * mat4::rotateZ(e.rot.z * DEG);
-        a = normalize(r.transformDir(a));
-    }
+    if (gizmo == GizmoMode::Scale && single && e && e->kind != Kind::Light)
+        a = normalize(rotationOf(*e).transformDir(a));  // scale uses the object's local axes
     return a;
 }
 
-float Editor::gizmoSize(const Entity& e) const {
-    return length(e.pos - edCam.pos) * 0.16f;
+float Editor::gizmoSize(const vec3& pivot) const {
+    return length(pivot - edCam.pos) * 0.16f;
 }
 
 // ================================================================ scene rendering
 
-void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
-    renderer.begin3D(vx, vy, vw, vh, winH, cam, light);
-    viewProj = renderer.viewProjection();
-    renderer.drawSky();
-    if (editorView) drawGrid();
+namespace {
+struct DrawItem {
+    const Mesh* mesh;
+    mat4 model;
+    DrawParams p;
+    bool shadow;
+};
+}
 
+void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
+    // collect what to draw
+    std::vector<DrawItem> items;
     for (const Entity& e : scene.entities) {
-        if (e.collected) continue;
-        if (e.shape == Shape::Spawn && !editorView) continue;
+        if (!e.live || e.collected || e.isGroup()) continue;
+        if (e.kind == Kind::Light) {
+            if (!editorView) continue;  // light cubes only show in the editor
+            DrawItem it{&meshes[(int)Shape::Cube], e.model(), {}, false};
+            float m = std::fmax(e.color.x, std::fmax(e.color.y, e.color.z));
+            it.p.tint = m > 0.01f ? e.color * (1.0f / m) : vec3(0.2f, 0.2f, 0.2f);
+            it.p.emissive = 1.0f;
+            if (!e.visible) it.p.alpha = 0.35f;
+            items.push_back(it);
+            continue;
+        }
+        bool spawn = e.kind == Kind::Part && e.shape == Shape::Spawn;
+        if (spawn && !editorView) continue;
         if (!e.visible && !editorView) continue;
         DrawParams p;
         p.tint = e.color;
         p.checker = e.checker;
         p.emissive = e.glow ? 0.85f : 0.0f;
-        if (e.shape == Shape::Spawn) { p.alpha = 0.55f; p.emissive = 0.5f; }
-        if (!e.visible) p.alpha = 0.25f;
-        if (p.alpha < 1.0f) continue; // transparent objects last
-        renderer.drawMesh(meshes[(int)e.shape], e.model(), p);
-    }
-    if (editorView) {
-        for (const Entity& e : scene.entities) {
-            if (e.shape != Shape::Spawn && e.visible) continue;
-            DrawParams p;
-            p.tint = e.color;
-            p.alpha = e.shape == Shape::Spawn ? 0.55f : 0.25f;
-            p.emissive = 0.5f;
-            renderer.drawMesh(meshes[(int)e.shape], e.model(), p);
-            if (e.shape == Shape::Spawn) {
-                // arrow showing the player's facing
-                vec3 f{std::sin(e.rot.y * DEG), 0, -std::cos(e.rot.y * DEG)};
-                vec3 a = e.pos + vec3(0, e.scale.y * 0.25f, 0);
-                vec3 b = a + f * 1.2f;
-                vec3 side{-f.z, 0, f.x};
-                vec3 g{0.3f, 1.0f, 0.4f};
-                renderer.drawLines({{a, g}, {b, g}, {b, g}, {b - f * 0.35f + side * 0.25f, g},
-                                    {b, g}, {b - f * 0.35f - side * 0.25f, g}}, false);
+        if (spawn) { p.alpha = 0.55f; p.emissive = 0.5f; }
+        if (!e.visible) { p.alpha = 0.25f; p.emissive = 0.5f; }
+        bool shadow = e.castShadow && e.visible && !spawn;
+        mat4 m = e.model();
+        if (e.kind == Kind::Part) {
+            p.tex = renderer.texture(e.texture);
+            p.texMode = 2;
+            p.texScale = e.texScale;
+            p.objScale = e.scale;
+            items.push_back({&meshes[(int)e.shape], m, p, shadow});
+        } else {
+            ModelAsset* ma = assets::model(e.mesh);
+            if (!ma->ok) {  // missing model file: show a placeholder cube
+                DrawParams q = p;
+                q.tint = {1.0f, 0.2f, 0.8f};
+                items.push_back({&meshes[(int)Shape::Cube], m, q, shadow});
+                continue;
             }
+            assets::upload(*ma);
+            for (const ModelPart& part : ma->parts) {
+                DrawParams q = p;
+                q.tint = e.color * part.color;
+                std::string tex = e.texture.empty() ? part.texture : e.texture;
+                q.tex = renderer.texture(tex);
+                q.texMode = 1;
+                items.push_back({&part.gpu, m, q, shadow});
+            }
+        }
+    }
+
+    // sun shadows
+    if (light.shadows) {
+        renderer.beginShadowPass(cam, light);
+        for (const DrawItem& it : items)
+            if (it.shadow) renderer.shadowMesh(*it.mesh, it.model);
+        renderer.endShadowPass();
+    }
+
+    renderer.begin3D(vx, vy, vw, vh, winH, cam, light);
+    viewProj = renderer.viewProjection();
+    renderer.drawSky();
+    if (editorView) drawGrid();
+    for (const DrawItem& it : items)
+        if (it.p.alpha >= 1.0f) renderer.drawMesh(*it.mesh, it.model, it.p);
+    for (const DrawItem& it : items)  // transparent objects last
+        if (it.p.alpha < 1.0f) renderer.drawMesh(*it.mesh, it.model, it.p);
+
+    if (editorView) {
+        // arrow showing the player's facing
+        if (const Entity* sp = scene.spawn()) {
+            vec3 f{std::sin(sp->rot.y * DEG), 0, -std::cos(sp->rot.y * DEG)};
+            vec3 a = sp->pos + vec3(0, sp->scale.y * 0.25f, 0);
+            vec3 b = a + f * 1.2f;
+            vec3 side{-f.z, 0, f.x};
+            vec3 g{0.3f, 1.0f, 0.4f};
+            renderer.drawLines({{a, g}, {b, g}, {b, g}, {b - f * 0.35f + side * 0.25f, g},
+                                {b, g}, {b - f * 0.35f - side * 0.25f, g}}, false);
         }
         drawSelection();
         drawGizmo();
@@ -475,66 +797,103 @@ void Editor::drawGrid() {
     renderer.drawLines(lines, true);
 }
 
-void Editor::drawSelection() {
-    const Entity* e = scene.find(selectedId);
-    if (!e) return;
-    mat4 m = e->model();
-    vec3 c[8];
-    for (int i = 0; i < 8; ++i)
-        c[i] = m.transformPoint({(i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f, (i & 4) ? 0.5f : -0.5f});
+static void boxLines(std::vector<LineVert>& lines, const vec3 c[8], const vec3& col) {
     const int edges[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
-    std::vector<LineVert> lines;
-    vec3 col{1.0f, 0.62f, 0.15f};
     for (auto& ed : edges) { lines.push_back({c[ed[0]], col}); lines.push_back({c[ed[1]], col}); }
+}
+
+void Editor::drawSelection() {
+    std::vector<LineVert> lines;
+    const vec3 orange{1.0f, 0.62f, 0.15f}, blue{0.35f, 0.7f, 1.0f};
+    for (int id : selection) {
+        const Entity* e = scene.find(id);
+        if (!e || !e->live) continue;
+        vec3 c[8];
+        if (e->hasTransform()) {
+            vec3 mn, mx;
+            e->localBounds(mn, mx);
+            mat4 m = e->model();
+            for (int i = 0; i < 8; ++i)
+                c[i] = m.transformPoint({(i & 1) ? mx.x : mn.x, (i & 2) ? mx.y : mn.y, (i & 4) ? mx.z : mn.z});
+            boxLines(lines, c, orange);
+            if (e->kind == Kind::Light) {
+                // the light's range
+                vec3 col = e->color * 0.8f + vec3(0.2f, 0.2f, 0.2f);
+                for (int a = 0; a < 3; ++a)
+                    for (int i = 0; i < 64; ++i) {
+                        auto pt = [&](int k) {
+                            float t = k / 64.0f * 2 * PI;
+                            float x = std::cos(t) * e->range, y = std::sin(t) * e->range;
+                            return e->pos + (a == 0 ? vec3(x, y, 0) : (a == 1 ? vec3(x, 0, y) : vec3(0, x, y)));
+                        };
+                        lines.push_back({pt(i), col});
+                        lines.push_back({pt(i + 1), col});
+                    }
+            }
+        } else {
+            // a group: the box around everything inside it
+            std::vector<int> saved = selection;
+            selection = {id};
+            AABB b;
+            bool any = selectionBounds(b);
+            selection = saved;
+            if (!any) continue;
+            for (int i = 0; i < 8; ++i)
+                c[i] = {(i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z};
+            boxLines(lines, c, blue);
+        }
+    }
     renderer.drawLines(lines, false);
 }
 
 void Editor::drawGizmo() {
-    const Entity* e = scene.find(selectedId);
-    if (!e) return;
-    float size = gizmoSize(*e);
+    std::vector<int> ids;
+    vec3 pivot;
+    bool single = false;
+    transformTargets(ids, pivot, single);
+    if (ids.empty()) return;
+    const Entity* e = scene.find(ids[0]);
+    GizmoMode mode = effectiveMode(gizmo, single, e);
+    float size = gizmoSize(pivot);
     vec3 cols[3] = {theme::axisX, theme::axisY, theme::axisZ};
     renderer.setDepthTest(false);
+    mat4 rot = mat4::identity();
+    if (mode == GizmoMode::Scale && single && e) rot = rotationOf(*e);
     for (int a = 0; a < 3; ++a) {
-        vec3 dir = gizmoAxis(*e, a);
+        if (mode == GizmoMode::Rotate && !single && a != 1) continue;
+        vec3 dir = mode == GizmoMode::Scale ? gizmoAxis(a, single, e) : gizmoAxis(a, false, nullptr);
         bool hl = (gizmoDrag == a) || (gizmoDrag < 0 && gizmoHover == a);
         vec3 col = hl ? vec3(1.0f, 0.92f, 0.3f) : cols[a];
         DrawParams p;
         p.tint = col;
         p.emissive = 1.0f;
-
         // orientation: Y axis is the base, X and Z are rotated
-        mat4 rot = mat4::identity();
-        if (gizmo == GizmoMode::Scale) {
-            rot = mat4::rotateY(-e->rot.y * DEG) * mat4::rotateX(e->rot.x * DEG) * mat4::rotateZ(e->rot.z * DEG);
-        }
         mat4 axisRot = a == 0 ? mat4::rotateZ(-PI / 2) : (a == 2 ? mat4::rotateX(PI / 2) : mat4::identity());
         float thick = size * 0.025f;
-        vec3 mid = e->pos + dir * (size * 0.5f);
-        renderer.drawMesh(meshes[(int)Shape::Cube],
-                          mat4::translate(mid) * rot * axisRot * mat4::scale({thick, size, thick}), p);
-        vec3 tip = e->pos + dir * size;
+        vec3 mid = pivot + dir * (size * 0.5f);
+        renderer.drawMesh(meshes[(int)Shape::Cube], mat4::translate(mid) * rot * axisRot * mat4::scale({thick, size, thick}), p);
+        vec3 tip = pivot + dir * size;
         float hs = size * 0.12f;
-        if (gizmo == GizmoMode::Move)
-            renderer.drawMesh(meshes[(int)Shape::Pyramid],
-                              mat4::translate(tip) * rot * axisRot * mat4::scale({hs, hs * 1.6f, hs}), p);
-        else if (gizmo == GizmoMode::Scale)
+        if (mode == GizmoMode::Move)
+            renderer.drawMesh(meshes[(int)Shape::Pyramid], mat4::translate(tip) * rot * axisRot * mat4::scale({hs, hs * 1.6f, hs}), p);
+        else if (mode == GizmoMode::Scale)
             renderer.drawMesh(meshes[(int)Shape::Cube], mat4::translate(tip) * rot * mat4::scale({hs, hs, hs}), p);
         else
             renderer.drawMesh(meshes[(int)Shape::Sphere], mat4::translate(tip) * mat4::scale({hs * 1.3f, hs * 1.3f, hs * 1.3f}), p);
     }
-    if (gizmo == GizmoMode::Rotate) {
+    if (mode == GizmoMode::Rotate) {
         // rings around the axes
         std::vector<LineVert> lines;
         for (int a = 0; a < 3; ++a) {
+            if (!single && a != 1) continue;
             vec3 col = (gizmoDrag == a || (gizmoDrag < 0 && gizmoHover == a)) ? vec3(1.0f, 0.92f, 0.3f) : cols[a];
             for (int i = 0; i < 48; ++i) {
                 float t0 = i / 48.0f * 2 * PI, t1 = (i + 1) / 48.0f * 2 * PI;
                 auto pt = [&](float t) {
                     float c = std::cos(t) * size * 0.7f, s = std::sin(t) * size * 0.7f;
-                    if (a == 0) return e->pos + vec3(0, c, s);
-                    if (a == 1) return e->pos + vec3(c, 0, s);
-                    return e->pos + vec3(c, s, 0);
+                    if (a == 0) return pivot + vec3(0, c, s);
+                    if (a == 1) return pivot + vec3(c, 0, s);
+                    return pivot + vec3(c, s, 0);
                 };
                 lines.push_back({pt(t0), col});
                 lines.push_back({pt(t1), col});
@@ -546,7 +905,7 @@ void Editor::drawGizmo() {
     c.tint = {0.95f, 0.95f, 0.95f};
     c.emissive = 1.0f;
     float cs = size * 0.06f;
-    renderer.drawMesh(meshes[(int)Shape::Cube], mat4::translate(e->pos) * mat4::scale({cs, cs, cs}), c);
+    renderer.drawMesh(meshes[(int)Shape::Cube], mat4::translate(pivot) * mat4::scale({cs, cs, cs}), c);
     renderer.setDepthTest(true);
 }
 
@@ -554,9 +913,10 @@ void Editor::drawGizmo() {
 
 void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
+    if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
     drawTopBar();
     drawLeftPanel(in);
-    drawInspector();
+    drawProperties();
     drawStatusBar();
 
     // hint in the viewport corner
@@ -571,6 +931,8 @@ void Editor::drawUI(const plat::Input& in) {
         ui.rect(vx + 6 * s, vy + vh - 17 * s, ui.textW(f) + 8 * s, 11 * s, theme::bgDark, 0.6f);
         ui.label(vx + 10 * s, vy + vh - 15 * s, f, theme::text);
     }
+    ui.clearBlock();
+    if (menu.open) drawMenu(in);
     ui.end();
 }
 
@@ -593,17 +955,23 @@ void Editor::drawTopBar() {
     };
     if (btn("new", "NEW")) {
         scene.makeDefault();
-        selectedId = -1;
+        selection.clear();
         status("NEW SCENE (CTRL+Z TO UNDO)");
     }
     if (btn("save", "SAVE")) saveScene();
     if (btn("load", "OPEN")) loadScene();
     ui.label(x + 2 * s, (topH - ui.textH()) * 0.5f, "FILE:", theme::dim);
     x += ui.textW("FILE:") + 6 * s;
-    ui.textField("file", x, y, 64 * s, h, fileName);
-    x += 64 * s + 2 * s;
+    ui.textField("file", x, y, 56 * s, h, fileName);
+    x += 56 * s + 2 * s;
     ui.label(x, (topH - ui.textH()) * 0.5f, ".SLC", theme::dim);
-    x += ui.textW(".SLC") + 10 * s;
+    x += ui.textW(".SLC") + 8 * s;
+    if (btn("import", "IMPORT")) {
+        std::vector<std::string> files;
+        if (plat::openFileDialog(files)) importFiles(files);
+        else status("NO FILE CHOSEN");
+    }
+    x += 6 * s;
 
     bool wide = winW >= 1700 * s / 2;  // shorter labels on smaller screens
     if (btn("gm", wide ? "MOVE W" : "MOVE", gizmo == GizmoMode::Move)) gizmo = GizmoMode::Move;
@@ -612,10 +980,10 @@ void Editor::drawTopBar() {
     x += 4 * s;
     if (btn("snap", "SNAP", snap)) snap = !snap;
     x += 4 * s;
-    if (btn("undo", wide ? "<- UNDO" : "<-")) undo();
-    if (btn("redo", wide ? "REDO ->" : "->")) redo();
+    if (btn("undo", "<-")) undo();
+    if (btn("redo", "->")) redo();
 
-    // play button, right of center
+    // play button, centered above the properties
     const char* pt = wide ? "> PLAY  F5" : "> PLAY";
     float pw = ui.textW(pt) + 16 * s;
     float px = winW - rightW + (rightW - pw) * 0.5f;
@@ -631,107 +999,354 @@ void Editor::drawLeftPanel(const plat::Input& in) {
     float p = ui.pad();
     float y = y0 + p;
 
-    ui.label(x0 + p, y, "ADD OBJECT", theme::dim);
+    ui.label(x0 + p, y, "INSERT", theme::dim);
     y += ui.textH() + p;
-    struct B { const char* t; Shape sh; int preset; };
+    struct B { const char* t; Kind kind; Shape sh; int preset; };
     const B buttons[] = {
-        {"CUBE", Shape::Cube, 0}, {"SPHERE", Shape::Sphere, 0}, {"CYLINDER", Shape::Cylinder, 0},
-        {"PYRAMID", Shape::Pyramid, 0}, {"RAMP", Shape::Ramp, 0}, {"START", Shape::Spawn, 0},
-        {"CRYSTAL", Shape::Pyramid, 1}, {"LAVA", Shape::Cube, 2}, {"GOAL", Shape::Cylinder, 3},
+        {"CUBE", Kind::Part, Shape::Cube, 0},      {"SPHERE", Kind::Part, Shape::Sphere, 0},
+        {"CYLINDER", Kind::Part, Shape::Cylinder, 0}, {"PYRAMID", Kind::Part, Shape::Pyramid, 0},
+        {"RAMP", Kind::Part, Shape::Ramp, 0},      {"START", Kind::Part, Shape::Spawn, 0},
+        {"CRYSTAL", Kind::Part, Shape::Pyramid, 1}, {"LAVA", Kind::Part, Shape::Cube, 2},
+        {"GOAL", Kind::Part, Shape::Cylinder, 3},  {"LIGHT", Kind::Light, Shape::Cube, 0},
+        {"MODEL", Kind::Model, Shape::Cube, 0},    {"FOLDER", Kind::Folder, Shape::Cube, 0},
     };
+    const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
     float bw = (w - 3 * p) / 2, bh = ui.rowH();
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < nb; ++i) {
         float bx = x0 + p + (i % 2) * (bw + p);
         float by = y + (i / 2) * (bh + s * 2);
-        char id[16];
-        std::snprintf(id, sizeof(id), "add%d", i);
-        if (ui.button(id, bx, by, bw, bh, buttons[i].t)) addObject(buttons[i].sh, buttons[i].preset);
+        std::string id = std::string("ins:") + buttons[i].t;
+        if (ui.button(id.c_str(), bx, by, bw, bh, buttons[i].t)) addObject(buttons[i].kind, buttons[i].sh, buttons[i].preset);
     }
-    y += 5 * (bh + s * 2) + p;
+    y += ((nb + 1) / 2) * (bh + s * 2) + p;
+    drawExplorer(in, x0, y, w, y0 + h - y);
+}
 
-    // hierarchy
-    char hdr[48];
-    std::snprintf(hdr, sizeof(hdr), "SCENE (%d)", (int)scene.entities.size());
-    ui.rect(x0, y, w, ui.rowH(), theme::header);
-    ui.label(x0 + p, y + (ui.rowH() - ui.textH()) * 0.5f, hdr, theme::text);
-    y += ui.rowH() + s;
+// small triangle for the explorer: pointing right (collapsed) or down (expanded)
+static void arrowIcon(UI& ui, float x, float y, bool expanded, const vec3& c) {
+    float s = ui.s;
+    for (int i = 0; i < 3; ++i) {
+        if (expanded) ui.rect(x + i * s, y + i * s, (5 - 2 * i) * s, s, c);
+        else ui.rect(x + i * s, y + i * s, s, (5 - 2 * i) * s, c);
+    }
+}
 
-    float listY = y, listH = y0 + h - y - p;
+void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, float h) {
+    float s = ui.s;
+    float p = ui.pad();
+    ui.rect(x0, y0, w, ui.rowH(), theme::header);
+    ui.label(x0 + p, y0 + (ui.rowH() - ui.textH()) * 0.5f, "EXPLORER", theme::text);
+    float listY = y0 + ui.rowH() + s, listH = h - ui.rowH() - s - p;
     float rowH = 11 * s;
-    float total = scene.entities.size() * rowH;
-    if (ui.mouseIn(x0, listY, w, listH) && in.wheel != 0) hierarchyScroll -= in.wheel * rowH * 3;
-    hierarchyScroll = clampf(hierarchyScroll, 0, std::fmax(0.0f, total - listH));
 
+    // visible rows
+    rows.clear();
+    struct Walk {
+        Editor* ed;
+        void kids(int parent, int depth) {
+            for (int c : ed->scene.children(parent)) {
+                bool has = !ed->scene.children(c).empty();
+                ed->rows.push_back({c, depth, has});
+                if (has && !ed->collapsed.count(c)) kids(c, depth + 1);
+            }
+        }
+    } walk{this};
+    for (int svc : {WORKSPACE, LIGHTING, GAMESTORAGE}) {
+        bool has = !scene.children(svc).empty();
+        rows.push_back({svc, 0, has});
+        if (has && !collapsed.count(svc)) walk.kids(svc, 1);
+    }
+
+    float total = rows.size() * rowH;
+    bool overList = ui.mouseIn(x0, listY, w, listH);
+    if (overList && in.wheel != 0) explorerScroll -= in.wheel * rowH * 3;
+    explorerScroll = clampf(explorerScroll, 0, std::fmax(0.0f, total - listH));
+
+    int hover = -1;
+    if (overList) {
+        int i = (int)((in.mouseY - listY + explorerScroll) / rowH);
+        if (i >= 0 && i < (int)rows.size()) hover = i;
+    }
+
+    // --- input
+    bool ctrl = in.down[plat::KEY_CTRL], shift = in.down[plat::KEY_SHIFT];
+    if (in.mousePressed[plat::MOUSE_LEFT] && hover >= 0 && !ui.busy()) {
+        const Row& r = rows[hover];
+        float indent = 4 * s + r.depth * 8 * s;
+        if (r.hasKids && in.mouseX < x0 + indent + 7 * s) {
+            if (collapsed.count(r.id)) collapsed.erase(r.id); else collapsed.insert(r.id);
+        } else {
+            pressRow = r.id;
+            pressX = in.mouseX;
+            pressY = in.mouseY;
+            bool dbl = r.id == lastClickRow && clock - lastClickTime < 0.35 && !isService(r.id);
+            if (dbl) {
+                select(r.id);
+                ui.requestFocus("name");
+            } else if (ctrl && !isService(r.id)) {
+                select(r.id, true);
+                anchorRow = r.id;
+            } else if (shift && anchorRow && !isService(r.id)) {
+                int a = -1, b = -1;
+                for (int i = 0; i < (int)rows.size(); ++i) {
+                    if (rows[i].id == anchorRow) a = i;
+                    if (rows[i].id == r.id) b = i;
+                }
+                if (a >= 0 && b >= 0) {
+                    selection.clear();
+                    for (int i = std::min(a, b); i <= std::max(a, b); ++i)
+                        if (!isService(rows[i].id)) selection.push_back(rows[i].id);
+                }
+            } else {
+                if (!isSelected(r.id)) select(r.id);
+                anchorRow = r.id;
+            }
+            lastClickRow = r.id;
+            lastClickTime = clock;
+        }
+    }
+    if (pressRow && in.mouseDown[plat::MOUSE_LEFT]) {
+        float dx = in.mouseX - pressX, dy = in.mouseY - pressY;
+        if (!rowDragging && !isService(pressRow) && dx * dx + dy * dy > 36) rowDragging = true;
+        dropTarget = 0;
+        if (rowDragging && hover >= 0) {
+            int t = rows[hover].id;
+            bool ok = true;
+            for (int id : selectionRoots(scene, selection))
+                if (!scene.canParent(id, t)) ok = false;
+            if (ok) dropTarget = t;
+        }
+    }
+    if (in.mouseReleased[plat::MOUSE_LEFT] && pressRow) {
+        if (rowDragging) {
+            if (dropTarget) moveSelectedTo(dropTarget);
+        } else if (!ctrl && !shift && selection.size() > 1 && isSelected(pressRow)) {
+            select(pressRow);
+        }
+        pressRow = 0;
+        rowDragging = false;
+        dropTarget = 0;
+    }
+    if (in.mousePressed[plat::MOUSE_RIGHT] && hover >= 0 && !ui.busy()) {
+        int id = rows[hover].id;
+        if (!isSelected(id)) select(id);
+        openMenu(id, in.mouseX, in.mouseY);
+    }
+
+    // --- drawing
     ui.setClip(x0, listY, w - s, listH);
-    for (size_t i = 0; i < scene.entities.size(); ++i) {
-        const Entity& e = scene.entities[i];
-        float ry = listY + i * rowH - hierarchyScroll;
+    for (int i = 0; i < (int)rows.size(); ++i) {
+        const Row& r = rows[i];
+        float ry = listY + i * rowH - explorerScroll;
         if (ry + rowH < listY || ry > listY + listH) continue;
-        unsigned saved = ui.idState();
-        ui.pushId(e.id);
-        std::string label = e.name;
-        if (!e.visible) label += " (HIDDEN)";
-        if (ui.selectable("row", x0 + s, ry, w - 3 * s, rowH, label.c_str(), e.id == selectedId)) selectedId = e.id;
-        ui.popId(saved);
-        // colored shape swatch
-        ui.rect(x0 + w - 9 * s, ry + 3 * s, 4 * s, rowH - 6 * s, e.color);
+        ui.record("row:" + std::to_string(r.id), x0, ry, w, rowH);
+        bool sel = isSelected(r.id);
+        if (sel) ui.rect(x0 + s, ry, w - 3 * s, rowH, theme::accent * 0.75f);
+        else if (i == hover && !rowDragging) ui.rect(x0 + s, ry, w - 3 * s, rowH, theme::hover);
+        if (rowDragging && r.id == dropTarget) ui.outline(x0 + s, ry, w - 3 * s, rowH, theme::accent, s);
+
+        float x = x0 + 4 * s + r.depth * 8 * s;
+        if (r.hasKids) arrowIcon(ui, x, ry + 3 * s, !collapsed.count(r.id), sel ? vec3(1, 1, 1) : theme::dim);
+        x += 7 * s;
+
+        // icon
+        vec3 ic = theme::dim;
+        const char* letter = "";
+        std::string name;
+        bool dim = false;
+        if (isService(r.id)) {
+            name = serviceName(r.id);
+            if (r.id == WORKSPACE)   { ic = {0.30f, 0.60f, 0.95f}; letter = "W"; }
+            if (r.id == LIGHTING)    { ic = {0.95f, 0.80f, 0.25f}; letter = "L"; }
+            if (r.id == GAMESTORAGE) { ic = {0.65f, 0.45f, 0.90f}; letter = "S"; }
+        } else {
+            const Entity* e = scene.find(r.id);
+            name = e->name;
+            dim = !e->live || (!e->visible && e->hasTransform());
+            switch (e->kind) {
+                case Kind::Model:    ic = {0.95f, 0.60f, 0.25f}; letter = "M"; break;
+                case Kind::Folder:   ic = {0.80f, 0.68f, 0.45f}; letter = "F"; break;
+                case Kind::Light:    ic = {1.00f, 0.90f, 0.45f}; letter = "*"; break;
+                case Kind::MeshPart: ic = {0.55f, 0.45f, 0.95f}; letter = "3"; break;
+                default:
+                    ic = e->color;
+                    if (e->shape == Shape::Spawn) letter = "P";
+                    break;
+            }
+            if (e->kind == Kind::Light && !e->visible) name += " (OFF)";
+            else if (!e->visible && e->hasTransform()) name += " (HIDDEN)";
+        }
+        float isz = 9 * s;
+        ui.rect(x, ry + (rowH - isz) * 0.5f, isz, isz, ic);
+        if (*letter) ui.labelCentered(x, ry + (rowH - isz) * 0.5f, isz, isz, letter, {0.08f, 0.08f, 0.1f});
+        x += isz + 4 * s;
+        vec3 tc = sel ? vec3(1, 1, 1) : (dim ? theme::dim : theme::text);
+        ui.label(x, ry + (rowH - ui.textH()) * 0.5f, name.c_str(), tc);
     }
     ui.clearClip();
     if (total > listH) {
         float bh2 = listH * listH / total;
-        float by = listY + (listH - bh2) * (hierarchyScroll / (total - listH));
+        float by = listY + (listH - bh2) * (explorerScroll / (total - listH));
         ui.rect(x0 + w - 2.5f * s, by, 1.5f * s, bh2, theme::hover);
+    }
+    // the dragged objects follow the mouse
+    if (rowDragging) {
+        std::string t = selection.size() == 1 ? displayName(selection[0]) : std::to_string(selection.size()) + " OBJECTS";
+        ui.rect(in.mouseX + 10 * s, in.mouseY + 4 * s, ui.textW(t.c_str()) + 8 * s, 11 * s, theme::bgDark, 0.85f);
+        ui.label(in.mouseX + 14 * s, in.mouseY + 6 * s, t.c_str(), theme::text);
     }
 }
 
-void Editor::drawInspector() {
+// ---------------------------------------------------------------- context menu
+
+void Editor::openMenu(int target, float x, float y) {
+    menu.items.clear();
+    menu.target = target;
+    if (target == LIGHTING) {
+        menu.items = {"PRESET: DAY", "PRESET: SUNSET", "PRESET: NIGHT", "PRESET: FOG"};
+    } else {
+        menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER"};
+        if (!isService(target)) {
+            const Entity* e = scene.find(target);
+            menu.items.push_back("-");
+            menu.items.push_back("DUPLICATE      CTRL+D");
+            menu.items.push_back("RENAME         F2");
+            menu.items.push_back("GROUP          CTRL+G");
+            menu.items.push_back("GROUP AS FOLDER");
+            if (e && e->isGroup()) menu.items.push_back("UNGROUP        CTRL+U");
+            if (scene.rootService(target) == GAMESTORAGE) menu.items.push_back("MOVE TO WORKSPACE");
+            else menu.items.push_back("MOVE TO GAMESTORAGE");
+            menu.items.push_back("-");
+            menu.items.push_back("DELETE         DEL");
+        }
+    }
+    float s = ui.s;
+    float w = 0, h = 2 * s;
+    for (const std::string& it : menu.items) {
+        w = std::fmax(w, ui.textW(it.c_str()));
+        h += it == "-" ? 5 * s : ui.rowH();
+    }
+    menu.w = w + 16 * s;
+    menu.h = h + 2 * s;
+    menu.x = std::fmin(x, winW - menu.w - 2);
+    menu.y = std::fmin(y, winH - menu.h - 2);
+    menu.open = true;
+}
+
+void Editor::drawMenu(const plat::Input& in) {
+    (void)in;
+    float s = ui.s;
+    ui.rect(menu.x + 2 * s, menu.y + 2 * s, menu.w, menu.h, {0, 0, 0}, 0.35f);  // shadow
+    ui.rect(menu.x, menu.y, menu.w, menu.h, theme::header);
+    ui.outline(menu.x, menu.y, menu.w, menu.h, theme::bgDark, s * 0.5f);
+    float y = menu.y + 2 * s;
+    std::string clicked;
+    for (const std::string& it : menu.items) {
+        if (it == "-") {
+            ui.rect(menu.x + 4 * s, y + 2 * s, menu.w - 8 * s, s * 0.5f, theme::hover);
+            y += 5 * s;
+            continue;
+        }
+        std::string id = "menu:" + it.substr(0, it.find("  "));
+        bool danger = it.rfind("DELETE", 0) == 0;
+        bool over = ui.mouseIn(menu.x, y, menu.w, ui.rowH());
+        if (over) ui.rect(menu.x + s, y, menu.w - 2 * s, ui.rowH(), danger ? theme::danger : theme::accent * 0.8f);
+        ui.record(id, menu.x, y, menu.w, ui.rowH());
+        ui.label(menu.x + 8 * s, y + (ui.rowH() - ui.textH()) * 0.5f, it.c_str(), theme::text);
+        if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) clicked = it;
+        y += ui.rowH();
+    }
+    if (!clicked.empty()) {
+        menu.open = false;
+        runMenuItem(clicked.substr(0, clicked.find("  ")));
+    }
+}
+
+void Editor::runMenuItem(const std::string& item) {
+    if (item.rfind("PRESET: ", 0) == 0) {
+        for (int p = 0; p < PRESET_COUNT; ++p)
+            if (item.substr(8) == presetName(p)) applyPreset(scene.lighting, p);
+        return;
+    }
+    if (item == "INSERT PART") addObject(Kind::Part, Shape::Cube);
+    else if (item == "INSERT LIGHT") addObject(Kind::Light);
+    else if (item == "INSERT MODEL") addObject(Kind::Model);
+    else if (item == "INSERT FOLDER") addObject(Kind::Folder);
+    else if (item == "DUPLICATE") duplicateSelected();
+    else if (item == "RENAME") ui.requestFocus("name");
+    else if (item == "GROUP") groupSelected(Kind::Model);
+    else if (item == "GROUP AS FOLDER") groupSelected(Kind::Folder);
+    else if (item == "UNGROUP") ungroupSelected();
+    else if (item == "MOVE TO WORKSPACE") moveSelectedTo(WORKSPACE);
+    else if (item == "MOVE TO GAMESTORAGE") moveSelectedTo(GAMESTORAGE);
+    else if (item == "DELETE") deleteSelected();
+}
+
+// ---------------------------------------------------------------- properties
+
+// draws text wrapped to a width; returns the height used
+static float wrapText(UI& ui, float x, float y, float w, const std::string& text, const vec3& c) {
+    int maxChars = (int)(w / (6 * ui.s));
+    float yy = y;
+    std::string line, word;
+    auto flush = [&]() { ui.label(x, yy, line.c_str(), c); yy += ui.textH() + 3 * ui.s; line.clear(); };
+    for (size_t i = 0; i <= text.size(); ++i) {
+        char ch = i < text.size() ? text[i] : ' ';
+        if (ch == ' ' || ch == '\n') {
+            if (!word.empty()) {
+                if (!line.empty() && (int)(line.size() + 1 + word.size()) > maxChars) flush();
+                line += (line.empty() ? "" : " ") + word;
+                word.clear();
+            }
+            if (ch == '\n') flush();
+        } else {
+            word += ch;
+        }
+    }
+    if (!line.empty()) flush();
+    return yy - y;
+}
+
+void Editor::drawProperties() {
     float s = ui.s;
     float x0 = winW - rightW, y0 = topH, w = rightW, h = winH - topH - statusH;
     ui.rect(x0, y0, w, h, theme::bg);
     ui.rect(x0, y0, s * 0.5f, h, theme::bgDark);
     float p = ui.pad();
-    float x = x0 + p, y = y0 + p;
+    float x = x0 + p;
     float iw = w - 2 * p;
     float rh = ui.rowH();
-    float labelW = ui.textW("POSITION") + 5 * s;
 
-    Entity* e = selected();
-    if (!e) {
+    auto header = [&](const std::string& t) {
         ui.rect(x0, y0, w, rh, theme::header);
-        ui.label(x, y0 + (rh - ui.textH()) * 0.5f, "SCENE SETTINGS", theme::text);
-        y = y0 + rh + p;
-        ui.label(x, y + (rh - ui.textH()) * 0.5f, "ENVIRONMENT", theme::dim);
-        float bx = x + labelW + 12 * s, bw = iw - labelW - 12 * s;
-        if (ui.button("env<", bx, y, rh, rh, "<")) scene.env.preset = (scene.env.preset + ENV_COUNT - 1) % ENV_COUNT;
-        ui.labelCentered(bx + rh, y, bw - 2 * rh, rh, environmentName(scene.env.preset));
-        if (ui.button("env>", bx + bw - rh, y, rh, rh, ">")) scene.env.preset = (scene.env.preset + 1) % ENV_COUNT;
-        y += rh + p;
-        ui.label(x, y + (rh - ui.textH()) * 0.5f, "FOG", theme::dim);
-        if (ui.dragFloat("fog", bx, y, bw, rh, scene.env.fog, 0.01f, 2)) scene.env.fog = clampf(scene.env.fog, 0, 5);
-        y += rh + 3 * p;
+        ui.label(x, y0 + (rh - ui.textH()) * 0.5f, t.c_str(), theme::text);
+    };
+    float y = y0 + rh + p;
 
+    pruneSelection();
+    if (selection.empty()) {
+        header("PROPERTIES");
+        y += wrapText(ui, x, y, iw, "SELECT SOMETHING IN THE EXPLORER OR CLICK AN OBJECT IN THE VIEW.", theme::dim) + 2 * p;
         const char* help[] = {
-            "EDITOR CONTROLS",
-            "",
-            "RIGHT MOUSE + WASD",
-            "  = FLY CAMERA",
+            "EDITOR CONTROLS", "",
+            "RIGHT MOUSE + WASD = FLY",
             "Q / E = DOWN / UP",
-            "WHEEL = ZOOM",
-            "MIDDLE MOUSE = PAN",
-            "",
-            "CLICK = SELECT OBJECT",
-            "DRAG ARROWS = EDIT",
-            "W / E / R = MOVE/ROTATE/",
-            "  SCALE",
-            "SHIFT WHILE SCALING",
-            "  = ALL AXES",
-            "",
-            "DELETE = DELETE",
+            "WHEEL = ZOOM, MIDDLE = PAN", "",
+            "CLICK = SELECT",
+            "CTRL/SHIFT+CLICK = MULTI",
+            "ALT+CLICK = PART IN MODEL",
+            "W/E/R = MOVE/ROTATE/SCALE", "",
+            "CTRL+G = GROUP AS MODEL",
+            "CTRL+U = UNGROUP",
+            "DRAG IN EXPLORER = MOVE",
+            "RIGHT CLICK = MORE ACTIONS",
+            "F2 = RENAME",
             "CTRL+D = DUPLICATE",
-            "CTRL+Z / Y = UNDO/REDO",
+            "DELETE = DELETE",
+            "CTRL+Z / Y = UNDO / REDO",
+            "CTRL+I = IMPORT .OBJ/IMAGE",
             "CTRL+S = SAVE",
-            "F = FOCUS OBJECT",
-            "F5 = PLAY, ESC = STOP",
+            "F = FOCUS, F5 = PLAY",
         };
         for (const char* l : help) {
             ui.label(x, y, l, l == help[0] ? theme::accent : theme::dim);
@@ -740,117 +1355,325 @@ void Editor::drawInspector() {
         return;
     }
 
+    int id = primary();
+    if (id == WORKSPACE) {
+        header("WORKSPACE");
+        float labelW = ui.textW("POSITION") + 5 * s;
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, "GRAVITY", theme::dim);
+        if (ui.dragFloat("gravity", x + labelW, y, iw - labelW, rh, scene.gravity, 0.1f, 1)) scene.gravity = clampf(scene.gravity, 0, 200);
+        y += rh + 2 * p;
+        int live = 0;
+        for (const Entity& e : scene.entities) if (e.live) ++live;
+        y += wrapText(ui, x, y, iw, "THE 3D WORLD. EVERYTHING INSIDE WORKSPACE IS DRAWN AND TAKES PART IN THE GAME.", theme::dim) + p;
+        ui.label(x, y, ("OBJECTS: " + std::to_string(live)).c_str(), theme::text);
+        return;
+    }
+    if (id == LIGHTING) {
+        header("LIGHTING");
+        drawLightingProperties(x, y, iw);
+        return;
+    }
+    if (id == GAMESTORAGE) {
+        header("GAMESTORAGE");
+        int n = 0;
+        for (const Entity& e : scene.entities) if (scene.rootService(e.id) == GAMESTORAGE) ++n;
+        y += wrapText(ui, x, y, iw, "OBJECTS HERE ARE KEPT OUT OF THE WORLD: THEY ARE NOT DRAWN AND DON'T COLLIDE. "
+                                    "SCRIPTS WILL BE ABLE TO MOVE THEM INTO WORKSPACE (E.G. TO SPAWN THEM).", theme::dim) + p;
+        y += wrapText(ui, x, y, iw, "DRAG OBJECTS HERE IN THE EXPLORER, OR RIGHT CLICK > MOVE TO GAMESTORAGE.", theme::dim) + p;
+        ui.label(x, y, ("OBJECTS: " + std::to_string(n)).c_str(), theme::text);
+        return;
+    }
+
+    std::vector<int> roots = selectionRoots(scene, selection);
+    if (selection.size() > 1) {
+        header("PROPERTIES");
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%d OBJECTS SELECTED", (int)selection.size());
+        ui.label(x, y, buf, theme::text);
+        y += rh + p;
+        float bw = (iw - p) / 2;
+        if (ui.button("mgroup", x, y, bw, rh, "GROUP")) groupSelected(Kind::Model);
+        if (ui.button("mfolder", x + bw + p, y, bw, rh, "AS FOLDER")) groupSelected(Kind::Folder);
+        y += rh + p;
+        if (ui.button("mdup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
+        if (ui.button("mdel", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) { deleteSelected(); return; }
+        y += rh + 2 * p;
+        wrapText(ui, x, y, iw, "THE GIZMO MOVES, TURNS (AROUND Y) AND SCALES ALL SELECTED OBJECTS TOGETHER.", theme::dim);
+        return;
+    }
+
+    Entity* e = scene.find(id);
+    if (!e) return;
+    std::string kind = kindName(e->kind);
+    if (e->kind == Kind::Part && e->shape == Shape::Spawn) kind = "PLAYER START";
+    header(kind);
     unsigned saved = ui.idState();
     ui.pushId(e->id);
+    drawEntityProperties(*e, x, y, iw);
+    ui.popId(saved);
+}
 
-    ui.rect(x0, y0, w, rh, theme::header);
-    ui.label(x, y0 + (rh - ui.textH()) * 0.5f, "OBJECT PROPERTIES", theme::text);
-    y = y0 + rh + p;
-
-    auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, t, theme::dim); };
+void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
+    float s = ui.s;
+    float p = ui.pad();
+    float rh = ui.rowH();
+    float labelW = ui.textW("POSITION") + 5 * s;
     float fx = x + labelW, fw = iw - labelW;
+    int id = e0.id;
+    auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, t, theme::dim); };
+    const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
 
     rowLabel("NAME");
-    ui.textField("name", fx, y, fw, rh, e->name);
+    ui.textField("name", fx, y, fw, rh, e0.name);
+    y += rh + p;
+    rowLabel("PARENT");
+    ui.label(fx + p, y + (rh - ui.textH()) * 0.5f, displayName(e0.parent).c_str(), theme::text);
     y += rh + p;
 
-    rowLabel("SHAPE");
-    if (e->shape == Shape::Spawn) {
-        ui.labelCentered(fx, y, fw, rh, shapeName(e->shape), theme::play);
-    } else {
-        int sh = (int)e->shape;
-        int n = (int)Shape::Spawn; // spawn can't be chosen in the shape switcher
-        if (ui.button("sh<", fx, y, rh, rh, "<")) e->shape = (Shape)((sh + n - 1) % n);
-        ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, shapeName(e->shape));
-        if (ui.button("sh>", fx + fw - rh, y, rh, rh, ">")) e->shape = (Shape)((sh + 1) % n);
-    }
-    y += rh + 2 * p;
-
-    const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
-    auto vecRow = [&](const char* label, const char* id, vec3& v, float speed, int dec, float minV) {
+    auto vecRow = [&](const char* label, const char* idp, vec3& v, float speed, int dec, float minV) {
         rowLabel(label);
         float cw = (fw - 2 * s) / 3;
+        bool changed = false;
         for (int a = 0; a < 3; ++a) {
             char fid[24];
-            std::snprintf(fid, sizeof(fid), "%s%d", id, a);
+            std::snprintf(fid, sizeof(fid), "%s%d", idp, a);
             float& f = (&v.x)[a];
-            if (ui.dragFloat(fid, fx + a * (cw + s), y, cw, rh, f, speed, dec, &axisCol[a]) && f < minV) f = minV;
+            if (ui.dragFloat(fid, fx + a * (cw + s), y, cw, rh, f, speed, dec, &axisCol[a])) {
+                changed = true;
+                if (f < minV) f = minV;
+            }
         }
         y += rh + p;
+        return changed;
     };
-    vecRow("POSITION", "pos", e->pos, 0.02f, 2, -1e9f);
-    vecRow("ROTATION", "rot", e->rot, 0.5f, 0, -1e9f);
-    vecRow("SCALE", "scl", e->scale, 0.02f, 2, 0.01f);
-    y += p;
+    auto colorEditor = [&](vec3& c) {
+        rowLabel("COLOR");
+        ui.rect(fx, y, fw, rh, c);
+        ui.outline(fx, y, fw, rh, theme::bgDark, s * 0.5f);
+        y += rh + p;
+        const char* ch[3] = {"R", "G", "B"};
+        for (int k = 0; k < 3; ++k) {
+            ui.label(x + 2 * s, y + (rh * 0.8f - ui.textH()) * 0.5f, ch[k], axisCol[k]);
+            char sid[8];
+            std::snprintf(sid, sizeof(sid), "col%d", k);
+            ui.slider(sid, fx, y, fw, rh * 0.8f, (&c.x)[k], 0, 1, axisCol[k]);
+            y += rh * 0.8f + s * 1.5f;
+        }
+        static const vec3 palette[10] = {
+            {0.92f, 0.92f, 0.92f}, {0.20f, 0.20f, 0.22f}, {0.85f, 0.25f, 0.22f}, {0.95f, 0.55f, 0.15f},
+            {0.97f, 0.85f, 0.25f}, {0.35f, 0.75f, 0.30f}, {0.25f, 0.55f, 0.95f}, {0.60f, 0.35f, 0.85f},
+            {0.70f, 0.50f, 0.32f}, {0.55f, 0.58f, 0.62f}};
+        float sw = (fw - 9 * s) / 10;
+        for (int i = 0; i < 10; ++i) {
+            char pid[8];
+            std::snprintf(pid, sizeof(pid), "pal%d", i);
+            if (ui.button(pid, fx + i * (sw + s), y, sw, sw, "", false, &palette[i])) c = palette[i];
+        }
+        y += sw + 2 * p;
+    };
+    auto cycle = [&](const char* label, const char* idp, const std::string& text, int& dir) {
+        rowLabel(label);
+        dir = 0;
+        std::string l = std::string(idp) + "<", r = std::string(idp) + ">";
+        if (ui.button(l.c_str(), fx, y, rh, rh, "<")) dir = -1;
+        ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, text.c_str());
+        if (ui.button(r.c_str(), fx + fw - rh, y, rh, rh, ">")) dir = 1;
+        y += rh + p;
+    };
 
-    // color
-    rowLabel("COLOR");
-    ui.rect(fx, y, fw, rh, e->color);
-    ui.outline(fx, y, fw, rh, theme::bgDark, s * 0.5f);
-    y += rh + p;
-    const char* ch[3] = {"R", "G", "B"};
-    for (int c = 0; c < 3; ++c) {
-        ui.label(x + 2 * s, y + (rh - ui.textH()) * 0.5f, ch[c], axisCol[c]);
-        char sid[8];
-        std::snprintf(sid, sizeof(sid), "col%d", c);
-        ui.slider(sid, fx, y, fw, rh * 0.8f, (&e->color.x)[c], 0, 1, axisCol[c]);
-        y += rh * 0.8f + s * 1.5f;
+    // --- groups
+    if (e0.isGroup()) {
+        std::vector<int> all;
+        scene.descendants(id, all);
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, ("CONTAINS " + std::to_string(all.size()) + " OBJECTS").c_str(), theme::text);
+        y += rh + p;
+        AABB b;
+        if (e0.kind == Kind::Model && selectionBounds(b)) {
+            // moving the pivot moves everything inside
+            vec3 c = (b.min + b.max) * 0.5f, v = c;
+            if (vecRow("PIVOT", "piv", v, 0.02f, 2, -1e9f)) {
+                vec3 d = v - c;
+                for (int k : all) {
+                    Entity* ch = scene.find(k);
+                    if (ch && ch->hasTransform()) ch->pos += d;
+                }
+            }
+        }
+        y += p;
+        y += wrapText(ui, x, y, iw, e0.kind == Kind::Model
+                          ? "A MODEL GROUPS OBJECTS INTO ONE THING: CLICKING ANY PART IN THE VIEW SELECTS THE WHOLE MODEL."
+                          : "A FOLDER ONLY ORGANIZES THE EXPLORER. PARTS INSIDE ARE STILL SELECTED ONE BY ONE.", theme::dim) + p;
+        float bw = (iw - p) / 2;
+        if (ui.button("ungroup", x, y, iw, rh, "UNGROUP")) { ungroupSelected(); return; }
+        y += rh + p;
+        if (ui.button("dup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
+        if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) deleteSelected();
+        return;
     }
-    // quick palette
-    static const vec3 palette[10] = {
-        {0.92f, 0.92f, 0.92f}, {0.20f, 0.20f, 0.22f}, {0.85f, 0.25f, 0.22f}, {0.95f, 0.55f, 0.15f},
-        {0.97f, 0.85f, 0.25f}, {0.35f, 0.75f, 0.30f}, {0.25f, 0.55f, 0.95f}, {0.60f, 0.35f, 0.85f},
-        {0.70f, 0.50f, 0.32f}, {0.55f, 0.58f, 0.62f}};
-    float sw = (fw - 9 * s) / 10;
-    for (int i = 0; i < 10; ++i) {
-        float sx = fx + i * (sw + s);
-        char pid[8];
-        std::snprintf(pid, sizeof(pid), "pal%d", i);
-        if (ui.button(pid, sx, y, sw, sw, "", false, &palette[i])) e->color = palette[i];
+
+    // --- lights
+    if (e0.kind == Kind::Light) {
+        vecRow("POSITION", "pos", e0.pos, 0.02f, 2, -1e9f);
+        y += p;
+        colorEditor(scene.find(id)->color);
+        Entity& e = *scene.find(id);
+        rowLabel("BRIGHTNESS");
+        if (ui.dragFloat("bright", fx, y, fw, rh, e.brightness, 0.02f, 2)) e.brightness = clampf(e.brightness, 0, 50);
+        y += rh + p;
+        rowLabel("RANGE");
+        if (ui.dragFloat("range", fx, y, fw, rh, e.range, 0.05f, 1)) e.range = clampf(e.range, 0.5f, 200);
+        y += rh + p;
+        ui.checkbox("vis", x, y, iw, "ENABLED", e.visible);
+        y += rh + 2 * p;
+        y += wrapText(ui, x, y, iw, "A POINT LIGHT. THE CUBE IS ONLY SHOWN IN THE EDITOR - IN THE GAME YOU SEE JUST ITS LIGHT.", theme::dim) + p;
+        float bw = (iw - p) / 2;
+        if (ui.button("dup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
+        if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) deleteSelected();
+        return;
     }
-    y += sw + 2 * p;
+
+    // --- parts and mesh parts
+    bool spawn = e0.kind == Kind::Part && e0.shape == Shape::Spawn;
+    if (e0.kind == Kind::Part) {
+        if (spawn) {
+            rowLabel("SHAPE");
+            ui.labelCentered(fx, y, fw, rh, shapeName(e0.shape), theme::play);
+            y += rh + p;
+        } else {
+            int dir;
+            cycle("SHAPE", "sh", shapeName(e0.shape), dir);
+            int n = (int)Shape::Spawn;  // spawn can't be chosen in the shape switcher
+            if (dir) scene.find(id)->shape = (Shape)(((int)e0.shape + n + dir) % n);
+        }
+    } else {
+        rowLabel("MESH");
+        const ModelAsset* m = assets::model(e0.mesh);
+        std::string info = assets::fileName(e0.mesh);
+        ui.label(fx + p, y + (rh - ui.textH()) * 0.5f, info.c_str(), m->ok ? theme::text : theme::danger);
+        y += rh;
+        char buf[64];
+        if (m->ok) std::snprintf(buf, sizeof(buf), "%d TRIANGLES", m->triangles);
+        else std::snprintf(buf, sizeof(buf), "FILE NOT FOUND");
+        ui.label(fx + p, y + (rh - ui.textH()) * 0.5f, buf, theme::dim);
+        y += rh + p;
+    }
+    Entity& e = *scene.find(id);
+    vecRow("POSITION", "pos", e.pos, 0.02f, 2, -1e9f);
+    vecRow("ROTATION", "rot", e.rot, 0.5f, 0, -1e9f);
+    vecRow("SCALE", "scl", e.scale, 0.02f, 2, 0.01f);
+    y += p;
+    colorEditor(e.color);
+
+    // texture picker: the images in the project's assets folder
+    if (!spawn) {
+        int dir;
+        std::string tname = e.texture.empty() ? (e.kind == Kind::MeshPart ? "FROM MODEL" : "NONE") : assets::fileName(e.texture);
+        cycle("TEXTURE", "tex", tname, dir);
+        if (dir) {
+            textureList = assets::listTextures();
+            int n = (int)textureList.size() + 1, cur = 0;
+            for (int i = 0; i < (int)textureList.size(); ++i)
+                if (textureList[i] == e.texture) cur = i + 1;
+            cur = (cur + n + dir) % n;
+            e.texture = cur == 0 ? "" : textureList[cur - 1];
+            if (textureList.empty()) status("NO TEXTURES YET - IMPORT AN IMAGE (CTRL+I OR DRAG IT INTO THE WINDOW)");
+        }
+        if (e.kind == Kind::Part) {
+            rowLabel("TILING");
+            if (ui.dragFloat("tiling", fx, y, fw, rh, e.texScale, 0.01f, 2)) e.texScale = clampf(e.texScale, 0.01f, 100);
+            y += rh + p;
+        }
+    }
 
     // toggles
     float half = iw / 2;
-    ui.checkbox("solid", x, y, half, "SOLID", e->solid);
-    ui.checkbox("vis", x + half, y, half, "VISIBLE", e->visible);
+    ui.checkbox("solid", x, y, half, "SOLID", e.solid);
+    ui.checkbox("vis", x + half, y, half, "VISIBLE", e.visible);
     y += rh + s;
-    bool chk = e->checker > 0;
-    ui.checkbox("glow", x, y, half, "GLOW", e->glow);
-    if (ui.checkbox("chk", x + half, y, half, "CHECKER", chk)) e->checker = chk ? 1.0f : 0.0f;
+    bool chk = e.checker > 0;
+    ui.checkbox("glow", x, y, half, "GLOW", e.glow);
+    if (ui.checkbox("chk", x + half, y, half, "CHECKER", chk)) e.checker = chk ? 1.0f : 0.0f;
+    y += rh + s;
+    ui.checkbox("shadow", x, y, iw, "CASTS SHADOW", e.castShadow);
     y += rh + 2 * p;
 
     // behavior
-    rowLabel("BEHAVIOR");
-    {
-        int b = (int)e->behavior, n = (int)Behavior::Count;
-        if (ui.button("bh<", fx, y, rh, rh, "<")) e->behavior = (Behavior)((b + n - 1) % n);
-        ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, behaviorName(e->behavior));
-        if (ui.button("bh>", fx + fw - rh, y, rh, rh, ">")) e->behavior = (Behavior)((b + 1) % n);
+    if (spawn) {
+        y += wrapText(ui, x, y, iw, "PLAYER STARTS HERE. ROTATION Y = FACING.", theme::dim) + p;
+    } else {
+        int dir;
+        cycle("BEHAVIOR", "bh", behaviorName(e.behavior), dir);
+        int n = (int)Behavior::Count;
+        if (dir) e.behavior = (Behavior)(((int)e.behavior + n + dir) % n);
+        const char* desc = "";
+        switch (e.behavior) {
+            case Behavior::None:    desc = "OBJECT STAYS IN PLACE"; break;
+            case Behavior::Rotate:  desc = "SPINS AROUND"; break;
+            case Behavior::Bob:     desc = "FLOATS UP AND DOWN"; break;
+            case Behavior::Collect: desc = "PLAYER CAN PICK IT UP"; break;
+            case Behavior::Lava:    desc = "TOUCH = PLAYER RESTARTS"; break;
+            case Behavior::Goal:    desc = "TOUCH = WIN"; break;
+            default: break;
+        }
+        ui.label(x, y, desc, theme::dim);
+        y += rh + p;
     }
-    y += rh + s;
-    const char* desc = "";
-    switch (e->behavior) {
-        case Behavior::None:    desc = "OBJECT STAYS IN PLACE"; break;
-        case Behavior::Rotate:  desc = "SPINS AROUND"; break;
-        case Behavior::Bob:     desc = "FLOATS UP AND DOWN"; break;
-        case Behavior::Collect: desc = "PLAYER CAN PICK IT UP"; break;
-        case Behavior::Lava:    desc = "TOUCH = PLAYER RESTARTS"; break;
-        case Behavior::Goal:    desc = "TOUCH = WIN"; break;
-        default: break;
-    }
-    if (e->shape == Shape::Spawn) desc = "PLAYER STARTS HERE. ROTATION Y = FACING";
-    ui.label(x, y + s, desc, theme::dim);
-    y += rh + 2 * p;
 
     float bw = (iw - p) / 2;
     if (ui.button("dup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
-    if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) {
-        ui.popId(saved);
-        deleteSelected();
-        return;
-    }
-    ui.popId(saved);
+    if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) deleteSelected();
+}
+
+void Editor::drawLightingProperties(float x, float& y, float iw) {
+    float s = ui.s;
+    float p = ui.pad();
+    float rh = ui.rowH();
+    float labelW = ui.textW("SKY HORIZON") + 5 * s;
+    float fx = x + labelW, fw = iw - labelW;
+    Lighting& l = scene.lighting;
+    const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
+    auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, t, theme::dim); };
+    auto num = [&](const char* label, const char* id, float& v, float speed, int dec, float mn, float mx) {
+        rowLabel(label);
+        if (ui.dragFloat(id, fx, y, fw, rh, v, speed, dec)) v = clampf(v, mn, mx);
+        y += rh + p;
+    };
+    auto color = [&](const char* label, const char* id, vec3& c) {
+        rowLabel(label);
+        float sw = rh;
+        ui.rect(fx, y, sw, rh, c);
+        float cw = (fw - sw - 3 * s) / 3;
+        for (int a = 0; a < 3; ++a) {
+            char fid[24];
+            std::snprintf(fid, sizeof(fid), "%s%d", id, a);
+            float& f = (&c.x)[a];
+            if (ui.dragFloat(fid, fx + sw + s + a * (cw + s), y, cw, rh, f, 0.005f, 2, &axisCol[a])) f = clampf(f, 0, 4);
+        }
+        y += rh + p;
+    };
+
+    rowLabel("PRESET");
+    if (ui.button("lt<", fx, y, rh, rh, "<")) applyPreset(l, (l.preset + PRESET_COUNT - 1) % PRESET_COUNT);
+    ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, presetName(l.preset));
+    if (ui.button("lt>", fx + fw - rh, y, rh, rh, ">")) applyPreset(l, (l.preset + 1) % PRESET_COUNT);
+    y += rh + 2 * p;
+
+    num("SUN HEIGHT", "sunp", l.sunPitch, 0.3f, 0, -10, 90);
+    num("SUN ANGLE", "suny", l.sunYaw, 0.5f, 0, -360, 360);
+    num("SUN POWER", "sunb", l.sunBrightness, 0.01f, 2, 0, 5);
+    color("SUN COLOR", "sunc", l.sunColor);
+    color("AMBIENT", "amb", l.ambient);
+    color("SKY TOP", "skyt", l.skyTop);
+    color("SKY HORIZON", "skyh", l.skyHorizon);
+    color("FOG COLOR", "fogc", l.fogColor);
+    num("FOG", "fogd", l.fogDensity, 0.0002f, 4, 0, 0.5f);
+    y += p;
+    ui.checkbox("shadows", x, y, iw / 2, "SHADOWS", l.shadows);
+    ui.checkbox("disc", x + iw / 2, y, iw / 2, "SUN DISC", l.sunDisc);
+    y += rh + p;
+    num("SHADOW DARK", "shs", l.shadowStrength, 0.005f, 2, 0, 1);
+    y += p;
+    wrapText(ui, x, y, iw, "A PRESET RESETS ALL VALUES. THEN TUNE THEM HERE - THE VIEW UPDATES LIVE.", theme::dim);
 }
 
 void Editor::drawStatusBar() {
@@ -873,6 +1696,7 @@ void Editor::drawStatusBar() {
 
 void Editor::startPlay() {
     if (playing) return;
+    menu.open = false;
     playBackup = scene;
     playing = true;
     gemsTotal = gemsTaken = 0;
@@ -884,9 +1708,9 @@ void Editor::startPlay() {
         e.baseRotY = e.rot.y;
         e.time = 0;
         e.collected = false;
-        if (e.behavior == Behavior::Collect) ++gemsTotal;
+        if (e.live && e.behavior == Behavior::Collect) ++gemsTotal;
     }
-    flashlight = scene.env.preset == 2;
+    flashlight = scene.lighting.preset == 2;
     respawn();
     plat::setMouseLocked(true);
     gizmoDrag = -1;
@@ -903,6 +1727,7 @@ void Editor::stopPlay() {
 
 void Editor::respawn() {
     player = Player();
+    player.gravity = scene.gravity;
     const Entity* sp = scene.spawn();
     if (sp) {
         player.pos = sp->pos - vec3(0, sp->scale.y * 0.5f, 0) + vec3(0, 0.01f, 0);
@@ -935,6 +1760,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
 
     // object behavior
     for (Entity& e : scene.entities) {
+        if (!e.live) continue;
         e.time += dt;
         switch (e.behavior) {
             case Behavior::Rotate: e.rot.y = e.baseRotY + e.time * 90.0f; break;
@@ -962,7 +1788,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     AABB grow{pb.min - vec3(0.08f, 0.08f, 0.08f), pb.max + vec3(0.08f, 0.08f, 0.08f)};
     vec3 center = player.pos + vec3(0, 0.9f, 0);
     for (Entity& e : scene.entities) {
-        if (e.collected) continue;
+        if (e.collected || !e.live || !e.isGeometry()) continue;
         if (e.behavior == Behavior::Collect) {
             float r = std::fmax(e.scale.x, std::fmax(e.scale.y, e.scale.z)) * 0.5f;
             if (length(e.pos - center) < 0.95f + r) {
@@ -989,7 +1815,6 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
 }
 
 void Editor::drawPlayHud(const plat::Input& in) {
-    (void)in;
     ui.begin(renderer, in, winW, winH);
     float s = ui.s;
     float cx = winW * 0.5f, cy = winH * 0.5f;
@@ -1007,13 +1832,9 @@ void Editor::drawPlayHud(const plat::Input& in) {
         ui.rect(8 * s, 8 * s, ui.textW(buf) + 10 * s, 13 * s, {0, 0, 0}, 0.45f);
         ui.label(13 * s, 11 * s, buf, {0.6f, 1.0f, 1.0f});
     }
-    if (!standalone) {
-        const char* t = "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART";
-        ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
-    } else {
-        const char* t = "ESC = QUIT   F = FLASHLIGHT   R = RESTART";
-        ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
-    }
+    const char* t = standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART"
+                               : "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART";
+    ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
     if (msgTime > 0 && !playMsg.empty()) {
         float big = s * 3;
         float a = clampf(msgTime, 0, 1);
@@ -1024,8 +1845,12 @@ void Editor::drawPlayHud(const plat::Input& in) {
 }
 
 bool Editor::gizmoScreen(int axis, float& cx, float& cy, float& tx, float& ty) {
-    Entity* e = selected();
-    if (!e) return false;
-    return worldToScreen(e->pos, cx, cy) &&
-           worldToScreen(e->pos + gizmoAxis(*e, axis) * gizmoSize(*e) * 0.85f, tx, ty);
+    std::vector<int> ids;
+    vec3 pivot;
+    bool single = false;
+    transformTargets(ids, pivot, single);
+    if (ids.empty()) return false;
+    const Entity* e = scene.find(ids[0]);
+    return worldToScreen(pivot, cx, cy) &&
+           worldToScreen(pivot + gizmoAxis(axis, single, e) * gizmoSize(pivot) * 0.85f, tx, ty);
 }

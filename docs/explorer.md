@@ -1,0 +1,92 @@
+# Explorer and the scene tree
+
+The Explorer shows the scene as a tree. Every object has exactly one **Parent**: either one of the three services, or another object.
+
+```
+Workspace              <- the 3D world
+├── Ground
+├── Player Start 1
+├── Crates             <- a Model
+│   ├── Crate 1
+│   └── Crate 2
+├── Crystals           <- a Folder
+│   ├── Crystal
+│   └── Crystal
+└── Lamp               <- a Light
+Lighting               <- global light settings (no children)
+GameStorage            <- kept out of the world
+└── Spare Crate
+```
+
+## Services
+
+Services are the three fixed top-level entries. They can't be deleted, renamed or moved.
+
+| Service | Purpose | Children |
+|---|---|---|
+| **Workspace** | The 3D world. Everything inside it (at any depth) is drawn, lit, collides and runs its behavior in play mode. | Any objects |
+| **Lighting** | Global lighting: sun, sky, fog and shadows. Select it to edit its properties. | None |
+| **GameStorage** | Storage outside the world. Objects here are saved with the scene but are not drawn, don't collide and don't emit light. Scripts will be able to move them into Workspace. | Any objects |
+
+An object is **in the world** when Workspace is somewhere above it. Objects in GameStorage are shown dimmed in the Explorer.
+
+## Models and Folders
+
+Both group other objects. The difference is how they behave in the viewport:
+
+| | Model | Folder |
+|---|---|---|
+| Clicking a child in the viewport | Selects the **whole Model** (`Alt`+click selects the child) | Selects the child |
+| Selection box | Blue box around everything inside | Blue box around everything inside |
+| Gizmo | Moves / rotates / scales all children together | Same, when the Folder is selected in the Explorer |
+| Typical use | One "thing" built from several parts: a house, a car, a tree | Organizing: "Crystals", "Lights", "Level 2" |
+
+A **Model** has a **Pivot** property in Properties. Changing it moves every child.
+
+Groups have no position of their own. Children keep their world positions, so moving an object into or out of a group never moves it in the world.
+
+Create groups with **MODEL** / **FOLDER** in Insert, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
+
+## Working with the tree
+
+| Action | How |
+|---|---|
+| Expand / collapse | Click the small triangle |
+| Select | Click a row (`Ctrl` = add, `Shift` = range) |
+| Rename | Double-click a row, press `F2`, or edit **Name** in Properties |
+| Move into another object | **Drag** rows onto the new parent (a service, Model, Folder or any object) |
+| Context menu | **Right-click** a row |
+
+### Context menu
+
+| Item | Action |
+|---|---|
+| INSERT PART / LIGHT / MODEL / FOLDER | Adds a new object inside (or next to) the clicked row |
+| DUPLICATE | Copies the object with everything inside it |
+| RENAME | Starts editing the name |
+| GROUP | Groups the selection into a Model |
+| GROUP AS FOLDER | Groups the selection into a Folder |
+| UNGROUP | Dissolves a Model or Folder |
+| MOVE TO GAMESTORAGE / MOVE TO WORKSPACE | Takes the object out of the world, or puts it back |
+| DELETE | Deletes the object with everything inside it |
+
+Right-clicking **Lighting** offers the four lighting presets.
+
+### Rules
+
+- An object can't be moved inside itself or inside one of its own children.
+- Lighting can't hold objects.
+- There can be only one player start. Duplicating it does nothing.
+- Deleting or duplicating an object always includes everything inside it.
+
+## GameStorage in practice
+
+GameStorage is for things that exist in the game but shouldn't be in the world yet:
+
+- enemies or items that will be spawned later,
+- alternative versions of a level piece,
+- objects you want to keep but hide while building.
+
+Moving an object to GameStorage removes it from the world immediately (and from play mode). Moving it back to Workspace restores it exactly where it was.
+
+Scripts are not part of the engine yet. When they are, moving an object between GameStorage and Workspace will be done by changing its `Parent`. See [Scripting (planned)](scripting.md).

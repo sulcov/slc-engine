@@ -3,6 +3,7 @@
 #include "renderer.h"
 #include "platform.h"
 #include <string>
+#include <unordered_map>
 
 namespace theme {
 const vec3 bg       {0.16f, 0.17f, 0.19f};
@@ -57,6 +58,20 @@ public:
     void pushId(int n) { idSeed = idSeed * 31u + (unsigned)n + 7u; }
     void popId(unsigned saved) { idSeed = saved; }
     unsigned idState() const { return idSeed; }
+    // a rectangle (e.g. an open menu) that blocks the widgets drawn under it
+    void setBlock(float x, float y, float w, float h) { blockOn = true; bX = x; bY = y; bW = w; bH = h; }
+    void clearBlock() { blockOn = false; }
+    // start editing a text field on its next draw (e.g. F2 = rename)
+    void requestFocus(const char* id) { pendingFocus = id; }
+    // last drawn rectangle of a widget, by its id (used by the automatic test)
+    struct Rect { float x, y, w, h; };
+    void record(const std::string& id, float x, float y, float w, float h) { rects[id] = {x, y, w, h}; }
+    bool rectOf(const std::string& id, Rect& r) const {
+        auto it = rects.find(id);
+        if (it == rects.end()) return false;
+        r = it->second;
+        return true;
+    }
     void setClip(float x, float y, float w, float h);
     void clearClip();
     bool clipped(float y, float h) const { return clipOn && (y + h < clipY || y > clipY + clipH); }
@@ -80,6 +95,10 @@ private:
     bool     dragged = false;
     unsigned idSeed = 0;
     bool     clipOn = false;
+    bool     blockOn = false;
+    float    bX = 0, bY = 0, bW = 0, bH = 0;
+    std::string pendingFocus;
+    std::unordered_map<std::string, Rect> rects;
     float    clipX = 0, clipY = 0, clipW = 0, clipH = 0;
     double   blink = 0;
 };

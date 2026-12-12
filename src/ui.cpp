@@ -30,6 +30,7 @@ void UI::end() {
 }
 
 bool UI::mouseIn(float x, float y, float w, float h) const {
+    if (blockOn && mx >= bX && mx < bX + bW && my >= bY && my < bY + bH) return false;
     if (clipOn && (mx < clipX || mx > clipX + clipW || my < clipY || my > clipY + clipH)) return false;
     return mx >= x && mx < x + w && my >= y && my < y + h;
 }
@@ -66,6 +67,7 @@ void UI::labelCentered(float x, float y, float w, float h, const char* t, const 
 bool UI::button(const char* idStr, float x, float y, float w, float h, const char* text,
                 bool highlighted, const vec3* color) {
     unsigned id = makeId(idStr);
+    record(idStr, x, y, w, h);
     bool over = mouseIn(x, y, w, h);
     bool clicked = false;
     if (over) hot = id;
@@ -83,6 +85,7 @@ bool UI::button(const char* idStr, float x, float y, float w, float h, const cha
 
 bool UI::selectable(const char* idStr, float x, float y, float w, float h, const char* text, bool selected) {
     unsigned id = makeId(idStr);
+    record(idStr, x, y, w, h);
     bool over = mouseIn(x, y, w, h);
     bool clicked = false;
     if (over) hot = id;
@@ -96,6 +99,7 @@ bool UI::selectable(const char* idStr, float x, float y, float w, float h, const
 bool UI::checkbox(const char* idStr, float x, float y, float w, const char* text, bool& v) {
     unsigned id = makeId(idStr);
     float h = rowH();
+    record(idStr, x, y, w, h);
     bool over = mouseIn(x, y, w, h);
     bool changed = false;
     if (over) hot = id;
@@ -149,6 +153,7 @@ void UI::drawEditBox(float x, float y, float w, float h) {
 bool UI::dragFloat(const char* idStr, float x, float y, float w, float h, float& v, float speed,
                    int decimals, const vec3* stripe) {
     unsigned id = makeId(idStr);
+    record(idStr, x, y, w, h);
     bool over = mouseIn(x, y, w, h);
     bool changed = false;
     if (over) hot = id;
@@ -208,6 +213,7 @@ bool UI::dragFloat(const char* idStr, float x, float y, float w, float h, float&
 bool UI::slider(const char* idStr, float x, float y, float w, float h, float& v, float mn, float mx_,
                 const vec3& fill) {
     unsigned id = makeId(idStr);
+    record(idStr, x, y, w, h);
     bool over = mouseIn(x, y, w, h);
     bool changed = false;
     if (over) hot = id;
@@ -228,8 +234,13 @@ bool UI::slider(const char* idStr, float x, float y, float w, float h, float& v,
 
 bool UI::textField(const char* idStr, float x, float y, float w, float h, std::string& v) {
     unsigned id = makeId(idStr);
+    record(idStr, x, y, w, h);
     bool over = mouseIn(x, y, w, h);
     if (over) hot = id;
+    if (!pendingFocus.empty() && pendingFocus == idStr) {
+        pendingFocus.clear();
+        beginTextEdit(id, v);
+    }
     if (focus == id) {
         focusSeen = true;
         editText();

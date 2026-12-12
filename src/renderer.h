@@ -3,11 +3,14 @@
 #include "gl.h"
 #include "kmath.h"
 #include <vector>
+#include <string>
+#include <unordered_map>
 
 struct Vertex {
-    vec3 pos;
-    vec3 normal;
-    vec3 color;
+    vec3  pos;
+    vec3  normal;
+    vec3  color;
+    float u = 0, v = 0;   // texture coordinates
 };
 
 struct Mesh {
@@ -35,6 +38,14 @@ struct Camera {
     vec3 right() const { return {std::cos(yaw), 0, std::sin(yaw)}; }
 };
 
+struct PointLight {
+    vec3  pos;
+    vec3  color;          // color * brightness
+    float range = 10.0f;
+};
+
+constexpr int MAX_POINT_LIGHTS = 16;
+
 struct Light {
     vec3 sunDir     = normalize(vec3(0.4f, 0.8f, 0.3f)); // direction TO the sun
     vec3 sunColor   = {1.0f, 0.95f, 0.85f};
@@ -45,6 +56,9 @@ struct Light {
     float fogDensity = 0.012f;
     bool  flashlight = false;
     bool  sunDisc = true;
+    bool  shadows = true;
+    float shadowStrength = 0.85f;           // 0 = no darkening, 1 = full shadow
+    std::vector<PointLight> points;        // the closest MAX_POINT_LIGHTS are used
 };
 
 struct DrawParams {
@@ -52,6 +66,10 @@ struct DrawParams {
     float checker = 0.0f;   // 0 = no checker, otherwise tiles per meter
     float emissive = 0.0f;  // 1 = glows (not affected by lighting)
     float alpha = 1.0f;
+    GLuint tex = 0;         // texture (0 = none)
+    int   texMode = 0;      // 0 none, 1 mesh UVs, 2 box mapping (tiles per meter)
+    float texScale = 1.0f;  // box mapping: tiles per meter
+    vec3  objScale{1, 1, 1};
 };
 
 struct LineVert {
@@ -65,6 +83,16 @@ public:
     void shutdown();
 
     void clear(int winW, int winH, const vec3& color);
+
+    // sun shadows: render every shadow caster between begin and end, before begin3D
+    void beginShadowPass(const Camera& cam, const Light& light);
+    void shadowMesh(const Mesh& mesh, const mat4& model);
+    void endShadowPass();
+
+    // textures loaded from image files (PNG, JPG, BMP, TGA), cached by path
+    GLuint texture(const std::string& path);
+    void   releaseTextures();
+
     // 3D into a window rectangle (x, y = top-left corner in pixels)
     void begin3D(int x, int y, int w, int h, int winH, const Camera& cam, const Light& light);
     void drawSky();
@@ -86,6 +114,15 @@ private:
     GLint uModel = -1, uNormalMat = -1, uViewProj = -1, uCamPos = -1, uSunDir = -1, uSunColor = -1, uAmbient = -1;
     GLint uFogColor = -1, uFogDensity = -1, uTint = -1, uChecker = -1, uEmissive = -1, uAlpha = -1;
     GLint uFlashOn = -1, uFlashDir = -1;
+    GLint uShadowOn = -1, uShadowMap = -1, uLightVP = -1, uShadowStrength = -1, uShadowTexel = -1;
+    GLint uPointCount = -1, uPointPos = -1, uPointColor = -1, uPointRange = -1;
+    GLint uTex = -1, uTexMode = -1, uTexScale = -1, uObjScale = -1;
+    GLuint shadowProg = 0, shadowFbo = 0, shadowTex = 0;
+    GLint uShadowVP = -1, uShadowModel = -1;
+    int   shadowSize = 2048;
+    bool  shadowReady = false;
+    mat4  lightVP = mat4::identity();
+    std::unordered_map<std::string, GLuint> textures;
     GLint uSkyInvVP = -1, uSkyTop = -1, uSkyHorizon = -1, uSkySun = -1, uSkyCam = -1, uSkyDisc = -1;
     GLint uUiRect = -1, uUiColor = -1;
     GLint uLineVP = -1;

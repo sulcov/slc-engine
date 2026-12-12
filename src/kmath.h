@@ -102,6 +102,16 @@ struct mat4 {
         r.m[14] = (2.0f * zFar * zNear) / (zNear - zFar);
         return r;
     }
+    static mat4 ortho(float l, float r, float b, float t, float n, float f) {
+        mat4 m = identity();
+        m.m[0] = 2.0f / (r - l);
+        m.m[5] = 2.0f / (t - b);
+        m.m[10] = -2.0f / (f - n);
+        m.m[12] = -(r + l) / (r - l);
+        m.m[13] = -(t + b) / (t - b);
+        m.m[14] = -(f + n) / (f - n);
+        return m;
+    }
     static mat4 lookAt(const vec3& eye, const vec3& target, const vec3& up) {
         vec3 f = normalize(target - eye);
         vec3 s = normalize(cross(f, up));

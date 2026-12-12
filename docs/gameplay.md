@@ -1,0 +1,64 @@
+# Play mode and gameplay
+
+Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
+
+## Player controls
+
+| Input | Action |
+|---|---|
+| `W` `A` `S` `D` | Walk |
+| Mouse | Look around |
+| `Space` | Jump |
+| `Shift` | Sprint |
+| `C` or `Ctrl` | Crouch |
+| `F` | Flashlight on / off |
+| `R` | Restart: back to the start, crystals reset |
+| `Esc` | Back to the editor (or quit, in standalone mode) |
+
+If the window loses focus, the mouse is released. Click to continue.
+
+## The player
+
+| Value | Amount |
+|---|---|
+| Size | 0.6 m wide, 1.75 m tall, eyes at 1.62 m (1.0 m crouched) |
+| Walk / sprint / crouch speed | 5 / 8.5 / 2.5 m/s |
+| Jump | 7 m/s upwards (about 1.2 m high with the default gravity) |
+| Gravity | Workspace **Gravity**, 20 m/s² by default |
+| Step height | Climbs steps up to 0.55 m without jumping |
+
+The player starts at the **player start** (the green START object). Its **Rotation Y** sets the facing direction, shown in the editor by a green arrow. Without a player start, the player begins at (0, 2, 0).
+
+Falling below −40 m respawns the player.
+
+### Collisions
+
+- The player collides with every **Solid** Part and MeshPart in Workspace, including invisible ones.
+- Collisions use axis-aligned boxes. A rotated part collides as the box that encloses it.
+- **Ramps** are walkable slopes. Rotate them around Y only.
+- Spheres, cylinders and pyramids collide as their bounding box.
+
+## Behaviors
+
+Every Part and MeshPart has a **Behavior** that runs in play mode:
+
+| Behavior | What happens |
+|---|---|
+| **None** | Stays in place |
+| **Spin** | Turns around its Y axis at 90° per second |
+| **Bob** | Floats up and down by ±0.5 m |
+| **Collectible** | Spins and bobs. Touching it collects it. The HUD shows `CRYSTALS n/total`, and "ALL COLLECTED!" appears when all are taken. |
+| **Lava (restart)** | Touching it sends the player back to the start |
+| **Goal (win)** | Touching it shows "YOU WIN!" |
+
+Behaviors only run for objects in Workspace.
+
+## Standalone game
+
+To run a scene as a game without the editor:
+
+```
+SLCEngine.exe --play level1.slc
+```
+
+The game starts immediately. `Esc` quits. You can create a Windows shortcut with this command line to give a level to friends: send them the exe, the `.slc` file and the `assets` folder.

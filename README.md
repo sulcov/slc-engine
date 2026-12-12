@@ -1,8 +1,8 @@
 # SLC Engine
 
-A 3D game engine with a Unity-style scene editor, written from scratch in C++17 and OpenGL 3.3 — no third-party libraries.
+A 3D game engine with a Roblox Studio–style editor, written from scratch in C++17 and OpenGL 3.3.
 
-Build levels in the editor, then press **Play** and walk through them in first person.
+Build worlds in the editor, organize them in the Explorer, light them, import your own models and textures, then press **Play** and walk through them in first person.
 
 [![Build](https://github.com/sulcov/slc-engine/actions/workflows/build.yml/badge.svg)](https://github.com/sulcov/slc-engine/actions/workflows/build.yml)
 
@@ -12,56 +12,69 @@ Grab the latest `SLCEngine.exe` from the [**Releases**](https://github.com/sulco
 
 > Windows may show *"Windows protected your PC"* the first time, because the exe isn't code-signed. Click **More info → Run anyway**.
 
+## Documentation
+
+The full documentation is in [`docs/`](docs/README.md):
+[Getting started](docs/getting-started.md) ·
+[Editor](docs/editor.md) ·
+[Explorer](docs/explorer.md) ·
+[Object reference](docs/objects.md) ·
+[Lighting](docs/lighting.md) ·
+[Assets](docs/assets.md) ·
+[Gameplay](docs/gameplay.md) ·
+[Scene format](docs/scene-format.md) ·
+[Scripting (planned)](docs/scripting.md) ·
+[Architecture](docs/architecture.md)
+
 ## Features
 
 ### Editor
-- **Add Object** – cube, sphere, cylinder, pyramid, ramp, player start, crystal, lava and goal
-- **Hierarchy** – every object in the scene; click to select
-- **Object Properties** – name, shape, position, rotation, scale, color, solid, visible, glow, checker and behavior
-- **Gizmos** – move, rotate and scale objects right in the viewport, with snapping
-- **Undo / redo**, duplicate and delete
-- **Environments** – day, sunset, night and fog
-- **Save / open** scenes as `.slc` files
+- **Explorer** with a scene tree like Roblox Studio:
+  - **Workspace**: the 3D world
+  - **Lighting**: sun, sky, fog and shadows
+  - **GameStorage**: objects kept out of the world, ready to be spawned
+- **Models and Folders** to group objects. Drag and drop in the Explorer, plus a right-click menu.
+- **Properties** panel for everything: transform, color, texture, collisions, behavior, light settings.
+- **Multi-select** (`Ctrl`/`Shift` + click). Gizmos move, rotate and scale the whole selection.
+- **Move / rotate / scale gizmos** with snapping.
+- **Import** `.obj` models and PNG/JPG/BMP/TGA textures with a button or by dragging files into the window.
+- **Undo / redo**, duplicate, group, rename. Scenes are saved as readable `.slc` text files.
+
+### Graphics
+- **Sun shadows** (shadow mapping with soft edges)
+- **Point lights**: shown as small cubes in the editor, only their light in the game
+- **Textures** on any object, with box mapping and adjustable tiling for parts and UV mapping for models
+- Sky gradient, fog, glowing materials, flashlight
+- Day, sunset, night and fog presets, every value adjustable
 
 ### Play mode
 - First-person walking, sprinting, jumping and crouching
 - Collisions, stairs and ramps
 - Behaviors: spinning, bobbing, collectible crystals, lava (restart) and goal (win)
-- Flashlight
 
-## Controls
+## Controls (short version)
 
-### Editor
-
-| Input | Action |
+| Editor | |
 |---|---|
 | Right mouse + `WASD` | Fly the camera |
-| `Q` / `E` | Down / up |
-| Mouse wheel | Zoom |
-| Middle mouse | Pan |
-| Left click | Select object |
-| Drag gizmo arrows | Edit object |
-| `W` / `E` / `R` | Move / rotate / scale tool |
-| `Shift` while scaling | Scale all axes |
-| `Delete` | Delete object |
-| `Ctrl+D` | Duplicate |
+| Click / `Ctrl`+click | Select / multi-select |
+| `W` / `E` / `R` | Move / rotate / scale |
+| `Ctrl+G` / `Ctrl+U` | Group / ungroup |
+| `Ctrl+D`, `Delete`, `F2` | Duplicate, delete, rename |
+| `Ctrl+I` | Import |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+S` | Save |
-| `F` | Focus selected object |
 | `F5` | Play |
 
-### Play mode
-
-| Input | Action |
+| Play mode | |
 |---|---|
-| `WASD` | Walk |
-| Mouse | Look around |
-| `Space` | Jump |
-| `Shift` | Sprint |
-| `C` / `Ctrl` | Crouch |
+| `WASD`, mouse | Walk, look |
+| `Space` / `Shift` / `C` | Jump / sprint / crouch |
 | `F` | Flashlight |
 | `R` | Restart |
 | `Esc` | Back to the editor |
+
+All shortcuts are listed in the [Editor docs](docs/editor.md).
 
 ## Running a scene without the editor
 
@@ -84,20 +97,9 @@ cmake --build build --config Release
 
 On Linux you need the X11 development package (`libx11-dev`).
 
-## Project structure
+## Third-party code
 
-| Path | Purpose |
-|---|---|
-| `src/platform.h`, `src/platform_*.cpp` | Window, keyboard and mouse (Windows and Linux) |
-| `src/gl.h`, `src/gl.cpp` | Custom OpenGL loader |
-| `src/kmath.h` | Vectors and matrices |
-| `src/renderer.*` | 3D rendering, sky, lines, 2D and pixel font |
-| `src/ui.*` | Immediate-mode UI used by the editor |
-| `src/scene.*` | Objects, environments, saving and loading |
-| `src/player.*` | First-person player physics |
-| `src/editor.*` | Editor and play mode |
-| `src/main.cpp` | Entry point |
-| `src/version.h` | Version number |
+The engine is written from scratch, apart from [stb_image](https://github.com/nothings/stb) (public domain / MIT), which decodes image files. See [`third_party/`](third_party/).
 
 ## Requirements
 

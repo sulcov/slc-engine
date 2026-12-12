@@ -1,0 +1,116 @@
+# Scene file format (.slc)
+
+Scenes are plain UTF-8 text files, one value per line, so they are easy to read, compare in Git and edit by hand.
+
+## Example
+
+```
+SLC_SCENE 2
+workspace gravity 20
+lighting preset 0
+lighting sun 129.289 41.1034 1
+lighting sunColor 1 0.95 0.85
+lighting ambient 0.38 0.42 0.5
+lighting skyTop 0.3 0.52 0.85
+lighting skyHorizon 0.78 0.85 0.92
+lighting fogColor 0.75 0.82 0.9
+lighting fogDensity 0.012
+lighting shadows 1 0.85
+lighting sunDisc 1
+entity
+id 3
+class model
+parent -1
+name Crates
+end
+entity
+id 4
+class part
+parent 3
+name Crate 1
+pos -3 0.5 0
+rot 0 0 0
+scale 1 1 1
+color 0.75 0.52 0.32
+visible 1
+shape cube
+texscale 1
+solid 1
+checker 0
+glow 0
+shadow 1
+behavior 0
+end
+entity
+id 12
+class light
+parent -1
+name Lamp
+pos 4 3.6 -4
+color 1 0.85 0.6
+visible 1
+brightness 2
+range 14
+end
+```
+
+## Structure
+
+1. The first line is the header `SLC_SCENE <version>`. The current version is **2**.
+2. `workspace` and `lighting` lines hold service properties.
+3. Each object is a block from `entity` to `end`.
+
+Unknown keys are ignored, so newer files still open in older versions (without the new features). Missing keys use their default values.
+
+## Service lines
+
+| Line | Values |
+|---|---|
+| `workspace gravity <g>` | Gravity in m/s² |
+| `lighting preset <n>` | 0 Day, 1 Sunset, 2 Night, 3 Fog |
+| `lighting sun <angle> <height> <power>` | Degrees, degrees, multiplier |
+| `lighting sunColor <r> <g> <b>` | 0–1 |
+| `lighting ambient <r> <g> <b>` | |
+| `lighting skyTop <r> <g> <b>` | |
+| `lighting skyHorizon <r> <g> <b>` | |
+| `lighting fogColor <r> <g> <b>` | |
+| `lighting fogDensity <d>` | |
+| `lighting shadows <on> <darkness>` | 0/1, 0–1 |
+| `lighting sunDisc <on>` | 0/1 |
+
+## Object keys
+
+| Key | Classes | Value |
+|---|---|---|
+| `id` | all | Positive integer, unique in the file |
+| `class` | all | `part`, `meshpart`, `light`, `model`, `folder` (missing = `part`) |
+| `parent` | all | `-1` Workspace, `-3` GameStorage, or the `id` of another object |
+| `name` | all | The rest of the line (may contain spaces) |
+| `pos` | part, meshpart, light | x y z |
+| `rot` | part, meshpart | Degrees x y z |
+| `scale` | part, meshpart | x y z |
+| `color` | part, meshpart, light | r g b (0–1) |
+| `visible` | part, meshpart, light | 0/1 (for lights: enabled) |
+| `shape` | part | `cube`, `sphere`, `cylinder`, `pyramid`, `ramp`, `spawn` |
+| `mesh` | meshpart | Project-relative path of the `.obj` |
+| `texture` | part, meshpart | Project-relative image path (line omitted = none) |
+| `texscale` | part, meshpart | Texture tiles per meter |
+| `solid` | part, meshpart | 0/1 |
+| `checker` | part, meshpart | 0 = off, otherwise checker tiles per meter |
+| `glow` | part, meshpart | 0/1 |
+| `shadow` | part, meshpart | 0/1, casts shadow |
+| `behavior` | part, meshpart | 0 None, 1 Spin, 2 Bob, 3 Collectible, 4 Lava, 5 Goal |
+| `brightness` | light | Number |
+| `range` | light | Meters |
+
+Objects can appear in any order. A child may come before its parent.
+
+## Loading rules
+
+- A missing or duplicate `id` gets a new one.
+- A `parent` that doesn't exist, points to Lighting, or would create a loop is replaced by Workspace.
+- Lights always have size 0.4 and don't collide or cast shadows.
+
+## Version 1 files
+
+Version 1 scenes (SLC Engine 0.1–0.2) are still supported. They have no classes or parents (every object becomes a Part in Workspace) and store lighting as a single line `environment <preset> <fog multiplier>`. They are converted when opened, and saving writes version 2.

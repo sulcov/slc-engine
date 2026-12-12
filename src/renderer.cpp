@@ -1,6 +1,8 @@
 #include "renderer.h"
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include "image.h"
 
 // ---------------------------------------------------------------- shaders
 
@@ -8,25 +10,41 @@ static const char* MESH_VS = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColor;
+layout(location = 3) in vec2 aUV;
 uniform mat4 uModel;
 uniform mat4 uNormalMat;
 uniform mat4 uViewProj;
+uniform mat4 uLightVP;
+uniform vec3 uObjScale;
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vColor;
+out vec2 vUV;
+out vec3 vObjPos;
+out vec3 vObjNormal;
+out vec4 vShadow;
 void main() {
     vec4 w = uModel * vec4(aPos, 1.0);
     vWorld = w.xyz;
     vNormal = mat3(uNormalMat) * aNormal;
     vColor = aColor;
+    vUV = aUV;
+    vObjPos = aPos * uObjScale;
+    vObjNormal = aNormal;
+    vShadow = uLightVP * w;
     gl_Position = uViewProj * w;
 }
 )";
 
 static const char* MESH_FS = R"(#version 330 core
+#define MAX_POINTS 16
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vColor;
+in vec2 vUV;
+in vec3 vObjPos;
+in vec3 vObjNormal;
+in vec4 vShadow;
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -39,10 +57,45 @@ uniform float uEmissive;
 uniform float uAlpha;
 uniform float uFlashOn;
 uniform vec3 uFlashDir;
+uniform float uShadowOn;
+uniform float uShadowStrength;
+uniform float uShadowTexel;
+uniform sampler2DShadow uShadowMap;
+uniform int uPointCount;
+uniform vec3 uPointPos[MAX_POINTS];
+uniform vec3 uPointColor[MAX_POINTS];
+uniform float uPointRange[MAX_POINTS];
+uniform sampler2D uTex;
+uniform int uTexMode;
+uniform float uTexScale;
 out vec4 fragColor;
+
+float sunShadow(vec3 n) {
+    if (uShadowOn < 0.5) return 1.0;
+    vec3 p = vShadow.xyz / vShadow.w * 0.5 + 0.5;
+    if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
+    float bias = max(0.0022 * (1.0 - dot(n, uSunDir)), 0.0006);
+    float sum = 0.0;
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y)
+            sum += texture(uShadowMap, vec3(p.xy + vec2(x, y) * uShadowTexel, p.z - bias));
+    return sum / 9.0;
+}
+
+vec3 sampleTexture() {
+    if (uTexMode == 1) return texture(uTex, vUV).rgb;
+    // box mapping: project the texture from the three axes of the object
+    vec3 w = abs(normalize(vObjNormal));
+    w = pow(w, vec3(4.0));
+    w /= (w.x + w.y + w.z);
+    vec3 p = vObjPos * uTexScale;
+    return texture(uTex, p.zy).rgb * w.x + texture(uTex, p.xz).rgb * w.y + texture(uTex, p.xy).rgb * w.z;
+}
+
 void main() {
     vec3 n = normalize(vNormal);
     vec3 albedo = vColor * uTint;
+    if (uTexMode > 0) albedo *= sampleTexture();
 
     if (uChecker > 0.0) {
         vec3 p = floor(vWorld * uChecker + 0.001);
@@ -51,8 +104,22 @@ void main() {
     }
 
     float diff = max(dot(n, uSunDir), 0.0);
+    float sh = diff > 0.0 ? sunShadow(n) : 1.0;
+    sh = mix(1.0, sh, uShadowStrength);
     float hemi = 0.5 + 0.5 * n.y;
-    vec3 light = uAmbient * mix(0.55, 1.0, hemi) + uSunColor * diff;
+    vec3 light = uAmbient * mix(0.55, 1.0, hemi) + uSunColor * diff * sh;
+
+    for (int i = 0; i < uPointCount; ++i) {
+        vec3 d = uPointPos[i] - vWorld;
+        float dist = length(d);
+        float r = max(uPointRange[i], 0.01);
+        if (dist >= r) continue;
+        vec3 L = d / max(dist, 0.0001);
+        float fall = clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0);
+        float att = fall * fall / (1.0 + dist * dist * 0.15);
+        float nd = max(dot(n, L), 0.0) * 0.85 + 0.15;
+        light += uPointColor[i] * att * nd;
+    }
 
     vec3 toFrag = vWorld - uCamPos;
     float dist = length(toFrag);
@@ -69,6 +136,17 @@ void main() {
     color = pow(color, vec3(1.0 / 1.1));
     fragColor = vec4(color, uAlpha);
 }
+)";
+
+static const char* SHADOW_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+uniform mat4 uLightVP;
+uniform mat4 uModel;
+void main() { gl_Position = uLightVP * uModel * vec4(aPos, 1.0); }
+)";
+
+static const char* SHADOW_FS = R"(#version 330 core
+void main() {}
 )";
 
 static const char* SKY_VS = R"(#version 330 core
@@ -186,6 +264,8 @@ Mesh meshUpload(const std::vector<Vertex>& verts, const std::vector<unsigned>& i
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, normal));
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, color));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, u));
     glBindVertexArray(0);
     m.indexCount = (GLsizei)idx.size();
     return m;
@@ -299,7 +379,8 @@ bool Renderer::init() {
     skyProg  = program(SKY_VS, SKY_FS);
     uiProg   = program(UI_VS, UI_FS);
     lineProg = program(LINE_VS, LINE_FS);
-    if (!meshProg || !skyProg || !uiProg || !lineProg) return false;
+    shadowProg = program(SHADOW_VS, SHADOW_FS);
+    if (!meshProg || !skyProg || !uiProg || !lineProg || !shadowProg) return false;
 
     uModel      = glGetUniformLocation(meshProg, "uModel");
     uNormalMat  = glGetUniformLocation(meshProg, "uNormalMat");
@@ -316,6 +397,46 @@ bool Renderer::init() {
     uAlpha      = glGetUniformLocation(meshProg, "uAlpha");
     uFlashOn    = glGetUniformLocation(meshProg, "uFlashOn");
     uFlashDir   = glGetUniformLocation(meshProg, "uFlashDir");
+    uShadowOn   = glGetUniformLocation(meshProg, "uShadowOn");
+    uShadowMap  = glGetUniformLocation(meshProg, "uShadowMap");
+    uLightVP    = glGetUniformLocation(meshProg, "uLightVP");
+    uShadowStrength = glGetUniformLocation(meshProg, "uShadowStrength");
+    uShadowTexel = glGetUniformLocation(meshProg, "uShadowTexel");
+    uPointCount = glGetUniformLocation(meshProg, "uPointCount");
+    uPointPos   = glGetUniformLocation(meshProg, "uPointPos");
+    uPointColor = glGetUniformLocation(meshProg, "uPointColor");
+    uPointRange = glGetUniformLocation(meshProg, "uPointRange");
+    uTex        = glGetUniformLocation(meshProg, "uTex");
+    uTexMode    = glGetUniformLocation(meshProg, "uTexMode");
+    uTexScale   = glGetUniformLocation(meshProg, "uTexScale");
+    uObjScale   = glGetUniformLocation(meshProg, "uObjScale");
+    uShadowVP   = glGetUniformLocation(shadowProg, "uLightVP");
+    uShadowModel = glGetUniformLocation(shadowProg, "uModel");
+
+    glUseProgram(meshProg);
+    glUniform1i(uTex, 0);
+    glUniform1i(uShadowMap, 1);
+
+    // shadow map: a depth texture rendered from the sun
+    glGenTextures(1, &shadowTex);
+    glBindTexture(GL_TEXTURE_2D, shadowTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadowSize, shadowSize, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    glGenFramebuffers(1, &shadowFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    bool fboOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!fboOk) std::fprintf(stderr, "Shadow framebuffer is not supported, shadows disabled\n");
+    shadowReady = fboOk;
+    glBindTexture(GL_TEXTURE_2D, 0);
 
     uSkyInvVP   = glGetUniformLocation(skyProg, "uInvVP");
     uSkyCam     = glGetUniformLocation(skyProg, "uCam");
@@ -343,6 +464,9 @@ bool Renderer::init() {
 }
 
 void Renderer::shutdown() {
+    releaseTextures();
+    if (shadowTex) glDeleteTextures(1, &shadowTex);
+    if (shadowFbo) glDeleteFramebuffers(1, &shadowFbo);
     if (emptyVao) glDeleteVertexArrays(1, &emptyVao);
     if (lineVao) glDeleteVertexArrays(1, &lineVao);
     if (lineVbo) glDeleteBuffers(1, &lineVbo);
@@ -352,6 +476,76 @@ void Renderer::clear(int winW, int winH, const vec3& c) {
     glViewport(0, 0, winW, winH);
     glClearColor(c.x, c.y, c.z, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+void Renderer::beginShadowPass(const Camera& c, const Light& l) {
+    // the shadow area follows the camera: a box around the point in front of it
+    vec3 f = c.forward();
+    vec3 center = c.pos + vec3(f.x, 0, f.z) * 18.0f;
+    const float radius = 42.0f;
+    vec3 up = std::fabs(l.sunDir.y) > 0.98f ? vec3(0, 0, 1) : vec3(0, 1, 0);
+    mat4 view = mat4::lookAt(center + l.sunDir * 120.0f, center, up);
+    // snap to whole shadow-map texels so the shadows don't shimmer when the camera moves
+    float texel = radius * 2.0f / shadowSize;
+    vec3 lc = view.transformPoint(center);
+    view.m[12] -= lc.x - std::floor(lc.x / texel) * texel;
+    view.m[13] -= lc.y - std::floor(lc.y / texel) * texel;
+    mat4 proj = mat4::ortho(-radius, radius, -radius, radius, 1.0f, 260.0f);
+    lightVP = proj * view;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
+    glViewport(0, 0, shadowSize, shadowSize);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(2.0f, 4.0f);
+    glUseProgram(shadowProg);
+    glUniformMatrix4fv(uShadowVP, 1, GL_FALSE, lightVP.m);
+}
+
+void Renderer::shadowMesh(const Mesh& mesh, const mat4& model) {
+    if (!mesh.vao) return;
+    glUniformMatrix4fv(uShadowModel, 1, GL_FALSE, model.m);
+    glBindVertexArray(mesh.vao);
+    glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+}
+
+void Renderer::endShadowPass() {
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+GLuint Renderer::texture(const std::string& path) {
+    if (path.empty()) return 0;
+    auto it = textures.find(path);
+    if (it != textures.end()) return it->second;
+    int w = 0, h = 0;
+    std::vector<unsigned char> px;
+    GLuint t = 0;
+    if (loadImageRGBA(path, px, w, h)) {
+        glGenTextures(1, &t);
+        glBindTexture(GL_TEXTURE_2D, t);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    } else {
+        std::fprintf(stderr, "Cannot load texture: %s\n", path.c_str());
+    }
+    textures[path] = t;  // failures are cached too, so we don't retry every frame
+    return t;
+}
+
+void Renderer::releaseTextures() {
+    for (auto& kv : textures)
+        if (kv.second) glDeleteTextures(1, &kv.second);
+    textures.clear();
 }
 
 void Renderer::begin3D(int x, int y, int w, int h, int winH, const Camera& c, const Light& l) {
@@ -382,6 +576,37 @@ void Renderer::begin3D(int x, int y, int w, int h, int winH, const Camera& c, co
     vec3 f = c.forward();
     glUniform1f(uFlashOn, l.flashlight ? 1.0f : 0.0f);
     glUniform3f(uFlashDir, f.x, f.y, f.z);
+
+    bool sh = l.shadows && shadowReady;
+    glUniform1f(uShadowOn, sh ? 1.0f : 0.0f);
+    glUniform1f(uShadowStrength, l.shadowStrength);
+    glUniform1f(uShadowTexel, 1.0f / shadowSize);
+    glUniformMatrix4fv(uLightVP, 1, GL_FALSE, lightVP.m);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, sh ? shadowTex : 0);
+    glActiveTexture(GL_TEXTURE0);
+
+    // point lights: the closest ones to the camera
+    std::vector<PointLight> pts = l.points;
+    if ((int)pts.size() > MAX_POINT_LIGHTS) {
+        std::partial_sort(pts.begin(), pts.begin() + MAX_POINT_LIGHTS, pts.end(),
+                          [&](const PointLight& a, const PointLight& b) {
+                              return length(a.pos - c.pos) - a.range < length(b.pos - c.pos) - b.range;
+                          });
+        pts.resize(MAX_POINT_LIGHTS);
+    }
+    float pos[MAX_POINT_LIGHTS * 3], col[MAX_POINT_LIGHTS * 3], rng[MAX_POINT_LIGHTS];
+    for (size_t i = 0; i < pts.size(); ++i) {
+        pos[i * 3] = pts[i].pos.x; pos[i * 3 + 1] = pts[i].pos.y; pos[i * 3 + 2] = pts[i].pos.z;
+        col[i * 3] = pts[i].color.x; col[i * 3 + 1] = pts[i].color.y; col[i * 3 + 2] = pts[i].color.z;
+        rng[i] = pts[i].range;
+    }
+    glUniform1i(uPointCount, (GLint)pts.size());
+    if (!pts.empty()) {
+        glUniform3fv(uPointPos, (GLsizei)pts.size(), pos);
+        glUniform3fv(uPointColor, (GLsizei)pts.size(), col);
+        glUniform1fv(uPointRange, (GLsizei)pts.size(), rng);
+    }
 }
 
 void Renderer::drawSky() {
@@ -413,6 +638,10 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p
     glUniform1f(uChecker, p.checker);
     glUniform1f(uEmissive, p.emissive);
     glUniform1f(uAlpha, p.alpha);
+    glUniform1i(uTexMode, p.tex ? p.texMode : 0);
+    glUniform1f(uTexScale, p.texScale);
+    glUniform3f(uObjScale, p.objScale.x, p.objScale.y, p.objScale.z);
+    glBindTexture(GL_TEXTURE_2D, p.tex);
     if (p.alpha < 1.0f) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

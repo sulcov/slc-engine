@@ -1,13 +1,28 @@
-// SLC Engine - scene: objects, environment, saving and loading (.slc)
+// SLC Engine - scene: objects, services, lighting, saving and loading (.slc)
+//
+// A scene is a tree, like in Roblox Studio:
+//   Workspace    - the 3D world; everything under it is rendered and simulated
+//   Lighting     - global lighting settings (sun, sky, fog, shadows)
+//   GameStorage  - objects kept out of the world; scripts can move them into Workspace
+// Objects can be nested inside Models and Folders.
 #pragma once
 #include "kmath.h"
 #include "renderer.h"
 #include <string>
 #include <vector>
 
+// services: fixed ids of the top-level containers
+constexpr int WORKSPACE   = -1;
+constexpr int LIGHTING    = -2;
+constexpr int GAMESTORAGE = -3;
+const char* serviceName(int id);   // "Workspace", "Lighting", "GameStorage"
+inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id == GAMESTORAGE; }
+
+enum class Kind { Part, Model, Folder, Light, MeshPart, Count };
 enum class Shape { Cube, Sphere, Cylinder, Pyramid, Ramp, Spawn, Count };
 enum class Behavior { None, Rotate, Bob, Collect, Lava, Goal, Count };
 
+const char* kindName(Kind k);          // "PART", "MODEL", ...
 const char* shapeName(Shape s);        // display name for the UI
 const char* behaviorName(Behavior b);
 
@@ -23,63 +38,112 @@ struct AABB {
 struct Entity {
     int         id = 0;
     std::string name;
-    Shape       shape = Shape::Cube;
+    Kind        kind = Kind::Part;
+    int         parent = WORKSPACE;   // a service id or the id of another entity
+
+    // transform (parts, mesh parts, lights)
     vec3        pos;
     vec3        rot;                  // degrees (X, Y, Z)
     vec3        scale{1, 1, 1};
+
+    // appearance
+    Shape       shape = Shape::Cube;  // parts only
+    std::string mesh;                 // mesh parts: project-relative .obj path
     vec3        color{0.8f, 0.8f, 0.8f};
-    bool        solid = true;         // the player collides with it
-    bool        visible = true;
+    std::string texture;              // project-relative image path ("" = none)
+    float       texScale = 1.0f;      // texture tiles per meter (parts)
     float       checker = 0;          // checker: 0 = off, 1 = one-meter tiles
-    bool        glow = false;         // glow
+    bool        glow = false;
+    bool        castShadow = true;
+
+    // physics and gameplay
+    bool        solid = true;         // the player collides with it
+    bool        visible = true;       // for lights: enabled
     Behavior    behavior = Behavior::None;
 
-    // play-mode state (not saved)
+    // lights
+    float       brightness = 2.0f;
+    float       range = 14.0f;
+
+    // computed / play-mode state (not saved)
+    bool  live = true;                // is in Workspace (directly or nested)
     vec3  basePos;
     float baseRotY = 0;
     float time = 0;
     bool  collected = false;
 
+    bool isGroup() const { return kind == Kind::Model || kind == Kind::Folder; }
+    bool hasTransform() const { return !isGroup(); }
+    bool isGeometry() const { return kind == Kind::Part || kind == Kind::MeshPart; }
+    void localBounds(vec3& mn, vec3& mx) const;  // object space
     mat4 model() const;
-    AABB bounds() const;   // axis-aligned bounds, also for rotated objects
+    AABB bounds() const;   // axis-aligned world bounds, also for rotated objects
 };
 
-struct Environment {
-    int   preset = 0;        // 0 day, 1 sunset, 2 night, 3 fog
-    float fog = 1.0f;        // fog density multiplier
+// Lighting service properties
+struct Lighting {
+    int   preset = 0;            // last applied preset: 0 day, 1 sunset, 2 night, 3 fog
+    float sunYaw = 53.0f;        // compass direction of the sun (degrees)
+    float sunPitch = 58.0f;      // height of the sun above the horizon (degrees)
+    float sunBrightness = 1.0f;
+    vec3  sunColor{1.0f, 0.95f, 0.85f};
+    vec3  ambient{0.38f, 0.42f, 0.50f};
+    vec3  skyTop{0.30f, 0.52f, 0.85f};
+    vec3  skyHorizon{0.78f, 0.85f, 0.92f};
+    vec3  fogColor{0.75f, 0.82f, 0.90f};
+    float fogDensity = 0.012f;
+    bool  shadows = true;
+    float shadowStrength = 0.85f;
+    bool  sunDisc = true;
+
+    vec3 sunDir() const;
+    void setSunDir(const vec3& d);
 };
 
-Light makeLight(const Environment& env);
-const char* environmentName(int preset);
-constexpr int ENV_COUNT = 4;
+constexpr int PRESET_COUNT = 4;
+const char* presetName(int preset);
+void applyPreset(Lighting& l, int preset);
+Light makeLight(const Lighting& l);
 
 class Scene {
 public:
     std::vector<Entity> entities;
-    Environment env;
+    Lighting lighting;
+    float gravity = 20.0f;     // Workspace.Gravity (m/s^2)
     int nextId = 1;
 
-    Entity& add(Shape shape);                 // new object with default settings
-    Entity& addCopy(const Entity& e);         // copy with a new id and name
+    // creating
+    Entity& add(Kind kind, Shape shape = Shape::Cube, int parent = WORKSPACE);
+    int     duplicate(int id, int parent);   // copies the whole subtree; returns the new root id
     int     indexOf(int id) const;
     Entity* find(int id);
-    void    remove(int id);
+    const Entity* find(int id) const;
+    void    removeTree(int id);              // removes the object and everything inside it
     void    clear();
-    void    makeDefault();                    // demo scene for the first launch
+    void    makeDefault();                   // demo scene for the first launch
 
+    // hierarchy
+    std::vector<int> children(int parent) const;     // in order
+    void  descendants(int id, std::vector<int>& out) const;
+    bool  isAncestor(int ancestor, int id) const;    // is `ancestor` above `id`?
+    bool  canParent(int id, int newParent) const;
+    bool  setParent(int id, int newParent);          // moves to the end of the new parent
+    int   rootService(int id) const;                 // which service the object lives under
+    void  refresh();                                 // updates Entity::live
+    std::string uniqueName(const std::string& base) const;
+
+    // saving
     std::string serialize() const;
     bool        deserialize(const std::string& text);
     bool        save(const std::string& path) const;
     bool        load(const std::string& path);
 
-    // player collisions (solid, visible, uncollected objects except ramps and spawn)
-    bool collides(const AABB& box) const;
-    // mouse ray: returns the index of the nearest object or -1
-    int  pick(const vec3& origin, const vec3& dir, float* outDist = nullptr) const;
+    // gameplay
+    bool collides(const AABB& box) const;            // solid geometry in Workspace
+    // mouse ray: index of the nearest object in Workspace or -1 (lights only when includeLights)
+    int  pick(const vec3& origin, const vec3& dir, bool includeLights, float* outDist = nullptr) const;
     const Entity* spawn() const;
-
-private:
-    std::string uniqueName(const std::string& base) const;
+    std::vector<PointLight> pointLights() const;     // enabled lights in Workspace
 };
 
 bool rayBox(const vec3& o, const vec3& d, const vec3& bmin, const vec3& bmax, float& tHit);

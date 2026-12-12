@@ -22,7 +22,7 @@ bool Player::moveAxis(const Scene& s, int axis, float amount) {
 bool Player::rampSurface(const Scene& s, const vec3& p, float& surfaceY) const {
     bool found = false;
     for (const Entity& e : s.entities) {
-        if (e.shape != Shape::Ramp || !e.solid) continue;
+        if (!e.live || e.kind != Kind::Part || e.shape != Shape::Ramp || !e.solid) continue;
         mat4 m = mat4::translate(e.pos) * mat4::rotateY(-e.rot.y * DEG) * mat4::scale(e.scale);
         vec3 l = m.inverse().transformPoint(p);
         if (std::fabs(l.x) > 0.5f || std::fabs(l.z) > 0.5f) continue;

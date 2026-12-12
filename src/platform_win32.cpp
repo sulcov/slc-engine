@@ -9,7 +9,11 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include <shellapi.h>
+#include <commdlg.h>
 #include <cstring>
+#include <string>
+#include <vector>
 #include "platform.h"
 
 #define WGL_CONTEXT_MAJOR_VERSION_ARB    0x2091
@@ -32,6 +36,14 @@ bool    g_fullscreen = false;
 WINDOWPLACEMENT g_prevPlacement = {sizeof(WINDOWPLACEMENT)};
 int     g_width = 0, g_height = 0;
 LARGE_INTEGER g_freq, g_start;
+std::vector<std::string> g_dropped;
+
+std::string toUtf8(const wchar_t* w) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+    std::string s(n > 0 ? n - 1 : 0, '\0');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
+    return s;
+}
 
 plat::Input g_in;  // state filled from Windows messages
 
@@ -54,6 +66,7 @@ int mapKey(WPARAM vk) {
         case VK_DOWN:    return plat::KEY_DOWN;
         case VK_HOME:    return plat::KEY_HOME;
         case VK_END:     return plat::KEY_END;
+        case VK_F2:      return plat::KEY_F2;
         case VK_F5:      return plat::KEY_F5;
         case VK_F11:     return plat::KEY_F11;
     }
@@ -84,6 +97,16 @@ void mouseButton(int b, bool down) {
 
 LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        case WM_DROPFILES: {
+            HDROP drop = (HDROP)wp;
+            UINT n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+            for (UINT i = 0; i < n; ++i) {
+                wchar_t path[MAX_PATH * 2];
+                if (DragQueryFileW(drop, i, path, MAX_PATH * 2)) g_dropped.push_back(toUtf8(path));
+            }
+            DragFinish(drop);
+            return 0;
+        }
         case WM_CLOSE:
             g_quit = true;
             return 0;
@@ -227,6 +250,7 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     rid.usUsage = 0x02;
     rid.hwndTarget = g_hwnd;
     RegisterRawInputDevices(&rid, 1, sizeof(rid));
+    DragAcceptFiles(g_hwnd, TRUE);  // files can be dragged into the window to import them
 
     ShowWindow(g_hwnd, maximized ? SW_SHOWMAXIMIZED : SW_SHOW);
     RECT cr;
@@ -323,6 +347,48 @@ void setVsync(bool on) {
 }
 
 void requestQuit() { g_quit = true; }
+
+bool openFileDialog(std::vector<std::string>& files) {
+    files.clear();
+    std::vector<wchar_t> buf(65536, 0);
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_hwnd;
+    ofn.lpstrFilter = L"Models and images (*.obj, *.png, *.jpg, *.bmp, *.tga)\0*.obj;*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
+                      L"3D models (*.obj)\0*.obj\0"
+                      L"Images (*.png, *.jpg, *.bmp, *.tga)\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
+                      L"All files\0*.*\0";
+    ofn.lpstrFile = buf.data();
+    ofn.nMaxFile = (DWORD)buf.size();
+    ofn.lpstrTitle = L"Import into SLC Engine";
+    // NOCHANGEDIR: the project folder must stay the working directory
+    ofn.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    bool wasLocked = g_locked;
+    setMouseLocked(false);
+    BOOL ok = GetOpenFileNameW(&ofn);
+    if (wasLocked) setMouseLocked(true);
+    if (!ok) return false;
+    // one file: the full path. Several: the folder, then the file names, separated by zeros
+    const wchar_t* p = buf.data();
+    std::wstring first = p;
+    p += first.size() + 1;
+    if (!*p) {
+        files.push_back(toUtf8(first.c_str()));
+    } else {
+        while (*p) {
+            std::wstring name = p;
+            files.push_back(toUtf8((first + L"\\" + name).c_str()));
+            p += name.size() + 1;
+        }
+    }
+    return !files.empty();
+}
+
+bool takeDroppedFiles(std::vector<std::string>& files) {
+    files = g_dropped;
+    g_dropped.clear();
+    return !files.empty();
+}
 
 } // namespace plat
 

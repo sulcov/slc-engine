@@ -85,6 +85,7 @@ int mapKey(KeySym k) {
         case XK_Down: return plat::KEY_DOWN;
         case XK_Home: return plat::KEY_HOME;
         case XK_End: return plat::KEY_END;
+        case XK_F2: return plat::KEY_F2;
         case XK_F5: return plat::KEY_F5;
         case XK_F11: return plat::KEY_F11;
     }
@@ -288,6 +289,10 @@ void setVsync(bool on) {
     auto f = (PFN_glXSwapIntervalEXT)pGetProc((const unsigned char*)"glXSwapIntervalEXT");
     if (f) f(g_dpy, g_win, on ? 1 : 0);
 }
+
+// no native file dialog or drag and drop on Linux (yet)
+bool openFileDialog(std::vector<std::string>& files) { files.clear(); return false; }
+bool takeDroppedFiles(std::vector<std::string>& files) { files.clear(); return false; }
 
 } // namespace plat
 

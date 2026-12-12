@@ -1,0 +1,95 @@
+# Editor
+
+## Camera
+
+| Input | Action |
+|---|---|
+| Hold right mouse + `W` `A` `S` `D` | Fly |
+| Hold right mouse + `Q` / `E` | Down / up |
+| Hold right mouse + `Shift` | Fly 3× faster |
+| Hold right mouse + mouse wheel | Change flying speed |
+| Mouse wheel | Zoom forward / back |
+| Hold middle mouse | Pan |
+| `F` | Focus the camera on the selection |
+
+## Selecting
+
+| Input | Action |
+|---|---|
+| Click an object in the viewport | Select it. If it is inside a **Model**, the whole Model is selected. |
+| `Alt` + click | Select the part itself, even inside a Model |
+| `Ctrl` + click or `Shift` + click (viewport) | Add to / remove from the selection |
+| Click in the Explorer | Select |
+| `Ctrl` + click in the Explorer | Add to / remove from the selection |
+| `Shift` + click in the Explorer | Select a range of rows |
+| `Esc` | Clear the selection |
+
+The last selected object is the **primary** selection. Its properties are shown in the Properties panel. With several objects selected, the panel shows group actions instead.
+
+## Transform tools (gizmos)
+
+| Key | Tool | What dragging an arrow does |
+|---|---|---|
+| `W` | Move | Moves along the world X (red), Y (green) or Z (blue) axis |
+| `E` | Rotate | Rotates around that axis |
+| `R` | Scale | Resizes along the object's own axes; hold `Shift` to scale all axes |
+
+- **SNAP** (top bar) rounds moves to 0.25 m, rotations to 15° and sizes to 0.25 m.
+- With **several objects or a Model** selected, the gizmo sits at the center of the group:
+  - Move moves everything together.
+  - Rotate turns the group around the vertical (Y) axis.
+  - Scale resizes the whole group uniformly around its center.
+- **Lights** can only be moved.
+- Exact values can be typed in Properties: click a number field, type, press `Enter`. Drag a number field sideways to change it smoothly (`Shift` = slower, `Ctrl` = faster).
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+S` | Save the scene |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo (200 steps) |
+| `Ctrl+D` | Duplicate |
+| `Delete` | Delete (including everything inside) |
+| `Ctrl+G` | Group the selection into a Model |
+| `Ctrl+Alt+G` | Group the selection into a Folder |
+| `Ctrl+U` | Ungroup |
+| `F2` | Rename |
+| `Ctrl+I` | Import a model or image |
+| `F` | Focus selection |
+| `F5` | Play |
+| `F11` | Fullscreen |
+| `W` / `E` / `R` | Move / rotate / scale tool |
+
+## Inserting objects
+
+The **Insert** panel adds:
+
+| Button | Creates |
+|---|---|
+| CUBE, SPHERE, CYLINDER, PYRAMID, RAMP | A `Part` with that shape |
+| START | The player start (only one per scene) |
+| CRYSTAL | A glowing collectible pyramid |
+| LAVA | A flat glowing part that restarts the player |
+| GOAL | A flat glowing cylinder that wins the game |
+| LIGHT | A point `Light` |
+| MODEL, FOLDER | An empty group |
+
+New objects are placed where the camera is looking. **Where they go in the tree** depends on the selection:
+
+- a Model, Folder, Workspace or GameStorage is selected → inside it
+- another object is selected → next to it (same parent)
+- nothing is selected → Workspace
+
+## Saving and opening
+
+- Type the scene name in **FILE** (without `.slc`).
+- **SAVE** (`Ctrl+S`) writes `name.slc` into the project folder.
+- **OPEN** loads `name.slc`. Opening can be undone with `Ctrl+Z`.
+- **NEW** replaces the scene with the demo scene (can be undone).
+- The editor opens `scene.slc` on start if it exists.
+
+See [Scene file format](scene-format.md) for the file contents.
+
+## Undo
+
+Every finished change is one undo step: releasing a gizmo, finishing typing in a field, adding, deleting, moving in the Explorer and so on. Up to 200 steps are kept.

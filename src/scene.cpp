@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "assets.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -7,6 +8,36 @@
 #include <fstream>
 
 static const float DEG = PI / 180.0f;
+
+const char* serviceName(int id) {
+    switch (id) {
+        case WORKSPACE:   return "Workspace";
+        case LIGHTING:    return "Lighting";
+        case GAMESTORAGE: return "GameStorage";
+    }
+    return "?";
+}
+
+const char* kindName(Kind k) {
+    switch (k) {
+        case Kind::Part:     return "PART";
+        case Kind::Model:    return "MODEL";
+        case Kind::Folder:   return "FOLDER";
+        case Kind::Light:    return "LIGHT";
+        case Kind::MeshPart: return "MESHPART";
+        default:             return "?";
+    }
+}
+
+static const char* kindKey(Kind k) {
+    switch (k) {
+        case Kind::Model:    return "model";
+        case Kind::Folder:   return "folder";
+        case Kind::Light:    return "light";
+        case Kind::MeshPart: return "meshpart";
+        default:             return "part";
+    }
+}
 
 const char* shapeName(Shape s) {
     switch (s) {
@@ -44,7 +75,9 @@ const char* behaviorName(Behavior b) {
     }
 }
 
-const char* environmentName(int p) {
+// ---------------------------------------------------------------- lighting
+
+const char* presetName(int p) {
     switch (p) {
         case 0: return "DAY";
         case 1: return "SUNSET";
@@ -54,11 +87,25 @@ const char* environmentName(int p) {
     return "?";
 }
 
-Light makeLight(const Environment& env) {
-    Light l;
-    switch (env.preset) {
+vec3 Lighting::sunDir() const {
+    float y = sunYaw * DEG, p = sunPitch * DEG;
+    return normalize(vec3(std::cos(p) * std::sin(y), std::sin(p), std::cos(p) * std::cos(y)));
+}
+
+void Lighting::setSunDir(const vec3& d) {
+    vec3 n = normalize(d);
+    sunPitch = std::asin(clampf(n.y, -1, 1)) / DEG;
+    sunYaw = std::atan2(n.x, n.z) / DEG;
+}
+
+void applyPreset(Lighting& l, int preset) {
+    bool shadows = l.shadows;
+    l = Lighting();
+    l.shadows = shadows;
+    l.preset = preset;
+    switch (preset) {
         case 1: // sunset
-            l.sunDir = normalize(vec3(-0.6f, 0.25f, -0.5f));
+            l.setSunDir({-0.6f, 0.25f, -0.5f});
             l.sunColor = {1.0f, 0.62f, 0.35f};
             l.ambient = {0.34f, 0.28f, 0.36f};
             l.skyTop = {0.22f, 0.25f, 0.50f};
@@ -67,7 +114,7 @@ Light makeLight(const Environment& env) {
             l.fogDensity = 0.014f;
             break;
         case 2: // night
-            l.sunDir = normalize(vec3(0.3f, 0.7f, -0.4f));
+            l.setSunDir({0.3f, 0.7f, -0.4f});
             l.sunColor = {0.10f, 0.12f, 0.20f};
             l.ambient = {0.06f, 0.07f, 0.11f};
             l.skyTop = {0.01f, 0.01f, 0.03f};
@@ -77,7 +124,7 @@ Light makeLight(const Environment& env) {
             l.sunDisc = false;
             break;
         case 3: // fog
-            l.sunDir = normalize(vec3(0.2f, 0.9f, 0.3f));
+            l.setSunDir({0.2f, 0.9f, 0.3f});
             l.sunColor = {0.45f, 0.47f, 0.50f};
             l.ambient = {0.50f, 0.52f, 0.55f};
             l.skyTop = {0.62f, 0.64f, 0.67f};
@@ -86,10 +133,36 @@ Light makeLight(const Environment& env) {
             l.fogDensity = 0.06f;
             l.sunDisc = false;
             break;
-        default: break; // day = defaults
+        default: // day
+            l.setSunDir({0.55f, 0.62f, -0.45f});
+            break;
     }
-    l.fogDensity *= env.fog;
+}
+
+Light makeLight(const Lighting& s) {
+    Light l;
+    l.sunDir = s.sunDir();
+    l.sunColor = s.sunColor * s.sunBrightness;
+    l.ambient = s.ambient;
+    l.skyTop = s.skyTop;
+    l.skyHorizon = s.skyHorizon;
+    l.fogColor = s.fogColor;
+    l.fogDensity = s.fogDensity;
+    l.sunDisc = s.sunDisc && s.sunPitch > -2.0f;
+    l.shadows = s.shadows && s.sunPitch > 1.0f;
+    l.shadowStrength = s.shadowStrength;
     return l;
+}
+
+// ---------------------------------------------------------------- entities
+
+void Entity::localBounds(vec3& mn, vec3& mx) const {
+    if (kind == Kind::MeshPart) {
+        const ModelAsset* m = assets::model(mesh);
+        if (m->ok) { mn = m->bmin; mx = m->bmax; return; }
+    }
+    mn = {-0.5f, -0.5f, -0.5f};
+    mx = {0.5f, 0.5f, 0.5f};
 }
 
 mat4 Entity::model() const {
@@ -98,14 +171,13 @@ mat4 Entity::model() const {
 }
 
 AABB Entity::bounds() const {
-    if (rot.x == 0 && rot.y == 0 && rot.z == 0) {
-        vec3 h = scale * 0.5f;
-        return {pos - h, pos + h};
-    }
+    vec3 lmin, lmax;
+    localBounds(lmin, lmax);
+    if (rot.x == 0 && rot.y == 0 && rot.z == 0) return {pos + lmin * scale, pos + lmax * scale};
     mat4 m = model();
     AABB b{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
     for (int i = 0; i < 8; ++i) {
-        vec3 c{(i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f, (i & 4) ? 0.5f : -0.5f};
+        vec3 c{(i & 1) ? lmax.x : lmin.x, (i & 2) ? lmax.y : lmin.y, (i & 4) ? lmax.z : lmin.z};
         vec3 p = m.transformPoint(c);
         b.min = {std::fmin(b.min.x, p.x), std::fmin(b.min.y, p.y), std::fmin(b.min.z, p.z)};
         b.max = {std::fmax(b.max.x, p.x), std::fmax(b.max.y, p.y), std::fmax(b.max.z, p.z)};
@@ -125,42 +197,73 @@ std::string Scene::uniqueName(const std::string& base) const {
     }
 }
 
-Entity& Scene::add(Shape shape) {
+Entity& Scene::add(Kind kind, Shape shape, int parent) {
     Entity e;
     e.id = nextId++;
+    e.kind = kind;
     e.shape = shape;
-    switch (shape) {
-        case Shape::Cube:     e.color = {0.80f, 0.80f, 0.82f}; break;
-        case Shape::Sphere:   e.color = {0.90f, 0.45f, 0.35f}; break;
-        case Shape::Cylinder: e.color = {0.45f, 0.65f, 0.90f}; break;
-        case Shape::Pyramid:  e.color = {0.95f, 0.80f, 0.30f}; break;
-        case Shape::Ramp:     e.color = {0.70f, 0.55f, 0.40f}; break;
-        case Shape::Spawn:
-            e.color = {0.30f, 0.90f, 0.40f};
-            e.scale = {0.7f, 1.8f, 0.7f};
+    e.parent = parent;
+    std::string base;
+    switch (kind) {
+        case Kind::Part:
+            switch (shape) {
+                case Shape::Cube:     e.color = {0.80f, 0.80f, 0.82f}; break;
+                case Shape::Sphere:   e.color = {0.90f, 0.45f, 0.35f}; break;
+                case Shape::Cylinder: e.color = {0.45f, 0.65f, 0.90f}; break;
+                case Shape::Pyramid:  e.color = {0.95f, 0.80f, 0.30f}; break;
+                case Shape::Ramp:     e.color = {0.70f, 0.55f, 0.40f}; break;
+                case Shape::Spawn:
+                    e.color = {0.30f, 0.90f, 0.40f};
+                    e.scale = {0.7f, 1.8f, 0.7f};
+                    e.solid = false;
+                    e.castShadow = false;
+                    break;
+                default: break;
+            }
+            base = shapeName(shape);
+            break;
+        case Kind::Model:  base = "MODEL"; break;
+        case Kind::Folder: base = "FOLDER"; break;
+        case Kind::Light:
+            base = "LIGHT";
+            e.color = {1.0f, 0.85f, 0.6f};
+            e.scale = {0.4f, 0.4f, 0.4f};
             e.solid = false;
+            e.castShadow = false;
+            break;
+        case Kind::MeshPart:
+            base = "MESH";
+            e.color = {1, 1, 1};
             break;
         default: break;
     }
-    std::string base = shapeName(shape);
     // "CUBE" -> "Cube"
     for (size_t i = 1; i < base.size(); ++i) base[i] = (char)std::tolower((unsigned char)base[i]);
     e.name = uniqueName(base);
     entities.push_back(e);
+    refresh();
     return entities.back();
 }
 
-Entity& Scene::addCopy(const Entity& src) {
-    Entity e = src;
+int Scene::duplicate(int id, int parent) {
+    const Entity* src = find(id);
+    if (!src) return 0;
+    Entity e = *src;
     e.id = nextId++;
-    std::string base = src.name;
+    e.parent = parent;
+    std::string base = src->name;
     size_t sp = base.find_last_of(' ');
     if (sp != std::string::npos && sp + 1 < base.size() &&
         base.find_first_not_of("0123456789", sp + 1) == std::string::npos)
         base = base.substr(0, sp);
-    e.name = uniqueName(base);
+    if (src->kind == Kind::Part && src->shape == Shape::Spawn) return 0;  // only one player start
+    e.name = parent == src->parent ? uniqueName(base) : src->name;
+    int newId = e.id;
+    std::vector<int> kids = children(id);
     entities.push_back(e);
-    return entities.back();
+    for (int k : kids) duplicate(k, newId);
+    refresh();
+    return newId;
 }
 
 int Scene::indexOf(int id) const {
@@ -174,91 +277,206 @@ Entity* Scene::find(int id) {
     return i >= 0 ? &entities[i] : nullptr;
 }
 
-void Scene::remove(int id) {
+const Entity* Scene::find(int id) const {
     int i = indexOf(id);
-    if (i >= 0) entities.erase(entities.begin() + i);
+    return i >= 0 ? &entities[i] : nullptr;
+}
+
+void Scene::removeTree(int id) {
+    std::vector<int> ids{id};
+    descendants(id, ids);
+    for (int d : ids) {
+        int i = indexOf(d);
+        if (i >= 0) entities.erase(entities.begin() + i);
+    }
 }
 
 void Scene::clear() {
     entities.clear();
-    env = Environment();
+    lighting = Lighting();
+    applyPreset(lighting, 0);
+    gravity = 20.0f;
     nextId = 1;
+}
+
+std::vector<int> Scene::children(int parent) const {
+    std::vector<int> out;
+    for (const Entity& e : entities)
+        if (e.parent == parent) out.push_back(e.id);
+    return out;
+}
+
+void Scene::descendants(int id, std::vector<int>& out) const {
+    for (const Entity& e : entities)
+        if (e.parent == id) {
+            out.push_back(e.id);
+            descendants(e.id, out);
+        }
+}
+
+bool Scene::isAncestor(int ancestor, int id) const {
+    const Entity* e = find(id);
+    int guard = 0;
+    while (e && guard++ < 10000) {
+        if (e->parent == ancestor) return true;
+        if (isService(e->parent)) return false;
+        e = find(e->parent);
+    }
+    return false;
+}
+
+bool Scene::canParent(int id, int newParent) const {
+    if (id == newParent || isService(id)) return false;
+    if (newParent == LIGHTING) return false;              // Lighting only holds settings
+    if (!isService(newParent) && !find(newParent)) return false;
+    if (!isService(newParent) && isAncestor(id, newParent)) return false;  // can't go inside itself
+    return find(id) != nullptr;
+}
+
+bool Scene::setParent(int id, int newParent) {
+    if (!canParent(id, newParent)) return false;
+    int i = indexOf(id);
+    Entity e = entities[i];
+    e.parent = newParent;
+    entities.erase(entities.begin() + i);
+    entities.push_back(e);
+    refresh();
+    return true;
+}
+
+int Scene::rootService(int id) const {
+    if (isService(id)) return id;
+    const Entity* e = find(id);
+    int guard = 0;
+    while (e && guard++ < 10000) {
+        if (isService(e->parent)) return e->parent;
+        e = find(e->parent);
+    }
+    return WORKSPACE;
+}
+
+void Scene::refresh() {
+    for (Entity& e : entities) e.live = rootService(e.id) == WORKSPACE;
 }
 
 void Scene::makeDefault() {
     clear();
-    Entity& g = add(Shape::Cube);
+    Entity& g = add(Kind::Part, Shape::Cube);
     g.name = "Ground";
     g.pos = {0, -0.5f, 0};
     g.scale = {40, 1, 40};
     g.color = {0.50f, 0.62f, 0.44f};
     g.checker = 0.5f;
 
-    Entity& s = add(Shape::Spawn);
+    Entity& s = add(Kind::Part, Shape::Spawn);
     s.pos = {0, 0.9f, 8};
 
-    Entity& b1 = add(Shape::Cube);
+    int crates = add(Kind::Model).id;
+    find(crates)->name = "Crates";
+    Entity& b1 = add(Kind::Part, Shape::Cube, crates);
+    b1.name = "Crate 1";
     b1.pos = {-3, 0.5f, 0};
     b1.color = {0.75f, 0.52f, 0.32f};
-    Entity& b2 = add(Shape::Cube);
+    Entity& b2 = add(Kind::Part, Shape::Cube, crates);
+    b2.name = "Crate 2";
     b2.pos = {-1.5f, 1.0f, -3};
     b2.scale = {2, 2, 2};
     b2.color = {0.75f, 0.52f, 0.32f};
 
-    Entity& r = add(Shape::Ramp);
+    Entity& r = add(Kind::Part, Shape::Ramp);
     r.pos = {4, 1, -1};
     r.scale = {3, 2, 5};
 
-    Entity& p = add(Shape::Cube);
+    Entity& p = add(Kind::Part, Shape::Cube);
     p.name = "Platform";
     p.pos = {4, 1.75f, -6};
     p.scale = {5, 0.5f, 5};
     p.color = {0.55f, 0.58f, 0.66f};
     p.checker = 1;
 
-    Entity& k = add(Shape::Pyramid);
-    k.name = "Crystal 1";
+    int crystals = add(Kind::Folder).id;
+    find(crystals)->name = "Crystals";
+    Entity& k = add(Kind::Part, Shape::Pyramid, crystals);
+    k.name = "Crystal";
     k.pos = {4, 3.0f, -6};
     k.scale = {0.5f, 0.5f, 0.5f};
     k.color = {0.25f, 0.95f, 1.0f};
     k.glow = true;
     k.solid = false;
+    k.castShadow = false;
     k.behavior = Behavior::Collect;
-
-    Entity& k2 = addCopy(k);
+    Entity k2 = k;
+    k2.id = nextId++;
     k2.pos = {-1.5f, 2.6f, -3};
+    entities.push_back(k2);
 
-    Entity& sp = add(Shape::Sphere);
+    Entity& sp = add(Kind::Part, Shape::Sphere);
     sp.pos = {0, 1.5f, -8};
     sp.scale = {2, 2, 2};
     sp.behavior = Behavior::Bob;
+
+    Entity& lamp = add(Kind::Light);
+    lamp.name = "Lamp";
+    lamp.pos = {4, 3.6f, -4};
+
+    Entity& spare = add(Kind::Part, Shape::Cube, GAMESTORAGE);
+    spare.name = "Spare Crate";
+    spare.color = {0.75f, 0.52f, 0.32f};
+    spare.pos = {0, 0.5f, 0};
+    refresh();
 }
 
 // ---------------------------------------------------------------- saving
 
 static void putVec(std::ostringstream& o, const char* key, const vec3& v) {
-    char buf[160];
+    char buf[200];
     std::snprintf(buf, sizeof(buf), "%s %g %g %g\n", key, v.x, v.y, v.z);
     o << buf;
 }
 
 std::string Scene::serialize() const {
     std::ostringstream o;
-    o << "SLC_SCENE 1\n";
-    o << "environment " << env.preset << " " << env.fog << "\n";
+    o << "SLC_SCENE 2\n";
+    o << "workspace gravity " << gravity << "\n";
+    const Lighting& l = lighting;
+    o << "lighting preset " << l.preset << "\n";
+    o << "lighting sun " << l.sunYaw << " " << l.sunPitch << " " << l.sunBrightness << "\n";
+    putVec(o, "lighting sunColor", l.sunColor);
+    putVec(o, "lighting ambient", l.ambient);
+    putVec(o, "lighting skyTop", l.skyTop);
+    putVec(o, "lighting skyHorizon", l.skyHorizon);
+    putVec(o, "lighting fogColor", l.fogColor);
+    o << "lighting fogDensity " << l.fogDensity << "\n";
+    o << "lighting shadows " << (l.shadows ? 1 : 0) << " " << l.shadowStrength << "\n";
+    o << "lighting sunDisc " << (l.sunDisc ? 1 : 0) << "\n";
     for (const Entity& e : entities) {
         o << "entity\n";
         o << "id " << e.id << "\n";
+        o << "class " << kindKey(e.kind) << "\n";
+        o << "parent " << e.parent << "\n";
         o << "name " << e.name << "\n";
-        o << "shape " << shapeKey(e.shape) << "\n";
+        if (e.isGroup()) { o << "end\n"; continue; }
         putVec(o, "pos", e.pos);
-        putVec(o, "rot", e.rot);
-        putVec(o, "scale", e.scale);
+        if (e.kind != Kind::Light) {
+            putVec(o, "rot", e.rot);
+            putVec(o, "scale", e.scale);
+        }
         putVec(o, "color", e.color);
-        o << "solid " << (e.solid ? 1 : 0) << "\n";
         o << "visible " << (e.visible ? 1 : 0) << "\n";
+        if (e.kind == Kind::Light) {
+            o << "brightness " << e.brightness << "\n";
+            o << "range " << e.range << "\n";
+            o << "end\n";
+            continue;
+        }
+        if (e.kind == Kind::Part) o << "shape " << shapeKey(e.shape) << "\n";
+        if (e.kind == Kind::MeshPart) o << "mesh " << e.mesh << "\n";
+        if (!e.texture.empty()) o << "texture " << e.texture << "\n";
+        o << "texscale " << e.texScale << "\n";
+        o << "solid " << (e.solid ? 1 : 0) << "\n";
         o << "checker " << e.checker << "\n";
         o << "glow " << (e.glow ? 1 : 0) << "\n";
+        o << "shadow " << (e.castShadow ? 1 : 0) << "\n";
         o << "behavior " << (int)e.behavior << "\n";
         o << "end\n";
     }
@@ -270,6 +488,7 @@ bool Scene::deserialize(const std::string& text) {
     std::string line;
     if (!std::getline(in, line) || line.rfind("SLC_SCENE", 0) != 0) return false;
     Scene s;
+    s.clear();
     Entity cur;
     bool inEntity = false;
     while (std::getline(in, line)) {
@@ -278,38 +497,87 @@ bool Scene::deserialize(const std::string& text) {
         std::string rest = line.size() > key.size() ? line.substr(key.size() + 1) : "";
         const char* r = rest.c_str();
         vec3 v;
-        auto readVec = [&]() { std::sscanf(r, "%f %f %f", &v.x, &v.y, &v.z); return v; };
-        if (key == "environment") std::sscanf(r, "%d %f", &s.env.preset, &s.env.fog);
-        else if (key == "entity") { cur = Entity(); cur.id = s.nextId++; inEntity = true; }
+        auto readVec = [&](const char* t) { v = {}; std::sscanf(t, "%f %f %f", &v.x, &v.y, &v.z); return v; };
+        if (key == "environment") {  // version 1 scenes: preset + fog multiplier
+            int preset = 0;
+            float fog = 1.0f;
+            std::sscanf(r, "%d %f", &preset, &fog);
+            if (preset < 0 || preset >= PRESET_COUNT) preset = 0;
+            applyPreset(s.lighting, preset);
+            s.lighting.fogDensity *= fog;
+        } else if (key == "workspace") {
+            float g;
+            if (std::sscanf(r, "gravity %f", &g) == 1) s.gravity = g;
+        } else if (key == "lighting") {
+            std::string k2 = rest.substr(0, rest.find(' '));
+            const char* r2 = rest.size() > k2.size() ? r + k2.size() + 1 : "";
+            Lighting& l = s.lighting;
+            if (k2 == "preset") l.preset = std::atoi(r2);
+            else if (k2 == "sun") std::sscanf(r2, "%f %f %f", &l.sunYaw, &l.sunPitch, &l.sunBrightness);
+            else if (k2 == "sunColor") l.sunColor = readVec(r2);
+            else if (k2 == "ambient") l.ambient = readVec(r2);
+            else if (k2 == "skyTop") l.skyTop = readVec(r2);
+            else if (k2 == "skyHorizon") l.skyHorizon = readVec(r2);
+            else if (k2 == "fogColor") l.fogColor = readVec(r2);
+            else if (k2 == "fogDensity") l.fogDensity = (float)std::atof(r2);
+            else if (k2 == "shadows") {
+                int on = 1;
+                std::sscanf(r2, "%d %f", &on, &l.shadowStrength);
+                l.shadows = on != 0;
+            }
+            else if (k2 == "sunDisc") l.sunDisc = std::atoi(r2) != 0;
+        }
+        else if (key == "entity") { cur = Entity(); cur.id = 0; inEntity = true; }
         else if (!inEntity) continue;
-        else if (key == "id") { int id = std::atoi(r); if (id > 0) cur.id = id; }
+        else if (key == "id") cur.id = std::atoi(r);
+        else if (key == "class") {
+            for (int i = 0; i < (int)Kind::Count; ++i)
+                if (rest == kindKey((Kind)i)) cur.kind = (Kind)i;
+        }
+        else if (key == "parent") cur.parent = std::atoi(r);
         else if (key == "name") cur.name = rest;
         else if (key == "shape") {
             for (int i = 0; i < (int)Shape::Count; ++i)
                 if (rest == shapeKey((Shape)i)) cur.shape = (Shape)i;
         }
-        else if (key == "pos") cur.pos = readVec();
-        else if (key == "rot") cur.rot = readVec();
-        else if (key == "scale") cur.scale = readVec();
-        else if (key == "color") cur.color = readVec();
+        else if (key == "mesh") cur.mesh = rest;
+        else if (key == "texture") cur.texture = rest;
+        else if (key == "texscale") cur.texScale = (float)std::atof(r);
+        else if (key == "pos") cur.pos = readVec(r);
+        else if (key == "rot") cur.rot = readVec(r);
+        else if (key == "scale") cur.scale = readVec(r);
+        else if (key == "color") cur.color = readVec(r);
         else if (key == "solid") cur.solid = std::atoi(r) != 0;
         else if (key == "visible") cur.visible = std::atoi(r) != 0;
         else if (key == "checker") cur.checker = (float)std::atof(r);
         else if (key == "glow") cur.glow = std::atoi(r) != 0;
+        else if (key == "shadow") cur.castShadow = std::atoi(r) != 0;
+        else if (key == "brightness") cur.brightness = (float)std::atof(r);
+        else if (key == "range") cur.range = (float)std::atof(r);
         else if (key == "behavior") {
             int b = std::atoi(r);
             cur.behavior = (b >= 0 && b < (int)Behavior::Count) ? (Behavior)b : Behavior::None;
         }
         else if (key == "end") {
-            if (s.indexOf(cur.id) >= 0) cur.id = 0;  // duplicate id -> new one
+            if (cur.kind == Kind::Light) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
+            if (cur.kind == Kind::Part && cur.shape == Shape::Spawn) cur.castShadow = false;
+            if (cur.id <= 0 || s.indexOf(cur.id) >= 0) cur.id = 0;  // missing or duplicate id -> new one
             s.entities.push_back(cur);
             inEntity = false;
         }
     }
-    if (s.env.preset < 0 || s.env.preset >= ENV_COUNT) s.env.preset = 0;
+    if (s.lighting.preset < 0 || s.lighting.preset >= PRESET_COUNT) s.lighting.preset = 0;
     s.nextId = 1;
     for (const Entity& e : s.entities) if (e.id >= s.nextId) s.nextId = e.id + 1;
     for (Entity& e : s.entities) if (e.id == 0) e.id = s.nextId++;
+    // repair the tree: unknown parents and loops go back to Workspace
+    for (Entity& e : s.entities) {
+        if (e.parent == LIGHTING || (!isService(e.parent) && (s.indexOf(e.parent) < 0 || e.parent == e.id)))
+            e.parent = WORKSPACE;
+    }
+    for (Entity& e : s.entities)
+        if (!isService(e.parent) && s.isAncestor(e.id, e.parent)) e.parent = WORKSPACE;
+    s.refresh();
     *this = s;
     return true;
 }
@@ -333,8 +601,8 @@ bool Scene::load(const std::string& path) {
 
 bool Scene::collides(const AABB& box) const {
     for (const Entity& e : entities) {
-        if (!e.solid || e.collected) continue;  // invisible objects are still solid (invisible walls)
-        if (e.shape == Shape::Spawn || e.shape == Shape::Ramp) continue;
+        if (!e.live || !e.isGeometry() || !e.solid || e.collected) continue;  // invisible objects are still solid (invisible walls)
+        if (e.kind == Kind::Part && (e.shape == Shape::Spawn || e.shape == Shape::Ramp)) continue;
         if (e.bounds().overlaps(box)) return true;
     }
     return false;
@@ -342,8 +610,16 @@ bool Scene::collides(const AABB& box) const {
 
 const Entity* Scene::spawn() const {
     for (const Entity& e : entities)
-        if (e.shape == Shape::Spawn) return &e;
+        if (e.live && e.kind == Kind::Part && e.shape == Shape::Spawn) return &e;
     return nullptr;
+}
+
+std::vector<PointLight> Scene::pointLights() const {
+    std::vector<PointLight> out;
+    for (const Entity& e : entities)
+        if (e.live && e.kind == Kind::Light && e.visible && e.brightness > 0)
+            out.push_back({e.pos, e.color * e.brightness, e.range});
+    return out;
 }
 
 bool rayBox(const vec3& o, const vec3& d, const vec3& bmin, const vec3& bmax, float& tHit) {
@@ -366,17 +642,20 @@ bool rayBox(const vec3& o, const vec3& d, const vec3& bmin, const vec3& bmax, fl
     return true;
 }
 
-int Scene::pick(const vec3& origin, const vec3& dir, float* outDist) const {
+int Scene::pick(const vec3& origin, const vec3& dir, bool includeLights, float* outDist) const {
     int best = -1;
     float bestT = 1e30f;
     for (size_t i = 0; i < entities.size(); ++i) {
         const Entity& e = entities[i];
-        // transform the ray into object space, where the object is a -0.5..0.5 cube
+        if (!e.live || !(e.isGeometry() || (includeLights && e.kind == Kind::Light))) continue;
+        // transform the ray into object space, where the object fits its local box
         mat4 inv = e.model().inverse();
         vec3 lo = inv.transformPoint(origin);
         vec3 ld = inv.transformDir(dir);
+        vec3 lmin, lmax;
+        e.localBounds(lmin, lmax);
         float t;
-        if (rayBox(lo, ld, {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}, t)) {
+        if (rayBox(lo, ld, lmin, lmax, t)) {
             // distance in world space
             vec3 hit = e.model().transformPoint(lo + ld * t);
             float wt = length(hit - origin);

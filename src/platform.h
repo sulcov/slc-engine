@@ -2,6 +2,7 @@
 // Each OS (Windows, Linux) has its own implementation in platform_*.cpp
 #pragma once
 #include <string>
+#include <vector>
 
 namespace plat {
 
@@ -11,7 +12,7 @@ enum Key {
     KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
     KEY_SPACE, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_ESC, KEY_ENTER, KEY_BACKSPACE, KEY_DELETE, KEY_TAB,
     KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME, KEY_END,
-    KEY_F5, KEY_F11,
+    KEY_F2, KEY_F5, KEY_F11,
     KEY_COUNT
 };
 
@@ -43,5 +44,9 @@ bool   mouseLocked();
 void   setTitle(const char* title);
 void   toggleFullscreen();
 void   setVsync(bool on);
+
+// files: a native "open file" dialog (Windows) and files dropped onto the window
+bool   openFileDialog(std::vector<std::string>& files);   // false if cancelled / not available
+bool   takeDroppedFiles(std::vector<std::string>& files); // true if any files were dropped since the last call
 
 } // namespace plat

@@ -55,9 +55,53 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_LINK_STATUS          0x8B82
 #define GL_FRAMEBUFFER_SRGB     0x8DB9
 
+#define GL_TEXTURE_2D          0x0DE1
+#define GL_TEXTURE0             0x84C0
+#define GL_TEXTURE1             0x84C1
+#define GL_TEXTURE_MAG_FILTER   0x2800
+#define GL_TEXTURE_MIN_FILTER   0x2801
+#define GL_TEXTURE_WRAP_S       0x2802
+#define GL_TEXTURE_WRAP_T       0x2803
+#define GL_NEAREST              0x2600
+#define GL_LINEAR               0x2601
+#define GL_LINEAR_MIPMAP_LINEAR 0x2703
+#define GL_REPEAT               0x2901
+#define GL_CLAMP_TO_EDGE        0x812F
+#define GL_DEPTH_COMPONENT      0x1902
+#define GL_DEPTH_COMPONENT24    0x81A6
+#define GL_RGBA8                0x8058
+#define GL_TEXTURE_COMPARE_MODE 0x884C
+#define GL_TEXTURE_COMPARE_FUNC 0x884D
+#define GL_COMPARE_REF_TO_TEXTURE 0x884E
+#define GL_FRAMEBUFFER          0x8D40
+#define GL_DEPTH_ATTACHMENT     0x8D00
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GL_NONE                 0
+#define GL_FRONT                0x0404
+#define GL_POLYGON_OFFSET_FILL  0x8037
+#define GL_UNPACK_ALIGNMENT     0x0CF5
+
 #define GL_FUNCS(X) \
     X(void,            glClear,                  (GLbitfield)) \
     X(void,            glClearColor,             (GLfloat, GLfloat, GLfloat, GLfloat)) \
+    X(void,            glGenTextures,            (GLsizei, GLuint*)) \
+    X(void,            glDeleteTextures,         (GLsizei, const GLuint*)) \
+    X(void,            glBindTexture,            (GLenum, GLuint)) \
+    X(void,            glTexImage2D,             (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*)) \
+    X(void,            glTexParameteri,          (GLenum, GLenum, GLint)) \
+    X(void,            glGenerateMipmap,         (GLenum)) \
+    X(void,            glActiveTexture,          (GLenum)) \
+    X(void,            glUniform1i,              (GLint, GLint)) \
+    X(void,            glUniform3fv,             (GLint, GLsizei, const GLfloat*)) \
+    X(void,            glUniform1fv,             (GLint, GLsizei, const GLfloat*)) \
+    X(void,            glGenFramebuffers,        (GLsizei, GLuint*)) \
+    X(void,            glDeleteFramebuffers,     (GLsizei, const GLuint*)) \
+    X(void,            glBindFramebuffer,        (GLenum, GLuint)) \
+    X(void,            glFramebufferTexture2D,   (GLenum, GLenum, GLenum, GLuint, GLint)) \
+    X(GLenum,          glCheckFramebufferStatus, (GLenum)) \
+    X(void,            glDrawBuffer,             (GLenum)) \
+    X(void,            glReadBuffer,             (GLenum)) \
+    X(void,            glPolygonOffset,          (GLfloat, GLfloat)) \
     X(void,            glScissor,                (GLint, GLint, GLsizei, GLsizei)) \
     X(void,            glViewport,               (GLint, GLint, GLsizei, GLsizei)) \
     X(void,            glEnable,                 (GLenum)) \

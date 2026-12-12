@@ -1,10 +1,11 @@
-// SLC Engine - scene editor (Unity-style) and play mode
+// SLC Engine - scene editor (Explorer, Properties, gizmos) and play mode
 #pragma once
 #include "scene.h"
 #include "player.h"
 #include "renderer.h"
 #include "ui.h"
 #include "platform.h"
+#include <set>
 #include <string>
 #include <vector>
 
@@ -22,19 +23,37 @@ public:
     bool loadScene();
     void startPlay();
     void stopPlay();
+    void importFiles(const std::vector<std::string>& paths);
 
     bool standalone = false;     // game only, no editor (--play)
     std::string fileName = "scene";
     Scene scene;
-    int selectedId = -1;
+    std::vector<int> selection;  // selected objects (or one service); the last one is the primary
     bool playing = false;
     Camera edCam;
     GizmoMode gizmo = GizmoMode::Move;
     bool snap = true;
 
+    // selection helpers
+    int  primary() const { return selection.empty() ? 0 : selection.back(); }
+    bool isSelected(int id) const;
+    void select(int id, bool additive = false);
+    void clearSelection() { selection.clear(); }
+
+    // actions (also used by menus and shortcuts)
+    void addObject(Kind kind, Shape shape = Shape::Cube, int preset = 0);
+    void deleteSelected();
+    void duplicateSelected();
+    void groupSelected(Kind kind);   // Model or Folder
+    void ungroupSelected();
+    void moveSelectedTo(int parent);
+    void focusSelected();
+
     // for the automatic test
     bool gizmoScreen(int axis, float& cx, float& cy, float& tx, float& ty);
     const Player& playerState() const { return player; }
+    const UI& uiState() const { return ui; }
+    bool menuOpen() const { return menu.open; }
 
 private:
     // layout
@@ -46,14 +65,39 @@ private:
     UI ui;
     Mesh meshes[(int)Shape::Count];
 
-    // editor
+    // editor camera and gizmo
     bool  flying = false;
     float flySpeed = 8.0f;
-    float hierarchyScroll = 0;
     int   gizmoHover = -1, gizmoDrag = -1;
-    vec3  dragStart;
+    std::vector<Entity> dragOrig;    // transforms at the start of a gizmo drag
+    vec3  dragPivot;
     float dragMouseX = 0, dragMouseY = 0;
     float dragDirX = 0, dragDirY = 0, dragPxPerUnit = 1;
+
+    // explorer
+    struct Row { int id; int depth; bool hasKids; };
+    std::vector<Row> rows;           // visible explorer rows of the last frame
+    std::set<int> collapsed;
+    float explorerScroll = 0;
+    int   pressRow = 0;              // explorer row id under the last left press (0 = none)
+    float pressX = 0, pressY = 0;
+    bool  rowDragging = false;
+    int   dropTarget = 0;
+    int   lastClickRow = 0, anchorRow = 0;
+    double lastClickTime = -1;
+    double clock = 0;
+
+    // context menu
+    struct Menu {
+        bool open = false;
+        float x = 0, y = 0, w = 0, h = 0;
+        int target = 0;
+        std::vector<std::string> items;
+    } menu;
+
+    // texture picker
+    std::vector<std::string> textureList;
+
     std::string statusMsg;
     float statusTime = 0;
     float fpsTimer = 0;
@@ -81,6 +125,11 @@ private:
     void undo();
     void redo();
     void status(const std::string& msg);
+    void pruneSelection();
+
+    // transform set: the objects a gizmo moves
+    void transformTargets(std::vector<int>& ids, vec3& pivot, bool& single) const;
+    bool selectionBounds(AABB& box) const;
 
     void drawScene(const Camera& cam, const Light& light, bool editorView);
     void drawGrid();
@@ -89,23 +138,27 @@ private:
     void drawUI(const plat::Input& in);
     void drawTopBar();
     void drawLeftPanel(const plat::Input& in);
-    void drawInspector();
+    void drawExplorer(const plat::Input& in, float x0, float y0, float w, float h);
+    void drawProperties();
+    void drawEntityProperties(Entity& e, float x, float& y, float iw);
+    void drawLightingProperties(float x, float& y, float iw);
     void drawStatusBar();
+    void drawMenu(const plat::Input& in);
+    void openMenu(int target, float x, float y);
+    void runMenuItem(const std::string& item);
 
     void playUpdate(const plat::Input& in, float dt);
     void drawPlayHud(const plat::Input& in);
     void respawn();
 
-    Entity* selected() { return scene.find(selectedId); }
-    void    addObject(Shape s, int preset = 0);
-    void    deleteSelected();
-    void    duplicateSelected();
-    void    focusSelected();
+    int  insertParent() const;     // where new objects go (selected container or Workspace)
+    vec3 placeInFront(float height);
+    std::string displayName(int id) const;
 
     bool worldToScreen(const vec3& p, float& sx, float& sy) const;
     void mouseRay(float mx, float my, vec3& origin, vec3& dir) const;
     bool inViewport(float x, float y) const { return x >= vx && x < vx + vw && y >= vy && y < vy + vh; }
-    vec3 gizmoAxis(const Entity& e, int axis) const;
-    float gizmoSize(const Entity& e) const;
+    vec3 gizmoAxis(int axis, bool single, const Entity* e) const;
+    float gizmoSize(const vec3& pivot) const;
     mat4 viewProj;
 };

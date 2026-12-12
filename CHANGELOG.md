@@ -8,6 +8,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.3.0] - 2026-12-12
+
+The "Explorer" update: a Roblox Studio–style scene tree, real lighting with shadows, and your own models and textures. 🌗
+
+### ✨ Added
+- **Explorer** replaces the flat scene list with a tree of three services:
+  - **Workspace**: the 3D world. Everything inside it is drawn and simulated.
+  - **Lighting**: global lighting settings, edited in Properties.
+  - **GameStorage**: objects kept out of the world (not drawn, no collisions) but saved with the scene, ready to be spawned by scripts later.
+- **Models and Folders** to group objects, with `Ctrl+G` (Model), `Ctrl+Alt+G` (Folder) and `Ctrl+U` (ungroup). Clicking any part of a Model in the viewport selects the whole Model (`Alt`+click selects the part).
+- **Drag and drop in the Explorer** to change an object's parent, including moving it to GameStorage and back.
+- **Right-click menu** in the Explorer: Insert Part / Light / Model / Folder, Duplicate, Rename, Group, Ungroup, Move to GameStorage / Workspace, Delete.
+- **Multi-select** with `Ctrl`+click and `Shift`+click (range in the Explorer). The gizmo moves, rotates (around Y) and scales the whole selection around its center.
+- **Sun shadows**: soft-edged shadow mapping that follows the camera. Each part has a **Casts Shadow** option.
+- **Point lights**: a new `Light` object with color, brightness, range and on/off. It appears as a small glowing cube in the editor (with range circles when selected) and only as light in the game. Up to 16 lights are used at once.
+- **Lighting properties**: sun height, angle, power and color, ambient, sky top and horizon, fog color and density, shadows, shadow darkness and sun disc. Presets (Day, Sunset, Night, Fog) are now starting points that can be tuned.
+- **Textures**: import PNG, JPG, BMP or TGA images and put them on any part. Parts use box mapping, so textures don't stretch, with adjustable **Tiling**.
+- **3D model import (.obj)** with materials (`.mtl` colors and textures), UVs and normals, as a new `MeshPart` object.
+- **Import** button (`Ctrl+I`) with a native Windows file dialog, plus **drag files into the window** to import them. Imported files are copied into the project's `assets` folder.
+- **Workspace Gravity** property.
+- **Rename** with `F2` or by double-clicking a row in the Explorer.
+- **Documentation** in `docs/`: getting started, editor, Explorer, full object and property reference, lighting, assets, gameplay, scene file format, a scripting API design draft and an architecture overview.
+
+### 🔄 Changed
+- The left panel is now **Insert** (12 buttons, including Light, Model and Folder) above the **Explorer**. The right panel is **Properties** and adapts to what is selected.
+- New objects go into the selected Model, Folder or service, or next to the selected object.
+- Delete and Duplicate include everything inside an object.
+- The default sun comes from the side, so shadows are visible from the editor camera.
+- The demo scene now shows a Model, a Folder, a Light and an object in GameStorage.
+- Scene files are now **version 2** (classes, parents, lighting values, lights, meshes and textures). Version 1 scenes still open and are converted.
+
+### 📦 Third-party
+- Added [stb_image](https://github.com/nothings/stb) (public domain / MIT) for decoding images. Everything else is still written from scratch.
+
 ## [0.2.0] - 2026-12-12
 
 ### ✨ Added
@@ -44,6 +78,7 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.3.0
 [0.2.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sulcov/slc-engine/commit/6de3157

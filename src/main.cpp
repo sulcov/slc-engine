@@ -5,6 +5,7 @@
 #include "gl.h"
 #include "editor.h"
 #include "version.h"
+#include "assets.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -90,60 +91,104 @@ struct Tester {
     }
 };
 
+// writes a small textured model (a crate) and an image, to test importing
+static void writeTestAssets(const std::string& dir) {
+    // 64x64 TGA checker texture
+    {
+        FILE* f = std::fopen((dir + "/crate.tga").c_str(), "wb");
+        unsigned char hdr[18] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 64, 0, 24, 0};
+        std::fwrite(hdr, 1, 18, f);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x) {
+                bool edge = x < 4 || y < 4 || x > 59 || y > 59 || std::abs(x - y) < 3;
+                unsigned char c[3] = {(unsigned char)(edge ? 30 : 60), (unsigned char)(edge ? 70 : 120), (unsigned char)(edge ? 110 : 190)};
+                std::fwrite(c, 1, 3, f);
+            }
+        std::fclose(f);
+    }
+    {
+        FILE* f = std::fopen((dir + "/crate.mtl").c_str(), "wb");
+        std::fprintf(f, "newmtl wood\nKd 1 1 1\nmap_Kd crate.tga\n");
+        std::fclose(f);
+    }
+    {
+        // a box 2 x 1 x 1 with UVs on every face, plus a roof made of a quad
+        FILE* f = std::fopen((dir + "/crate.obj").c_str(), "wb");
+        std::fprintf(f, "mtllib crate.mtl\no crate\n");
+        const float v[8][3] = {{-1,0,-0.5f},{1,0,-0.5f},{1,1,-0.5f},{-1,1,-0.5f},{-1,0,0.5f},{1,0,0.5f},{1,1,0.5f},{-1,1,0.5f}};
+        for (auto& p : v) std::fprintf(f, "v %g %g %g\n", p[0], p[1], p[2]);
+        std::fprintf(f, "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n");
+        std::fprintf(f, "usemtl wood\n");
+        const int faces[6][4] = {{5,6,7,8},{2,1,4,3},{6,2,3,7},{1,5,8,4},{8,7,3,4},{1,2,6,5}};
+        for (auto& q : faces) std::fprintf(f, "f %d/1 %d/2 %d/3 %d/4\n", q[0], q[1], q[2], q[3]);
+        std::fclose(f);
+    }
+}
+
 static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     Tester t{ed, dir, w, h};
+    auto rect = [&](const std::string& id, UI::Rect& r) {
+        bool ok = ed.uiState().rectOf(id, r);
+        if (!ok) std::printf("  (no widget %s)\n", id.c_str());
+        return ok;
+    };
+    auto clickId = [&](const std::string& id) {
+        UI::Rect r;
+        if (rect(id, r)) t.click(r.x + r.w * 0.5f, r.y + r.h * 0.5f);
+    };
+    auto findName = [&](const std::string& n) {
+        for (const Entity& e : ed.scene.entities) if (e.name == n) return e.id;
+        return 0;
+    };
+    auto rowId = [&](int id) { return "row:" + std::to_string(id); };
+    auto clickRow = [&](int id, bool ctrl = false) {
+        UI::Rect r;
+        if (!rect(rowId(id), r)) return;
+        if (ctrl) t.in.down[plat::KEY_CTRL] = true;
+        t.click(r.x + r.w * 0.6f, r.y + r.h * 0.5f);
+        t.in.down[plat::KEY_CTRL] = false;
+        t.frame(12);  // wait past the double-click time
+    };
+
     std::remove("test_scene.slc");
     ed.fileName = "test_scene";
     ed.loadOrDefault();
-    t.check(ed.scene.entities.size() == 9, "demo scene has 9 objects");
+    t.check(ed.scene.entities.size() == 13, "demo scene has 13 objects");
     t.frame(3);
     t.shot("01_editor");
 
-    // select an object by clicking in the hierarchy (row 5 = Platform)
-    float s = 2;
-    float rowY = 32 + 8 + 14 + 8 + 5 * (24 + 2 * s) + 8 + 24 + s;
-    t.click(100, rowY + 5 * 22 + 11);
-    t.check(ed.selectedId > 0 && ed.scene.find(ed.selectedId)->name == "Platform", "clicking in the hierarchy selects Platform");
+    // explorer: select Platform
+    int platform = findName("Platform");
+    clickRow(platform);
+    t.check(ed.primary() == platform, "clicking in the explorer selects Platform");
     t.shot("02_select");
 
-    // dragging the gizmo along X
+    // dragging the gizmo along X, then undo
     float cx, cy, tx, ty;
-    float before = ed.scene.find(ed.selectedId)->pos.x;
-    if (ed.gizmoScreen(0, cx, cy, tx, ty)) {
-        float dx = tx - cx, dy = ty - cy;
-        t.drag(tx, ty, tx + dx * 1.5f, ty + dy * 1.5f);
-    }
-    float after = ed.scene.find(ed.selectedId)->pos.x;
+    float before = ed.scene.find(platform)->pos.x;
+    if (ed.gizmoScreen(0, cx, cy, tx, ty)) t.drag(tx, ty, tx + (tx - cx) * 1.5f, ty + (ty - cy) * 1.5f);
+    float after = ed.scene.find(platform)->pos.x;
     std::printf("  platform x: %.2f -> %.2f\n", before, after);
     t.check(after > before + 0.5f, "gizmo moved the object along X");
-
-    // Ctrl+Z undoes the move
     t.key(plat::KEY_Z, true);
-    t.check(std::fabs(ed.scene.find(ed.selectedId)->pos.x - before) < 0.01f, "Ctrl+Z undid the move");
+    t.check(std::fabs(ed.scene.find(platform)->pos.x - before) < 0.01f, "Ctrl+Z undid the move");
 
-    // add a cube with the button
+    // insert a cube, rename it, type a scale
     size_t n0 = ed.scene.entities.size();
-    t.click(61, 32 + 8 + 14 + 8 + 12);
-    t.check(ed.scene.entities.size() == n0 + 1, "CUBE button added an object");
-
-    // rename in the inspector
-    t.click(1500, 32 + 24 + 8 + 12);
+    t.key(plat::KEY_ESC);
+    clickId("ins:CUBE");
+    t.check(ed.scene.entities.size() == n0 + 1, "INSERT CUBE added an object");
+    int crate = ed.primary();
+    clickId("name");
     for (int i = 0; i < 12; ++i) t.type("\b");
     t.type("My crate");
     t.key(plat::KEY_ENTER);
-    t.check(ed.scene.find(ed.selectedId)->name == "My crate", "rename in the inspector");
-    int bednaId = ed.selectedId;
-
-    // scale by typing a number (SCALE X)
-    float sclY = 32 + 24 + 8 + 4 * (24 + 8) + 8;  // name, shape(+p), position, rotation -> scale
-    sclY = 32 + 24 + 8 + (24 + 8) + (24 + 16) + (24 + 8) + (24 + 8);
-    t.click(1260 + 8 + 88 + 40, sclY + 12);
+    t.check(ed.scene.find(crate)->name == "My crate", "rename in the properties");
+    clickId("scl0");
     for (int i = 0; i < 8; ++i) t.type("\b");
     t.type("4");
     t.key(plat::KEY_ENTER);
-    t.check(std::fabs(ed.scene.find(ed.selectedId)->scale.x - 4.0f) < 0.01f, "typing scale 4");
-
-    // red from the palette
+    t.check(std::fabs(ed.scene.find(crate)->scale.x - 4.0f) < 0.01f, "typing scale 4");
     t.shot("03_new_crate");
 
     // duplicate and delete
@@ -153,32 +198,106 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     t.key(plat::KEY_DELETE);
     t.check(ed.scene.entities.size() == n1, "Delete removed the object");
 
-    // rotate and scale modes
-    t.key(plat::KEY_E);
-    t.check(ed.gizmo == GizmoMode::Rotate, "E key = rotate");
-    t.shot("04_rotate");
-    t.key(plat::KEY_W);
+    // multi-select with Ctrl+click, group with Ctrl+G, move the group, ungroup
+    int sphere = findName("Sphere 1");
+    clickRow(crate);
+    clickRow(sphere, true);
+    t.check(ed.selection.size() == 2, "Ctrl+click selected two objects");
+    t.key(plat::KEY_G, true);
+    int model = ed.primary();
+    const Entity* m = ed.scene.find(model);
+    t.check(m && m->kind == Kind::Model && ed.scene.children(model).size() == 2, "Ctrl+G grouped them into a Model");
+    t.shot("04_group");
+    float sx = ed.scene.find(sphere)->pos.x, cxr = ed.scene.find(crate)->pos.x;
+    if (ed.gizmoScreen(0, cx, cy, tx, ty)) t.drag(tx, ty, tx + (tx - cx) * 1.2f, ty + (ty - cy) * 1.2f);
+    float dS = ed.scene.find(sphere)->pos.x - sx, dC = ed.scene.find(crate)->pos.x - cxr;
+    std::printf("  group moved: sphere %.2f, crate %.2f\n", dS, dC);
+    t.check(dS > 0.4f && std::fabs(dS - dC) < 0.01f, "the gizmo moves the whole Model");
+    t.key(plat::KEY_U, true);
+    t.check(!ed.scene.find(model) && ed.scene.find(sphere)->parent == WORKSPACE, "Ctrl+U ungrouped");
 
-    // save and load
+    // drag in the explorer: My crate -> GameStorage (leaves the world)
+    clickRow(crate);
+    {
+        UI::Rect a, b;
+        if (rect(rowId(crate), a) && rect(rowId(GAMESTORAGE), b))
+            t.drag(a.x + a.w * 0.6f, a.y + a.h * 0.5f, b.x + b.w * 0.6f, b.y + b.h * 0.5f, 16);
+    }
+    t.check(ed.scene.find(crate)->parent == GAMESTORAGE && !ed.scene.find(crate)->live, "drag into GameStorage takes it out of the world");
+    t.shot("05_gamestorage");
+
+    // right click menu: Move to Workspace
+    {
+        UI::Rect r;
+        if (rect(rowId(crate), r)) {
+            t.move(r.x + r.w * 0.6f, r.y + r.h * 0.5f);
+            t.in.mouseDown[1] = true; t.in.mousePressed[1] = true; t.frame();
+            t.in.mouseDown[1] = false; t.in.mouseReleased[1] = true; t.frame();
+        }
+        t.check(ed.menuOpen(), "right click opens the context menu");
+        t.shot("06_menu");
+        clickId("menu:MOVE TO WORKSPACE");
+        t.check(ed.scene.find(crate)->parent == WORKSPACE, "menu: Move to Workspace");
+    }
+
+    // a light, then night lighting
+    t.key(plat::KEY_ESC);
+    clickId("ins:LIGHT");
+    int light = ed.primary();
+    t.check(ed.scene.find(light) && ed.scene.find(light)->kind == Kind::Light, "INSERT LIGHT");
+    ed.scene.find(light)->color = {0.3f, 0.6f, 1.0f};
+    ed.scene.find(light)->brightness = 4;
+    clickRow(LIGHTING);
+    clickId("lt>");
+    clickId("lt>");
+    t.check(ed.scene.lighting.preset == 2, "Lighting preset switched to NIGHT");
+    t.key(plat::KEY_ESC);
+    t.shot("07_night_lights");
+    clickRow(LIGHTING);
+    clickId("lt<");
+    clickId("lt<");
+    t.shot("08_lighting_panel");
+    t.key(plat::KEY_ESC);
+
+    // import a model and a texture
+    writeTestAssets(".");
+    size_t n2 = ed.scene.entities.size();
+    ed.importFiles({"crate.obj"});
+    int mesh = ed.primary();
+    const Entity* me = ed.scene.find(mesh);
+    t.check(ed.scene.entities.size() == n2 + 1 && me && me->kind == Kind::MeshPart, "import .obj creates a MeshPart");
+    t.check(me && assets::model(me->mesh)->ok && assets::model(me->mesh)->triangles == 12, "the model loaded (12 triangles)");
+    FILE* copied = std::fopen("assets/models/crate/crate.tga", "rb");
+    t.check(copied != nullptr, "the model's texture was copied into assets/");
+    if (copied) std::fclose(copied);
+    ed.scene.find(mesh)->scale = {2, 2, 2};
+    t.frame(2);
+    t.shot("09_import_model");
+    clickRow(findName("Ground"));
+    ed.importFiles({"crate.tga"});
+    t.check(ed.scene.find(findName("Ground"))->texture == "assets/textures/crate.tga", "import an image applies it to the selection");
+    clickId("tiling");
+    for (int i = 0; i < 8; ++i) t.type("\b");
+    t.type("0.25");
+    t.key(plat::KEY_ENTER);
+    t.shot("10_texture");
+
+    // save and load everything back
     t.key(plat::KEY_S, true);
     Scene check;
-    t.check(check.load("test_scene.slc") && check.entities.size() == ed.scene.entities.size(), "save to file");
-    t.check(check.find(bednaId) && check.find(bednaId)->name == "My crate", "name was saved");
-
-    // night environment (deselect and click the environment arrow)
-    t.key(plat::KEY_ESC);
-    t.click(1600 - 8 - 24 + 2, 32 + 24 + 8 + 12);
-    t.click(1600 - 8 - 24 + 2, 32 + 24 + 8 + 12);
-    t.check(ed.scene.env.preset == 2, "environment switched to NIGHT");
-    t.shot("05_night");
-    t.key(plat::KEY_Z, true);
-    t.key(plat::KEY_Z, true);
+    bool loaded = check.load("test_scene.slc");
+    t.check(loaded && check.entities.size() == ed.scene.entities.size(), "save to file");
+    const Entity* cl = check.find(light);
+    t.check(cl && cl->kind == Kind::Light && std::fabs(cl->brightness - 4) < 0.01f, "lights are saved");
+    t.check(check.find(mesh) && check.find(mesh)->mesh == "assets/models/crate/crate.obj", "mesh parts are saved");
+    int spare = findName("Spare Crate");
+    t.check(check.find(spare) && check.find(spare)->parent == GAMESTORAGE, "GameStorage is saved");
 
     // play mode
     t.key(plat::KEY_F5);
     t.check(ed.playing, "F5 started the game");
     t.frame(30);
-    t.shot("06_play_start");
+    t.shot("11_play_start");
     t.in.down[plat::KEY_W] = true;
     t.frame(100);
     t.in.down[plat::KEY_W] = false;
@@ -186,10 +305,10 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     const Player& p = ed.playerState();
     std::printf("  player: %.2f %.2f %.2f\n", p.pos.x, p.pos.y, p.pos.z);
     t.check(p.pos.z < 4.0f, "player walked forward");
-    t.shot("07_play_walk");
-    size_t n2 = ed.scene.entities.size();
+    t.shot("12_play_walk");
+    size_t n3 = ed.scene.entities.size();
     t.key(plat::KEY_ESC);
-    t.check(!ed.playing && ed.scene.entities.size() == n2, "Esc returned to the editor and the scene is intact");
+    t.check(!ed.playing && ed.scene.entities.size() == n3, "Esc returned to the editor and the scene is intact");
 
     std::remove("test_scene.slc");
     std::printf("Test finished: %d failures\n", t.fails);

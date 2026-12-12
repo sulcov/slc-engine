@@ -1,0 +1,137 @@
+# Object reference
+
+Every object in a scene is an instance of one **class**. This page lists each class and all of its properties.
+
+For each property you'll find:
+
+- **Property**: the name used in these docs and by the planned [scripting API](scripting.md)
+- **Panel**: the label in the Properties panel
+- **File key**: the key in the [`.slc` file](scene-format.md)
+
+Positions and sizes are in meters (1 unit = 1 m). Rotations are in degrees. Colors are RGB values from 0 to 1 (the panel shows 0–255).
+
+## Properties every object has
+
+| Property | Panel | File key | Type | Description |
+|---|---|---|---|---|
+| `Name` | NAME | `name` | text | Display name. Doesn't have to be unique. |
+| `Parent` | PARENT | `parent` | object / service | What the object is inside. See [Explorer](explorer.md). |
+| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model` or `Folder`. Read-only. |
+
+Every object also has a numeric **id** (file key `id`) that is unique within the scene. It identifies the object in the file and never changes.
+
+---
+
+## Part
+
+The basic building block: a solid shape.
+
+| Property | Panel | File key | Type | Default | Description |
+|---|---|---|---|---|---|
+| `Shape` | SHAPE | `shape` | enum | `Cube` | `Cube`, `Sphere`, `Cylinder`, `Pyramid`, `Ramp`, or `Spawn` (player start) |
+| `Position` | POSITION | `pos` | vector | – | Center of the part |
+| `Rotation` | ROTATION | `rot` | vector (°) | 0, 0, 0 | Euler angles. Z is applied first, then X, then Y. |
+| `Size` | SCALE | `scale` | vector | 1, 1, 1 | Size in meters along the part's own axes |
+| `Color` | COLOR | `color` | color | depends on shape | Base color. Multiplies the texture. |
+| `Texture` | TEXTURE | `texture` | asset path | none | Image from the `assets` folder. See [Assets](assets.md). |
+| `Tiling` | TILING | `texscale` | number | 1 | Texture repeats per meter |
+| `Solid` | SOLID | `solid` | bool | true | The player collides with it |
+| `Visible` | VISIBLE | `visible` | bool | true | Drawn in play mode. An invisible solid part is an invisible wall. In the editor it shows as a ghost. |
+| `Glow` | GLOW | `glow` | bool | false | Ignores lighting and appears self-lit. Doesn't light other objects (use a Light for that). |
+| `Checker` | CHECKER | `checker` | bool | false | Adds a one-meter checker pattern, handy for floors |
+| `CastsShadow` | CASTS SHADOW | `shadow` | bool | true | Casts a sun shadow |
+| `Behavior` | BEHAVIOR | `behavior` | enum | `None` | What it does in play mode. See [Gameplay](gameplay.md#behaviors). |
+
+### Shapes
+
+| Shape | Description | Collision |
+|---|---|---|
+| Cube | 1×1×1 box | Its box |
+| Sphere | Sphere with diameter 1 | Its bounding box |
+| Cylinder | Diameter 1, height 1 | Its bounding box |
+| Pyramid | Square base 1×1, height 1 | Its bounding box |
+| Ramp | Wedge, low at +Z, high at −Z | Walkable slope (rotate it around Y only) |
+| Spawn | Player start, green and see-through in the editor, invisible in play mode | None |
+
+Collisions use the axis-aligned box around the part. A rotated part therefore collides as the box that encloses it.
+
+---
+
+## MeshPart
+
+A 3D model imported from an `.obj` file. It has the same properties as a Part, except:
+
+| Property | Panel | File key | Description |
+|---|---|---|---|
+| `Mesh` | MESH | `mesh` | Path of the `.obj` file inside `assets/`. Read-only. The panel shows its triangle count. |
+| `Size` | SCALE | `scale` | A scale **multiplier**: 1 = the model's original size |
+| `Color` | COLOR | `color` | Multiplies the model's own material colors (white = unchanged) |
+| `Texture` | TEXTURE | `texture` | **FROM MODEL** uses the textures named in the model's `.mtl`. Choosing an image overrides them. |
+
+MeshParts have no `Shape`, `Tiling` or `Checker`. They collide using their bounding box. If the `.obj` file is missing, a pink cube is shown instead.
+
+---
+
+## Light
+
+A point light that shines in all directions. In the editor it is a small cube in the light's color. In play mode only the light itself is visible.
+
+| Property | Panel | File key | Type | Default | Description |
+|---|---|---|---|---|---|
+| `Position` | POSITION | `pos` | vector | – | Where the light is |
+| `Color` | COLOR | `color` | color | warm white | Light color |
+| `Brightness` | BRIGHTNESS | `brightness` | number 0–50 | 2 | Intensity multiplier |
+| `Range` | RANGE | `range` | number 0.5–200 | 14 | Distance in meters at which the light fades to zero |
+| `Enabled` | ENABLED | `visible` | bool | true | Off = no light (shown dimmed in the Explorer as "(OFF)") |
+
+The 16 lights nearest to the camera are used at a time. Lights don't cast shadows; only the sun does. When a light is selected, three circles show its range.
+
+---
+
+## Model
+
+Groups objects into one "thing". It has no properties besides `Name` and `Parent`.
+
+| Panel item | Description |
+|---|---|
+| CONTAINS | Number of objects inside (at any depth) |
+| PIVOT | Center of everything inside. Editing it moves all children. |
+| UNGROUP | Moves the children to the Model's parent and deletes the Model |
+
+Clicking any part of a Model in the viewport selects the whole Model.
+
+## Folder
+
+Like a Model, but only for organizing: clicking a child in the viewport selects the child itself. Folders have no PIVOT field.
+
+---
+
+## Workspace (service)
+
+| Property | Panel | File key | Default | Description |
+|---|---|---|---|---|
+| `Gravity` | GRAVITY | `workspace gravity` | 20 | Downward acceleration of the player in m/s² (Earth is 9.8; games usually feel better higher) |
+
+## Lighting (service)
+
+| Property | Panel | File key | Default (Day) | Description |
+|---|---|---|---|---|
+| `Preset` | PRESET | `lighting preset` | Day | Day, Sunset, Night or Fog. Choosing one resets every value below. |
+| `SunHeight` | SUN HEIGHT | `lighting sun` (2nd value) | 41° | Sun elevation: 90 = straight up, 0 = horizon, below 0 = no sun shadows |
+| `SunAngle` | SUN ANGLE | `lighting sun` (1st value) | 129° | Compass direction of the sun |
+| `SunPower` | SUN POWER | `lighting sun` (3rd value) | 1 | Sun brightness multiplier |
+| `SunColor` | SUN COLOR | `lighting sunColor` | warm white | |
+| `Ambient` | AMBIENT | `lighting ambient` | blue-grey | Light that reaches everywhere, including shadows |
+| `SkyTop` | SKY TOP | `lighting skyTop` | blue | Sky color straight up |
+| `SkyHorizon` | SKY HORIZON | `lighting skyHorizon` | light blue | Sky color at the horizon |
+| `FogColor` | FOG COLOR | `lighting fogColor` | light blue | |
+| `FogDensity` | FOG | `lighting fogDensity` | 0.012 | 0 = no fog. Higher values make distant objects fade sooner. |
+| `Shadows` | SHADOWS | `lighting shadows` (1st value) | on | Sun shadows |
+| `ShadowDarkness` | SHADOW DARK | `lighting shadows` (2nd value) | 0.85 | 0 = invisible shadows, 1 = no sunlight at all in shadow |
+| `SunDisc` | SUN DISC | `lighting sunDisc` | on | Draws the sun in the sky |
+
+See [Lighting and shadows](lighting.md) for the presets.
+
+## GameStorage (service)
+
+GameStorage has no properties. It shows how many objects it holds. See [Explorer](explorer.md#gamestorage-in-practice).
