@@ -5,3 +5,7 @@ License: public domain (Unlicense) or MIT, at your choice. See the end of stb_im
 stb_vorbis.c - v1.25 - https://github.com/nothings/stb
 Used for loading Ogg Vorbis (.ogg) sounds.
 License: public domain (Unlicense) or MIT, at your choice. See the end of stb_vorbis.c.
+
+stb_image_write.h - v1.19 - https://github.com/nothings/stb
+Used for PNG screenshots (the MCP server's screenshot tool).
+License: public domain (Unlicense) or MIT, at your choice. See the end of stb_image_write.h.

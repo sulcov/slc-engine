@@ -313,7 +313,7 @@ bool importFile(const std::string& source, std::string& outPath, std::string& er
         audio::forget(outPath);  // reload if it was imported before
         return true;
     }
-    error = "Unsupported file type: " + fileName(source) + " (use .obj, .png, .jpg, .bmp, .tga, .wav or .ogg)";
+    error = "Unsupported file type: " + fileName(source) + " (use .obj, .png, .jpg, .bmp, .tga, .wav, .ogg or .mp3)";
     return false;
 }
 

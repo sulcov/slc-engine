@@ -1,4 +1,5 @@
 #include "launcher.h"
+#include "claudeconnect.h"
 #include "platform.h"
 #include "version.h"
 #include <algorithm>
@@ -153,7 +154,8 @@ Launcher::Action Launcher::frame(const plat::Input& in, float dt, int w, int h) 
     float side = 136 * s;
     drawSidebar(side);
     if (page == Page::Projects) drawProjects(side, 0, winW - side, (float)winH);
-    else drawWhatsNew(side, 0, winW - side, (float)winH);
+    else if (page == Page::WhatsNew) drawWhatsNew(side, 0, winW - side, (float)winH);
+    else drawClaude(side, 0, winW - side, (float)winH);
 
     ui.clearBlock();
     if (menu.open) drawMenu();
@@ -194,6 +196,12 @@ void Launcher::drawSidebar(float w) {
     if (ui.selectable("nav_news", 6 * s, y, w - 12 * s, bh, "  WHAT'S NEW", page == Page::WhatsNew)) {
         page = Page::WhatsNew;
         if (updater->state() == Updater::State::Idle) updater->check();
+    }
+    y += bh + 2 * s;
+    if (ui.selectable("nav_claude", 6 * s, y, w - 12 * s, bh, "  CLAUDE (AI)", page == Page::Claude)) {
+        page = Page::Claude;
+        claudeStatus = -1;
+        claudeMsg.clear();
     }
 
     // update box at the bottom
@@ -570,4 +578,95 @@ void Launcher::drawWhatsNew(float x0, float y0, float w, float h) {
         ly += lh;
     }
     ui.clearClip();
+}
+
+// ---------------------------------------------------------------- Claude page
+
+void Launcher::drawClaude(float x0, float y0, float w, float h) {
+    (void)h;
+    float s = ui.s;
+    float m = 14 * s;
+    float x = x0 + m, y = y0 + 12 * s, iw = w - 2 * m;
+    drawUpdateBanner(x, y, iw);
+    ui.label(x, y + 2 * s, "CLAUDE", theme::text, s * 1.6f);
+    y += 22 * s;
+    if (claudeStatus < 0) claudeStatus = (int)claude::desktopStatus(&claudeDetail);
+    int chars = (int)(iw / (6 * s));
+    auto para = [&](const std::string& t, const vec3& c) {
+        for (const std::string& l : wrap(t, chars)) { ui.label(x, y, l.c_str(), c); y += 11 * s; }
+        y += 4 * s;
+    };
+    para("Claude can build in SLC Engine for you: add and change objects, write SLC scripts, set up lighting and GUI, "
+         "take pictures of the scene and play-test your game. It works through MCP with the Claude desktop app and Claude Code.", theme::text);
+    para("What Claude changes is saved at once and shows up in your open editor (Ctrl+Z undoes it).", theme::dim);
+
+    // Claude desktop app
+    ui.rect(x, y, iw, 70 * s, theme::bg);
+    float bx = x + 8 * s, by = y + 8 * s;
+    ui.label(bx, by, "CLAUDE DESKTOP APP", theme::accent);
+    using St = claude::Status;
+    St st = (St)claudeStatus;
+    const char* stText = "";
+    vec3 stCol = theme::dim;
+    switch (st) {
+        case St::NoClaude: stText = "NOT FOUND - install the Claude app from claude.ai/download first"; break;
+        case St::NotConnected: stText = "NOT CONNECTED YET"; stCol = warn; break;
+        case St::Connected: stText = "CONNECTED"; stCol = green; break;
+        case St::OtherExe: stText = "CONNECTED TO ANOTHER COPY OF THE ENGINE - CONNECT AGAIN TO USE THIS ONE"; stCol = warn; break;
+        case St::BadConfig: stText = "CLAUDE'S SETTINGS FILE HAS AN ERROR - FIX IT OR ADD SLC ENGINE BY HAND"; stCol = theme::danger; break;
+    }
+    ui.label(bx, by + 13 * s, fit(ui, stText, iw - 16 * s).c_str(), stCol);
+    float bh = 16 * s;
+    float b1 = ui.textW(st == St::Connected ? "CONNECT AGAIN" : "CONNECT") + 20 * s;
+    if (st != St::BadConfig) {
+        if (ui.button("claude_connect", bx, by + 28 * s, b1, bh, st == St::Connected ? "CONNECT AGAIN" : "CONNECT", true, &theme::accent)) {
+            claudeOk = claude::connectDesktop(claudeMsg);
+            claudeStatus = -1;
+        }
+    }
+    if (st == St::Connected || st == St::OtherExe) {
+        float b2 = ui.textW("DISCONNECT") + 20 * s;
+        if (ui.button("claude_disconnect", bx + b1 + 6 * s, by + 28 * s, b2, bh, "DISCONNECT")) {
+            claudeOk = claude::disconnectDesktop(claudeMsg);
+            claudeStatus = -1;
+        }
+    }
+    if (!claudeMsg.empty()) ui.label(bx, by + 48 * s, fit(ui, claudeMsg, iw - 16 * s).c_str(), claudeOk ? green : theme::danger);
+    y += 78 * s;
+
+    // Claude Code
+    ui.rect(x, y, iw, 44 * s, theme::bg);
+    ui.label(x + 8 * s, y + 8 * s, "CLAUDE CODE (TERMINAL)", theme::accent);
+    std::string cmd = claude::claudeCodeCommand();
+    float cw = ui.textW("COPY") + 16 * s;
+    ui.rect(x + 8 * s, y + 21 * s, iw - cw - 22 * s, 15 * s, theme::bgDark);
+    ui.label(x + 12 * s, y + 25 * s, fit(ui, cmd, iw - cw - 30 * s).c_str(), theme::text);
+    if (ui.button("claude_copy_cmd", x + iw - cw - 8 * s, y + 21 * s, cw, 15 * s, "COPY")) {
+        plat::setClipboard(cmd);
+        say("COPIED - PASTE IT INTO A TERMINAL");
+    }
+    y += 52 * s;
+
+    // by hand
+    ui.label(x, y, "BY HAND: ADD THIS TO claude_desktop_config.json", theme::dim);
+    float cw2 = ui.textW("COPY JSON") + 16 * s;
+    if (ui.button("claude_copy_json", x + iw - cw2, y - 3 * s, cw2, 14 * s, "COPY JSON")) {
+        plat::setClipboard(claude::configSnippet());
+        say("COPIED");
+    }
+    y += 16 * s;
+
+    // ideas
+    ui.label(x, y, "TRY ASKING CLAUDE:", theme::accent);
+    y += 13 * s;
+    const char* ideas[] = {
+        "\"Open my project Crystal Run and build a tower of 10 jumping platforms with a goal at the top.\"",
+        "\"Add a score in the top-right corner and a coin that gives 10 points.\"",
+        "\"Make the crates unfrozen and test if I can push them.\"",
+        "\"Take a screenshot and tell me what could look better.\"",
+    };
+    for (const char* t : ideas) {
+        for (const std::string& l : wrap(t, chars - 2)) { ui.label(x + 6 * s, y, l.c_str(), theme::text); y += 11 * s; }
+        y += 3 * s;
+    }
 }

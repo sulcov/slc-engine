@@ -10,7 +10,7 @@
 class Launcher {
 public:
     enum class Action { None, OpenProject };
-    enum class Page { Projects, WhatsNew };
+    enum class Page { Projects, WhatsNew, Claude };
 
     void init(Renderer* r, Updater* u, project::Library* lib);
     Action frame(const plat::Input& in, float dt, int winW, int winH);
@@ -62,6 +62,10 @@ private:
     void drawSidebar(float w);
     void drawProjects(float x, float y, float w, float h);
     void drawWhatsNew(float x, float y, float w, float h);
+    void drawClaude(float x, float y, float w, float h);
+    int  claudeStatus = -1;          // claude::Status, -1 = not checked yet
+    std::string claudeDetail, claudeMsg;
+    bool claudeOk = true;
     void drawUpdateBanner(float x, float& y, float w);
     void drawNewDialog();
     void drawMenu();

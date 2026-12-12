@@ -31,6 +31,9 @@ struct Input {
     std::string text;                // typed characters ('\b' = backspace)
 };
 
+// Headless: the window is never shown and the mouse is never captured (the MCP server). Call before createWindow.
+void   setHeadless(bool on);
+bool   headless();
 bool   createWindow(const char* title, int width, int height, bool maximized);
 void   destroyWindow();
 bool   pollEvents(Input& in);   // returns false when the user closed the window
@@ -65,5 +68,12 @@ void   setCursor(Cursor c);   // mouse pointer shape (e.g. while hovering a pane
 // filter: 0 = models and images (import), 1 = SLC projects and scenes
 bool   openFileDialog(std::vector<std::string>& files, int filter = 0);   // false if cancelled / not available
 bool   takeDroppedFiles(std::vector<std::string>& files); // true if any files were dropped since the last call
+
+// ---- standard input / output, for the MCP server (JSON-RPC over stdio)
+// Keeps the real stdout for protocol messages and points the C runtime's stdout at stderr,
+// so nothing else printed by the engine can break the protocol.
+void   claimStdout();
+bool   readStdinLine(std::string& line);      // false at the end of input
+void   writeStdout(const std::string& text);  // written as-is
 
 } // namespace plat

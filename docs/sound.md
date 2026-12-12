@@ -1,10 +1,10 @@
 # Sound
 
-Games sound better with sound. SLC Engine plays **WAV** and **OGG** files through **Sound** objects: music, footsteps, a beep when you pick up a crystal, a fire crackling in a fireplace.
+Games sound better with sound. SLC Engine plays **WAV**, **OGG** and **MP3** files through **Sound** objects: music, footsteps, a beep when you pick up a crystal, a fire crackling in a fireplace.
 
 ## Adding a sound
 
-1. **Import the file.** Click **IMPORT** (`Ctrl+I`) or drag a `.wav` or `.ogg` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
+1. **Import the file.** Click **IMPORT** (`Ctrl+I`) or drag a `.wav`, `.ogg` or `.mp3` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
 2. **Or insert an empty Sound** with **SOUND** in the Insert panel and choose the file in Properties → **FILE** (the `<` `>` arrows go through every sound in `assets/`).
 3. Click **> PREVIEW** to hear it in the editor. Click **STOP** to stop it. You can also right-click the Sound in the Explorer → **PLAY SOUND**.
 
@@ -27,7 +27,7 @@ Sounds in **GameStorage** don't play. A playing Sound that is moved out of Works
 
 | Property | Panel | File key | Type | Default | Description |
 |---|---|---|---|---|---|
-| `SoundFile` | FILE | `audio` | text | none | Path of a `.wav` / `.ogg` in `assets` |
+| `SoundFile` | FILE | `audio` | text | none | Path of a `.wav` / `.ogg` / `.mp3` in `assets` |
 | `Volume` | VOLUME | `volume` | number | 0.5 | 0 = silent, 1 = as recorded, up to 2 |
 | `Pitch` | PITCH | `pitch` | number | 1 | Speed and pitch together: 2 = twice as fast and an octave higher, 0.5 = slower and deeper |
 | `Looped` | LOOPED | `looped` | boolean | off | Starts again at the end (music, engines, wind) |
@@ -89,8 +89,9 @@ To play the same sound many times at once (several explosions), `:Clone()` the S
 |---|---|
 | `.wav` | PCM 8, 16, 24 and 32-bit, 32-bit float. Mono or stereo. Any sample rate. |
 | `.ogg` | Ogg **Vorbis**, mono or stereo, any sample rate. (Ogg Opus is not supported.) |
+| `.mp3` | MPEG-1/2 Layer III, mono or stereo, any bit rate |
 
-MP3 isn't supported. Convert MP3 files to OGG, for example with [Audacity](https://www.audacityteam.org/) (File → Export → Export as OGG).
+Other formats (M4A, FLAC, Opus) can be converted, for example with [Audacity](https://www.audacityteam.org/) (File → Export).
 
 The whole file is loaded into memory. A 3-minute stereo song takes about 60 MB, which is fine, but keep it in mind for many long files.
 

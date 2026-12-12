@@ -31,6 +31,10 @@ class ScriptRuntime : public slc::Host {
 public:
     void start(const ScriptContext& ctx);   // runs every enabled Script in Workspace
     void stop();
+    // edit mode (no Play): connects to the scene without running any Script objects
+    void attach(const ScriptContext& ctx);
+    // runs code once against the scene, like a command bar. Events and timers it sets up don't fire.
+    bool runCommand(const std::string& code, const std::string& name = "Command");
     void update(float dt);                  // timers and game.Update
     void touched(int partId);               // the player started touching a part
     void clicked(int buttonId);             // a TextButton was clicked

@@ -1,4 +1,4 @@
-// SLC Engine - sound: loads WAV and OGG files and mixes any number of them into the speakers
+// SLC Engine - sound: loads WAV, OGG and MP3 files and mixes any number of them into the speakers
 //
 // Windows plays through waveOut (winmm). Elsewhere the mixer still runs (sounds advance and
 // end on time), but nothing is heard - enough for development and the automatic test.
@@ -13,7 +13,7 @@ bool init();
 void shutdown();
 bool hasDevice();             // false = silent (no sound card / not Windows)
 
-bool isSoundFile(const std::string& path);   // .wav, .ogg
+bool isSoundFile(const std::string& path);   // .wav, .ogg, .mp3
 // Length in seconds (0 if the file can't be read). Loads and caches the file.
 float length(const std::string& path);
 std::string loadError(const std::string& path);   // why a file couldn't be loaded ("" = fine)

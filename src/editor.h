@@ -43,6 +43,27 @@ public:
     bool savePromptOpen() const { return askExit != Exit::None; }
     Renderer& gfx() { return renderer; }
 
+    // ---- used by the MCP server (and handy for tools)
+    // Runs SLC code once against the scene (a "command bar"). Output lines are added to `out`.
+    bool runCommand(const std::string& code, std::vector<std::string>* out = nullptr, std::vector<std::string>* errors = nullptr);
+    // Draws the scene from a camera into an off-screen picture (RGB, rows bottom first).
+    bool captureView(const Camera& cam, int w, int h, bool gameLook, std::vector<unsigned char>& rgb);
+    Camera overviewCamera(float aspect) const;    // looks at everything in Workspace
+    Camera playerStartCamera() const;             // what the player sees at the start
+    void   checkDiskChanges();                    // reloads the scene if another program changed the file
+    void   rememberDiskTime();                    // the file on disk is the scene as it is now
+    std::string sceneFile() const { return fileName + ".slc"; }
+    void   pushUndo();                            // the scene is about to change (e.g. by a tool)
+    void   undo();
+    void   redo();
+    bool   canUndo() const { return !undoStack.empty(); }
+    Player& playerMut() { return player; }
+    const Camera& playCamera() const { return playCam; }
+    const std::string& playMessage() const { return playMsg; }
+    bool   gameWon() const { return won; }
+    void   markSaved() { savedState = scene.serialize(); committed = savedState; }
+    bool   thumbFromOverview = false;             // project pictures frame the whole scene (no editor camera)
+
     bool standalone = false;     // game only, no editor (--play)
     std::string fileName = "scene";
     Scene scene;
@@ -113,6 +134,9 @@ private:
     // leaving the editor
     Exit askExit = Exit::None, doneExit = Exit::None;
     bool thumbPending = false;
+    double diskCheck = 0;
+    long long diskTime = 0;           // last-write time of the scene file we know about
+    bool  diskWarned = false;
     void drawSavePrompt();
     void captureThumbnail(const Light& light);
 
@@ -191,8 +215,6 @@ private:
     void editorUpdate(const plat::Input& in, float dt);
     void handleShortcuts(const plat::Input& in);
     void updateHistory(const plat::Input& in);
-    void undo();
-    void redo();
     void status(const std::string& msg);
     void pruneSelection();
 

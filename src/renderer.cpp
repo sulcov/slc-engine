@@ -442,7 +442,7 @@ bool Renderer::init() {
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
     bool fboOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
     if (!fboOk) std::fprintf(stderr, "Shadow framebuffer is not supported, shadows disabled\n");
     shadowReady = fboOk;
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -529,7 +529,7 @@ void Renderer::shadowMesh(const Mesh& mesh, const mat4& model) {
 
 void Renderer::endShadowPass() {
     glDisable(GL_POLYGON_OFFSET_FILL);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
 }
 
 GLuint Renderer::texture(const std::string& path) {

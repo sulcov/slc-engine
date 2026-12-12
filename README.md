@@ -19,6 +19,7 @@ You only need to download it once: the launcher tells you when a new version is 
 The full documentation is in [`docs/`](docs/README.md):
 [Getting started](docs/getting-started.md) ·
 [Launcher](docs/launcher.md) ·
+[Building with Claude](docs/mcp.md) ·
 [Editor](docs/editor.md) ·
 [Explorer](docs/explorer.md) ·
 [Object reference](docs/objects.md) ·
@@ -54,8 +55,13 @@ The full documentation is in [`docs/`](docs/README.md):
 - **Import** `.obj` models and PNG/JPG/BMP/TGA textures with a button or by dragging files into the window.
 - **Undo / redo**, duplicate, group, rename. Scenes are saved as readable `.slc` text files.
 
+### Build with Claude
+- A built-in **MCP server** (`SLCEngine.exe --mcp`): Claude can look at your scene, add and change objects, write SLC scripts, take screenshots and play-test the game
+- **One-click setup** for the Claude desktop app in the launcher (CLAUDE page), or one command for Claude Code
+- Claude's changes appear live in your open editor, and `Ctrl+Z` undoes them
+
 ### Sound, physics and GUI
-- **Sounds**: WAV and OGG, music and effects, **3D sound** from objects (louder close by, from the right direction), looping, autoplay, pitch
+- **Sounds**: WAV, OGG and MP3, music and effects, **3D sound** from objects (louder close by, from the right direction), looping, autoplay, pitch
 - **Physics**: untick **Frozen** and objects fall, stack, slide and can be pushed by the player
 - **GUI**: frames, text, buttons and images on top of the game, laid out in pixels and percentages so they fit any screen; buttons for scripts (`Clicked`)
 
@@ -125,7 +131,7 @@ On Linux you need the X11 development package (`libx11-dev`).
 
 ## Third-party code
 
-The engine is written from scratch, apart from [stb_image](https://github.com/nothings/stb) and [stb_vorbis](https://github.com/nothings/stb) (public domain / MIT), which decode image files and OGG sounds. See [`third_party/`](third_party/).
+The engine is written from scratch, apart from [stb_image](https://github.com/nothings/stb) and [stb_vorbis](https://github.com/nothings/stb), [stb_image_write](https://github.com/nothings/stb) and [dr_mp3](https://github.com/mackron/dr_libs) (all public domain / MIT), which read images, OGG and MP3 sounds and write PNG screenshots. See [`third_party/`](third_party/).
 
 ## Requirements
 

@@ -105,6 +105,10 @@ template <typename T> bool sym(T& out, const char* name) {
 
 namespace plat {
 
+static bool g_headless = false;
+void setHeadless(bool on) { g_headless = on; }
+bool headless() { return g_headless; }
+
 bool createWindow(const char* title, int width, int height, bool maximized) {
     (void)maximized;
     g_t0 = nowSec();
@@ -139,7 +143,7 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     XStoreName(g_dpy, g_win, title);
     g_wmDelete = XInternAtom(g_dpy, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(g_dpy, g_win, &g_wmDelete, 1);
-    XMapWindow(g_dpy, g_win);
+    if (!g_headless) XMapWindow(g_dpy, g_win);
     XkbSetDetectableAutoRepeat(g_dpy, True, nullptr);
 
     auto createCtx = (PFN_glXCreateContextAttribsARB)pGetProc((const unsigned char*)"glXCreateContextAttribsARB");
@@ -254,6 +258,7 @@ void* glProc(const char* name) { return pGetProc((const unsigned char*)name); }
 void setMouseLocked(bool locked) {
     if (locked == g_locked || !g_dpy) return;
     g_locked = locked;
+    if (g_headless) return;  // never take the user's mouse
     if (locked) {
         static char empty[8] = {0};
         Pixmap bm = XCreateBitmapFromData(g_dpy, g_win, empty, 8, 8);
@@ -346,12 +351,55 @@ void setClipboard(const std::string& text) { g_clip = text; }
 std::string getClipboard() { return g_clip; }
 
 void setCursor(Cursor c) {
+    if (g_headless) return;
     static int current = -1;
     static ::Cursor shapes[3] = {0, 0, 0};
     if (!g_dpy || current == (int)c || g_locked) return;
     current = (int)c;
     if (!shapes[c]) shapes[c] = XCreateFontCursor(g_dpy, c == CURSOR_RESIZE_H ? XC_sb_h_double_arrow : (c == CURSOR_RESIZE_V ? XC_sb_v_double_arrow : XC_left_ptr));
     XDefineCursor(g_dpy, g_win, shapes[c]);
+}
+
+// ---------------------------------------------------------------- stdio (MCP)
+
+static int g_outFd = 1;
+
+void claimStdout() {
+    std::fflush(stdout);
+    g_outFd = dup(1);
+    dup2(2, 1);  // printf now goes to stderr
+}
+
+bool readStdinLine(std::string& line) {
+    static std::string buf;
+    line.clear();
+    while (true) {
+        size_t nl = buf.find('\n');
+        if (nl != std::string::npos) {
+            line = buf.substr(0, nl);
+            buf.erase(0, nl + 1);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            return true;
+        }
+        char tmp[65536];
+        ssize_t got = read(0, tmp, sizeof(tmp));
+        if (got <= 0) {
+            if (!buf.empty()) { line = buf; buf.clear(); return true; }
+            return false;
+        }
+        buf.append(tmp, (size_t)got);
+    }
+}
+
+void writeStdout(const std::string& text) {
+    const char* p = text.data();
+    size_t left = text.size();
+    while (left > 0) {
+        ssize_t w = write(g_outFd, p, left);
+        if (w <= 0) return;
+        p += w;
+        left -= (size_t)w;
+    }
 }
 
 } // namespace plat

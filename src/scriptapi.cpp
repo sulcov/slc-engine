@@ -114,6 +114,21 @@ void ScriptRuntime::start(const ScriptContext& c) {
     }
 }
 
+void ScriptRuntime::attach(const ScriptContext& c) {
+    stop();
+    ctx = c;
+}
+
+bool ScriptRuntime::runCommand(const std::string& code, const std::string& name) {
+    Interp in(this, name);
+    installGlobals(in, 0);
+    bool ok = in.run(code);
+    // nothing it connected can run later: the interpreter is gone
+    conns.clear();
+    timers.clear();
+    return ok;
+}
+
 void ScriptRuntime::stop() {
     active = false;
     conns.clear();

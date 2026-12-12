@@ -8,6 +8,10 @@
 #include "launcher.h"
 #include "updater.h"
 #include "audio.h"
+#include "mcp.h"
+#include "json.h"
+#include <fstream>
+#include <sstream>
 #include "gui.h"
 #include "physics.h"
 #include <chrono>
@@ -48,6 +52,7 @@ struct App {
     explicit App(Editor& e) : editor(e) {}
 
     void init(bool checkUpdates) {
+        if (const char* cfg = std::getenv("SLC_CONFIG_DIR")) library.configDir = cfg;
         library.load();
         launcher.init(&editor.gfx(), &updater, &library);
         if (checkUpdates && library.autoCheckUpdates) updater.check();
@@ -778,6 +783,32 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.scene.makeDefault();
         ed.clearSelection();
     }
+    {
+        // another program (Claude through MCP) changes the scene file: the editor picks it up
+        ed.fileName = "live_test";
+        ed.scene.makeDefault();
+        ed.saveScene();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        Scene other;
+        other.load("live_test.slc");
+        Entity& added = other.add(Kind::Part, Shape::Sphere);
+        added.name = "From Claude";
+        other.save("live_test.slc");
+        t.frame(40);
+        t.check(findName("From Claude") != 0 && !ed.dirty(), "the editor reloads a scene file changed by another program");
+        ed.undo();
+        t.check(findName("From Claude") == 0, "...and Ctrl+Z takes that change back");
+        // with unsaved work in the editor, the file is not loaded over it
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        other.add(Kind::Part, Shape::Cube).name = "Second";
+        other.save("live_test.slc");
+        t.frame(40);
+        t.check(findName("Second") == 0 && ed.dirty(), "unsaved work in the editor is never replaced");
+        std::remove("live_test.slc");
+        ed.fileName = "test_scene";
+        ed.scene.makeDefault();
+        ed.markSaved();
+    }
 
     // ---------------- 0.6: launcher, projects, updates
     std::printf("launcher\n");
@@ -865,7 +896,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         app.library.save();
         app.launcher.refresh();
     }
-    app.updater.fake("0.8.0", "## The next update\n\n### Added\n- **Something** new and `useful` for your games.\n- A longer line that goes on and on to show that the notes wrap nicely when they are too long for one line on the screen.\n\n### Fixed\n- A bug.\n");
+    app.updater.fake("9.9.0", "## The next update\n\n### Added\n- **Something** new and `useful` for your games.\n- A longer line that goes on and on to show that the notes wrap nicely when they are too long for one line on the screen.\n\n### Fixed\n- A bug.\n");
     t.frame(3);
     t.check(app.updater.state() == Updater::State::Available, "a newer version shows as available");
     t.shot("17_launcher_update");
@@ -886,6 +917,43 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     lclick("nav_news");
     t.check(app.launcher.page == Launcher::Page::WhatsNew, "WHAT'S NEW page");
     t.shot("18_whats_new");
+    // connecting Claude (the settings file of the Claude desktop app)
+    {
+        std::string cfgDir = dir + "/launcher/Claude";
+        fs::create_directories(fs::u8path(cfgDir), ec);
+        std::string cfg = cfgDir + "/claude_desktop_config.json";
+        {
+            std::ofstream f(cfg);
+            f << "{\n  \"globalShortcut\": \"Ctrl+Space\",\n  \"mcpServers\": {\"other\": {\"command\": \"x.exe\"}}\n}\n";
+        }
+#if defined(_WIN32)
+        _putenv_s("SLC_CLAUDE_CONFIG", cfg.c_str());
+#else
+        setenv("SLC_CLAUDE_CONFIG", cfg.c_str(), 1);
+#endif
+        lclick("nav_claude");
+        t.check(app.launcher.page == Launcher::Page::Claude, "CLAUDE page");
+        lclick("claude_connect");
+        json::Value v;
+        std::ifstream f(cfg);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        bool parsed = json::tryParse(ss.str(), v);
+        t.check(parsed && v.get("mcpServers").get("slc-engine").get("command").str() == plat::exePath() &&
+                v.get("mcpServers").get("slc-engine").get("args").arr.size() == 1 &&
+                v.get("mcpServers").get("other").get("command").str() == "x.exe" && v.get("globalShortcut").str() == "Ctrl+Space",
+                "CONNECT adds SLC Engine to Claude's settings and keeps the rest");
+        t.frame(2);
+        t.shot("25_launcher_claude");
+        lclick("claude_disconnect");
+        std::ifstream f2(cfg);
+        std::stringstream ss2;
+        ss2 << f2.rdbuf();
+        json::tryParse(ss2.str(), v);
+        t.check(!v.get("mcpServers").has("slc-engine") && v.get("mcpServers").has("other"), "DISCONNECT removes only SLC Engine");
+        json::Value j = json::parse("{\"a\":[1,2.5,true,null,\"\\u010d\\n\"],\"b\":{}}");
+        t.check(json::dump(j) == "{\"a\":[1,2.5,true,null,\"\xc4\x8d\\n\"],\"b\":{}}", "JSON reads and writes");
+    }
     lclick("nav_projects");
 
     // search
@@ -934,7 +1002,9 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
 
 int main(int argc, char** argv) {
     std::string playFile, testDir, projectArg;
+    bool mcp = false;
     for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--mcp")) mcp = true;
         if (!std::strcmp(argv[i], "--play") && i + 1 < argc) playFile = argv[++i];
         else if (!std::strcmp(argv[i], "--test") && i + 1 < argc) testDir = argv[++i];
         else if (!std::strcmp(argv[i], "--project") && i + 1 < argc) projectArg = argv[++i];
@@ -943,6 +1013,25 @@ int main(int argc, char** argv) {
     if (!testDir.empty()) {
         std::error_code ec;
         testDir = std::filesystem::absolute(std::filesystem::u8path(testDir), ec).u8string();
+    }
+
+    if (mcp) {
+        // MCP server for Claude: no window on screen, the protocol on stdin/stdout
+        plat::setHeadless(true);
+        plat::claimStdout();
+        if (!plat::createWindow("SLC Engine (MCP)", 1280, 720, false) || !kgl::load()) {
+            std::fprintf(stderr, "SLC Engine MCP: no OpenGL 3.3 available.\n");
+            return 1;
+        }
+        Editor editor;
+        if (!editor.init()) return 1;
+        project::Library lib;
+        if (const char* cfg = std::getenv("SLC_CONFIG_DIR")) lib.configDir = cfg;
+        int r = runMcpServer(editor, lib);
+        audio::shutdown();
+        editor.shutdown();
+        plat::destroyWindow();
+        return r;
     }
 
     bool test = !testDir.empty();

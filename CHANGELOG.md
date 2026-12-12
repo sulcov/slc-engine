@@ -8,6 +8,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.8.0] - 2026-12-12
+
+Claude can build in the engine: a built-in MCP server. 🤖
+
+### ✨ Added
+- **MCP server**: `SLCEngine.exe --mcp` lets Claude (or any MCP client) work in your projects:
+  - look at the scene (`get_scene`, `get_object`) and read the whole documentation, which is now built into the engine
+  - build: add, change, copy and delete objects, with the same property names as SLC scripts; change Lighting and Workspace
+  - `run_slc`: run SLC code once, like a command bar, to build many objects with a loop (nothing changes if it fails)
+  - **screenshots** of the scene (overview, player view or any camera), with the GUI on top
+  - **play-tests**: play the game invisibly for a few seconds, holding keys and clicking buttons, and get the script output, errors, messages, sounds, the player's position and a picture of the player's view
+  - projects and scenes: list, open, create; assets: list and import; undo
+- **CLAUDE (AI)** page in the launcher: **CONNECT** adds SLC Engine to the Claude desktop app in one click (keeping the rest of its settings, with a backup), plus the command for Claude Code and the JSON to paste by hand.
+- **Live reload**: when another program (like Claude) changes the open scene file, the editor loads it automatically, and `Ctrl+Z` takes it back. Unsaved work in the editor is never replaced; you get a warning instead.
+- **MP3** sounds (through dr_mp3), next to WAV and OGG.
+- New documentation page: [Building with Claude (MCP)](docs/mcp.md).
+
+### 🔄 Changed
+- Project pictures in the launcher are drawn off-screen, so they also work when the window is hidden or covered.
+- The automatic test also covers the Claude page, JSON and live reload (117 checks), and the MCP server was tested end to end with an MCP client.
+
 ## [0.7.0] - 2026-12-12
 
 Sound, physics and GUI: games can now make noise, things can fall over, and there is a screen on top of the world. 🔊
@@ -180,7 +201,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.8.0
 [0.7.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.7.0
 [0.6.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.6.0
 [0.5.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.5.0

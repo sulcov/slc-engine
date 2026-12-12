@@ -82,6 +82,10 @@ The most recently used project is always first. Type in **Search** to filter the
 
 The same question appears when you close the window (the **X** button or `Alt+F4`) with unsaved changes. If you are in play mode, the game stops first.
 
+## Claude
+
+**CLAUDE (AI)** in the sidebar connects the engine to the Claude desktop app with one click, so Claude can build in your projects. See [Building with Claude (MCP)](mcp.md).
+
 ## Updates
 
 The launcher checks GitHub for a newer release when it starts. The result is shown in the **UPDATES** box at the bottom of the sidebar:

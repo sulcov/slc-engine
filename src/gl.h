@@ -77,6 +77,7 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_COMPARE_REF_TO_TEXTURE 0x884E
 #define GL_FRAMEBUFFER          0x8D40
 #define GL_DEPTH_ATTACHMENT     0x8D00
+#define GL_COLOR_ATTACHMENT0    0x8CE0
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #define GL_NONE                 0
 #define GL_FRONT                0x0404

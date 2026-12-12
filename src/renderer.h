@@ -91,6 +91,7 @@ public:
 
     // textures loaded from image files (PNG, JPG, BMP, TGA), cached by path
     GLuint texture(const std::string& path);
+    GLuint targetFbo = 0;  // where frames are drawn (0 = the window); the MCP server draws off-screen
     void   releaseTextures();
     void   forgetTexture(const std::string& path);     // reload it next time (the file changed)
     static bool textureSize(GLuint t, int& w, int& h);

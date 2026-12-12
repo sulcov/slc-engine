@@ -12,6 +12,9 @@
 #include <shellapi.h>
 #include <commdlg.h>
 #include <shlobj.h>
+#include <io.h>
+#include <fcntl.h>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -196,6 +199,10 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 
 namespace plat {
 
+static bool g_headless = false;
+void setHeadless(bool on) { g_headless = on; }
+bool headless() { return g_headless; }
+
 bool createWindow(const char* title, int width, int height, bool maximized) {
     SetProcessDPIAware();
     QueryPerformanceFrequency(&g_freq);
@@ -265,7 +272,7 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     RegisterRawInputDevices(&rid, 1, sizeof(rid));
     DragAcceptFiles(g_hwnd, TRUE);  // files can be dragged into the window to import them
 
-    ShowWindow(g_hwnd, maximized ? SW_SHOWMAXIMIZED : SW_SHOW);
+    if (!g_headless) ShowWindow(g_hwnd, maximized ? SW_SHOWMAXIMIZED : SW_SHOW);
     RECT cr;
     GetClientRect(g_hwnd, &cr);
     g_width = cr.right;
@@ -318,6 +325,7 @@ void* glProc(const char* name) {
 void setMouseLocked(bool locked) {
     if (locked == g_locked || !g_hwnd) return;
     g_locked = locked;
+    if (g_headless) return;  // never take the user's mouse
     if (locked) {
         GetCursorPos(&g_lockPos);
         while (ShowCursor(FALSE) >= 0) {}
@@ -434,9 +442,10 @@ bool openFileDialog(std::vector<std::string>& files, int filter) {
     if (filter == 1)
         ofn.lpstrFilter = L"SLC projects and scenes (project.slcproj, *.slc)\0*.slcproj;*.slc\0All files\0*.*\0";
     else
-        ofn.lpstrFilter = L"Models and images (*.obj, *.png, *.jpg, *.bmp, *.tga)\0*.obj;*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
+        ofn.lpstrFilter = L"Models, images and sounds\0*.obj;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.wav;*.ogg;*.mp3\0"
                           L"3D models (*.obj)\0*.obj\0"
                           L"Images (*.png, *.jpg, *.bmp, *.tga)\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
+                          L"Sounds (*.wav, *.ogg, *.mp3)\0*.wav;*.ogg;*.mp3\0"
                           L"All files\0*.*\0";
     ofn.lpstrFile = buf.data();
     ofn.nMaxFile = (DWORD)buf.size();
@@ -499,6 +508,7 @@ std::string getClipboard() {
 }
 
 void setCursor(Cursor c) {
+    if (g_headless) return;
     if (g_cursor == (int)c) return;
     g_cursor = (int)c;
     if (!g_locked) applyCursor();
@@ -508,6 +518,61 @@ bool takeDroppedFiles(std::vector<std::string>& files) {
     files = g_dropped;
     g_dropped.clear();
     return !files.empty();
+}
+
+// ---------------------------------------------------------------- stdio (MCP)
+
+static HANDLE g_out = INVALID_HANDLE_VALUE, g_inH = INVALID_HANDLE_VALUE;
+
+void claimStdout() {
+    g_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    g_inH = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+    SetStdHandle(STD_OUTPUT_HANDLE, err);
+    // the C runtime's stdout (printf) goes to stderr from now on
+    std::fflush(stdout);
+    if (err != INVALID_HANDLE_VALUE && err != nullptr) {
+        HANDLE dupErr = nullptr;
+        DuplicateHandle(GetCurrentProcess(), err, GetCurrentProcess(), &dupErr, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        int fd = dupErr ? _open_osfhandle((intptr_t)dupErr, _O_TEXT) : -1;
+        if (fd >= 0) _dup2(fd, 1);
+    } else {
+        FILE* f = nullptr;
+        freopen_s(&f, "NUL", "w", stdout);
+    }
+}
+
+bool readStdinLine(std::string& line) {
+    static std::string buf;
+    line.clear();
+    while (true) {
+        size_t nl = buf.find('\n');
+        if (nl != std::string::npos) {
+            line = buf.substr(0, nl);
+            buf.erase(0, nl + 1);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            return true;
+        }
+        char tmp[65536];
+        DWORD got = 0;
+        if (!ReadFile(g_inH, tmp, sizeof(tmp), &got, nullptr) || got == 0) {
+            if (!buf.empty()) { line = buf; buf.clear(); return true; }
+            return false;
+        }
+        buf.append(tmp, got);
+    }
+}
+
+void writeStdout(const std::string& text) {
+    const char* p = text.data();
+    size_t left = text.size();
+    while (left > 0) {
+        DWORD chunk = (DWORD)(left < (1u << 20) ? left : (1u << 20));
+        DWORD wrote = 0;
+        if (!WriteFile(g_out, p, chunk, &wrote, nullptr) || wrote == 0) return;
+        p += wrote;
+        left -= wrote;
+    }
 }
 
 } // namespace plat

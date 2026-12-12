@@ -28,6 +28,9 @@
 #endif
 #define STB_VORBIS_NO_STDIO
 #include "../third_party/stb/stb_vorbis.c"
+#define DR_MP3_IMPLEMENTATION
+#define DR_MP3_NO_STDIO
+#include "../third_party/dr_libs/dr_mp3.h"
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
@@ -73,7 +76,7 @@ static std::string extOf(const std::string& p) {
 
 bool isSoundFile(const std::string& path) {
     std::string e = extOf(path);
-    return e == ".wav" || e == ".ogg";
+    return e == ".wav" || e == ".ogg" || e == ".mp3";
 }
 
 static bool readFile(const std::string& path, std::vector<unsigned char>& out) {
@@ -165,6 +168,27 @@ static void decodeOgg(const std::vector<unsigned char>& b, Clip& c) {
     free(out);
 }
 
+static void decodeMp3(const std::vector<unsigned char>& b, Clip& c) {
+    drmp3_config cfg{};
+    drmp3_uint64 frames = 0;
+    drmp3_int16* out = drmp3_open_memory_and_read_pcm_frames_s16(b.data(), b.size(), &cfg, &frames, nullptr);
+    if (!out || frames == 0 || cfg.channels == 0) {
+        if (out) drmp3_free(out, nullptr);
+        c.error = "can't decode this MP3 file";
+        return;
+    }
+    unsigned ch = cfg.channels;
+    c.frames = (size_t)frames;
+    c.rate = (int)cfg.sampleRate;
+    c.data.resize(c.frames * 2);
+    for (size_t i = 0; i < c.frames; ++i) {
+        float l = out[i * ch] / 32768.0f, r = ch > 1 ? out[i * ch + 1] / 32768.0f : l;
+        c.data[i * 2] = l;
+        c.data[i * 2 + 1] = r;
+    }
+    drmp3_free(out, nullptr);
+}
+
 static std::mutex g_lock;   // guards everything below
 static std::unordered_map<std::string, std::shared_ptr<Clip>> g_clips;
 
@@ -176,6 +200,7 @@ static std::shared_ptr<Clip> clip(const std::string& path) {
     if (path.empty()) c->error = "no sound file chosen";
     else if (!readFile(path, bytes)) c->error = "can't open " + path;
     else if (extOf(path) == ".ogg") decodeOgg(bytes, *c);
+    else if (extOf(path) == ".mp3") decodeMp3(bytes, *c);
     else decodeWav(bytes, *c);
     if (!c->ok() && c->error.empty()) c->error = "the file is empty";
     if (!c->ok()) std::fprintf(stderr, "Sound error: %s: %s\n", path.c_str(), c->error.c_str());

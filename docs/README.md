@@ -2,7 +2,7 @@
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Play** to walk through it in first person.
 
-This documentation describes **version 0.7.0**.
+This documentation describes **version 0.8.0**.
 
 ## Contents
 
@@ -10,6 +10,7 @@ This documentation describes **version 0.7.0**.
 |---|---|
 | [Getting started](getting-started.md) | Installing, the editor window, building your first level |
 | [Launcher, projects and updates](launcher.md) | The start screen, project folders, templates, automatic updates |
+| [Building with Claude (MCP)](mcp.md) | Connecting Claude so it can build, script and test in the engine |
 | [Editor](editor.md) | Viewport, camera, gizmos, selection, shortcuts |
 | [Explorer and the scene tree](explorer.md) | Services, parents and children, Models, Folders, GameStorage |
 | [Object reference](objects.md) | Every class and every property: Part, MeshPart, Light, Model, Folder, Workspace, Lighting, GameStorage |

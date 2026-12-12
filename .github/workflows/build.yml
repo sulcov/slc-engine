@@ -21,6 +21,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check the embedded docs
+        run: python tools/embed_docs.py --check
+
       - name: Configure
         run: cmake -B build -A x64
 

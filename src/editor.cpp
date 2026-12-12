@@ -114,6 +114,7 @@ void Editor::loadOrDefault() {
     undoStack.clear();
     redoStack.clear();
     selection.clear();
+    rememberDiskTime();
 }
 
 bool Editor::saveScene() {
@@ -121,6 +122,7 @@ bool Editor::saveScene() {
     bool ok = scene.save(fileName + ".slc");
     if (ok) {
         savedState = scene.serialize();
+        rememberDiskTime();
         if (hasProject) {
             project.engine = SLC_VERSION;
             project.opened = project::now();
@@ -143,6 +145,7 @@ bool Editor::loadScene() {
     scene = s;
     committed = savedState = scene.serialize();
     selection.clear();
+    rememberDiskTime();
     status("OPENED: " + fileName + ".slc");
     return true;
 }
@@ -186,6 +189,167 @@ void Editor::previewSound(Entity& e) {
     if (!err.empty()) { status("CAN'T PLAY: " + err); return; }
     sounds::play(e);
     if (!audio::hasDevice()) status("PLAYING (NO SOUND DEVICE FOUND - YOU WON'T HEAR IT)");
+}
+
+// ---------------------------------------------------------------- tools (MCP server)
+
+static long long fileTime(const std::string& path) {
+    std::error_code ec;
+    auto t = std::filesystem::last_write_time(std::filesystem::u8path(path), ec);
+    if (ec) return 0;
+    return (long long)t.time_since_epoch().count();
+}
+
+void Editor::rememberDiskTime() {
+    diskTime = fileTime(sceneFile());
+    diskWarned = false;
+}
+
+void Editor::checkDiskChanges() {
+    long long t = fileTime(sceneFile());
+    if (!t || t == diskTime) return;
+    Scene s;
+    if (!s.load(sceneFile())) return;  // maybe still being written: try again later
+    std::string text = s.serialize();
+    if (text == scene.serialize()) { diskTime = t; return; }
+    if (dirty()) {
+        if (!diskWarned) status("THE SCENE FILE WAS CHANGED BY ANOTHER PROGRAM - SAVE TO KEEP YOURS, OR OPEN TO LOAD IT");
+        diskWarned = true;
+        return;
+    }
+    // no unsaved work here: take the new version (Ctrl+Z brings the old one back)
+    undoStack.push_back(scene.serialize());
+    redoStack.clear();
+    scene = s;
+    committed = savedState = text;
+    diskTime = t;
+    diskWarned = false;
+    pruneSelection();
+    if (code.isOpen()) {
+        const Entity* se = scene.find(code.scriptId);
+        if (!se || se->kind != Kind::Script) closeScript();
+        else code.setText(se->source);
+    }
+    textureList = assets::listTextures();
+    soundList = assets::listSounds();
+    if (hasProject) thumbPending = true;
+    status("UPDATED FROM DISK (CHANGED BY CLAUDE OR ANOTHER PROGRAM) - CTRL+Z TO UNDO");
+}
+
+void Editor::pushUndo() {
+    undoStack.push_back(scene.serialize());
+    redoStack.clear();
+}
+
+bool Editor::runCommand(const std::string& code, std::vector<std::string>* out, std::vector<std::string>* errors) {
+    if (playing) return false;
+    ScriptRuntime rt;
+    ScriptContext ctx;
+    ctx.scene = &scene;
+    ctx.player = &player;
+    ctx.lookDir = &lookDir;
+    ctx.message = [out](const std::string& t, float) { if (out) out->push_back("message: " + t); };
+    bool failed = false;
+    ctx.output = [&](const std::string& t, bool err) {
+        if (err) { failed = true; if (errors) errors->push_back(t); }
+        else if (out) out->push_back(t);
+    };
+    ctx.respawn = []() {};
+    ctx.mouseFree = &scriptMouseFree;
+    rt.attach(ctx);
+    bool ok = rt.runCommand(code);
+    // the command bar doesn't play sounds: stop anything it started
+    for (Entity& e : scene.entities)
+        if (e.voice) sounds::stop(e);
+    scene.refresh();
+    pruneSelection();
+    return ok && !failed;
+}
+
+Camera Editor::overviewCamera(float aspect) const {
+    // everything in Workspace except very flat, wide floors (they would make the view far away)
+    AABB all{}, box{};
+    bool any = false, anyAll = false;
+    for (const Entity& e : scene.entities) {
+        if (!e.live || !(e.isGeometry() || e.kind == Kind::Light)) continue;
+        AABB b = e.kind == Kind::Light ? AABB{e.pos - vec3(0.2f, 0.2f, 0.2f), e.pos + vec3(0.2f, 0.2f, 0.2f)} : e.bounds();
+        auto grow = [&](AABB& a, bool& has) {
+            if (!has) a = b;
+            a.min = {std::fmin(a.min.x, b.min.x), std::fmin(a.min.y, b.min.y), std::fmin(a.min.z, b.min.z)};
+            a.max = {std::fmax(a.max.x, b.max.x), std::fmax(a.max.y, b.max.y), std::fmax(a.max.z, b.max.z)};
+            has = true;
+        };
+        grow(all, anyAll);
+        vec3 ext = b.max - b.min;
+        bool floor = ext.y < 0.15f * std::fmax(ext.x, ext.z) && ext.x * ext.z > 150;
+        if (!floor) grow(box, any);
+    }
+    if (!any) box = anyAll ? all : AABB{{-5, 0, -5}, {5, 2, 5}};
+    vec3 c = (box.min + box.max) * 0.5f;
+    float r = std::fmax(2.0f, length(box.max - box.min) * 0.5f);
+    Camera cam;
+    cam.yaw = -0.6f;
+    cam.pitch = -0.45f;
+    float half = cam.fov * 0.5f;
+    float hfov = std::atan(std::tan(half) * std::fmax(0.3f, aspect));
+    float dist = r / std::sin(std::fmin(half, hfov)) * 1.05f;
+    cam.pos = c - cam.forward() * dist;
+    return cam;
+}
+
+Camera Editor::playerStartCamera() const {
+    Camera cam;
+    if (const Entity* sp = scene.spawn()) {
+        cam.pos = {sp->pos.x, sp->pos.y - sp->scale.y * 0.5f + 1.62f, sp->pos.z};
+        cam.yaw = sp->rot.y * DEG;
+    } else {
+        cam.pos = {0, 3.6f, 0};
+    }
+    cam.pitch = -0.08f;
+    return cam;
+}
+
+bool Editor::captureView(const Camera& cam, int w, int h, bool gameLook, std::vector<unsigned char>& rgb) {
+    if (w < 16 || h < 16 || w > 4096 || h > 4096) return false;
+    GLuint fbo = 0, col = 0, dep = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glGenTextures(1, &col);
+    glBindTexture(GL_TEXTURE_2D, col);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, col, 0);
+    glGenTextures(1, &dep);
+    glBindTexture(GL_TEXTURE_2D, dep);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, dep, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (ok) {
+        int sw = winW, sh = winH, svx = vx, svy = vy, svw = vw, svh = vh;
+        winW = w; winH = h; vx = 0; vy = 0; vw = w; vh = h;
+        renderer.targetFbo = fbo;
+        Light light = makeLight(scene.lighting);
+        light.points = scene.pointLights();
+        if (playing) light.flashlight = flashlight;
+        renderer.clear(w, h, theme::bgDark);
+        drawScene(cam, light, !gameLook);
+        plat::Input none;
+        ui.begin(renderer, none, w, h);
+        drawGui(false);
+        ui.end();
+        glFinish();
+        renderer.readPixels(0, 0, w, h, h, rgb);
+        winW = sw; winH = sh; vx = svx; vy = svy; vw = svw; vh = svh;
+        renderer.targetFbo = 0;
+        layoutGui();
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteTextures(1, &col);
+    glDeleteTextures(1, &dep);
+    glDeleteFramebuffers(1, &fbo);
+    return ok;
 }
 
 // ---------------------------------------------------------------- projects
@@ -274,36 +438,23 @@ void Editor::drawSavePrompt() {
 
 // A small picture of the scene for the launcher (thumbnail.bmp, 320x180), seen like the game.
 void Editor::captureThumbnail(const Light& light) {
+    (void)light;
     thumbPending = false;
-    if (!hasProject || vw < 16 || vh < 16) return;
-    renderer.clear(winW, winH, theme::bgDark);
-    drawScene(edCam, light, false);
-    std::vector<unsigned char> px;
-    renderer.readPixels(vx, vy, vw, vh, winH, px);
+    if (!hasProject) return;
     const int TW = 320, TH = 180;
-    // crop the viewport to 16:9 around its center, then average into the small picture
-    float srcW = (float)vw, srcH = (float)vh;
-    if (srcW / srcH > 16.0f / 9.0f) srcW = srcH * 16.0f / 9.0f; else srcH = srcW * 9.0f / 16.0f;
-    float ox = (vw - srcW) * 0.5f, oy = (vh - srcH) * 0.5f;
+    Camera cam = thumbFromOverview ? overviewCamera(16.0f / 9.0f) : edCam;
+    std::vector<unsigned char> px;
+    if (!captureView(cam, TW * 2, TH * 2, true, px)) return;  // drawn off-screen, then made smaller
     std::vector<unsigned char> out((size_t)TW * TH * 3);
-    for (int ty = 0; ty < TH; ++ty)
-        for (int tx = 0; tx < TW; ++tx) {
-            int x0 = (int)(ox + tx * srcW / TW), x1 = (int)(ox + (tx + 1) * srcW / TW);
-            int y0 = (int)(oy + ty * srcH / TH), y1 = (int)(oy + (ty + 1) * srcH / TH);
-            if (x1 <= x0) x1 = x0 + 1;
-            if (y1 <= y0) y1 = y0 + 1;
-            unsigned sum[3] = {0, 0, 0}, n = 0;
-            for (int yy = y0; yy < y1 && yy < vh; ++yy)
-                for (int xx = x0; xx < x1 && xx < vw; ++xx) {
-                    const unsigned char* p = &px[((size_t)yy * vw + xx) * 3];
-                    sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2];
-                    ++n;
-                }
-            if (!n) n = 1;
-            for (int c = 0; c < 3; ++c) out[((size_t)ty * TW + tx) * 3 + c] = (unsigned char)(sum[c] / n);
-        }
-    std::string path = project::thumbnailPath(project.folder);
-    project::writeBMP(path, TW, TH, out);
+    for (int y = 0; y < TH; ++y)
+        for (int x = 0; x < TW; ++x)
+            for (int c = 0; c < 3; ++c) {
+                const int W2 = TW * 2;
+                int sum = px[((size_t)(2 * y) * W2 + 2 * x) * 3 + c] + px[((size_t)(2 * y) * W2 + 2 * x + 1) * 3 + c] +
+                          px[((size_t)(2 * y + 1) * W2 + 2 * x) * 3 + c] + px[((size_t)(2 * y + 1) * W2 + 2 * x + 1) * 3 + c];
+                out[((size_t)y * TW + x) * 3 + c] = (unsigned char)(sum / 4);
+            }
+    project::writeBMP(project::thumbnailPath(project.folder), TW, TH, out);
 }
 
 void Editor::layout() {
@@ -466,6 +617,10 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     if (playing) playUpdate(in, dt);
     else if (!modal) editorUpdate(in, dt);
     scene.refresh();
+    if (!playing && !modal) {
+        diskCheck += dt;
+        if (diskCheck > 0.5) { diskCheck = 0; checkDiskChanges(); }
+    }
     if (!playing) {
         // sounds previewed in the editor: forget them when they end
         for (Entity& e : scene.entities)
@@ -842,7 +997,7 @@ void Editor::addObject(Kind kind, Shape shape, int preset) {
     select(id);
     status("ADDED: " + scene.find(id)->name);
     if (kind == Kind::Script) openScript(id);
-    if (kind == Kind::Sound && soundList.empty()) status("ADDED: " + scene.find(id)->name + " - IMPORT A .WAV OR .OGG FILE TO USE IT");
+    if (kind == Kind::Sound && soundList.empty()) status("ADDED: " + scene.find(id)->name + " - IMPORT A .WAV, .OGG OR .MP3 FILE TO USE IT");
 }
 
 void Editor::importFiles(const std::vector<std::string>& paths) {
@@ -1987,7 +2142,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
             cur = (cur + n + dir) % n;
             e.audio = cur == 0 ? "" : soundList[cur - 1];
             sounds::stop(e);
-            if (soundList.empty()) status("NO SOUNDS YET - IMPORT A .WAV OR .OGG FILE (CTRL+I OR DRAG IT INTO THE WINDOW)");
+            if (soundList.empty()) status("NO SOUNDS YET - IMPORT A .WAV, .OGG OR .MP3 FILE (CTRL+I OR DRAG IT INTO THE WINDOW)");
         }
         if (!e.audio.empty()) {
             std::string err = audio::loadError(e.audio);
