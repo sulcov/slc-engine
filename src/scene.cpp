@@ -520,6 +520,151 @@ void Scene::makeBaseplate() {
     refresh();
 }
 
+void Scene::makeMultiplayer() {
+    clear();
+    Entity& g = add(Kind::Part, Shape::Cube);
+    g.name = "Arena";
+    g.pos = {0, -0.5f, 0};
+    g.scale = {48, 1, 48};
+    g.color = {0.36f, 0.42f, 0.55f};
+    g.checker = 0.5f;
+    Entity& s = add(Kind::Part, Shape::Spawn);
+    s.name = "Player start";
+    s.pos = {0, 0.9f, 10};
+    // platforms around the middle, a ramp and a lift
+    const vec3 cols[4] = {{0.95f, 0.45f, 0.25f}, {0.35f, 0.75f, 0.40f}, {0.26f, 0.56f, 0.96f}, {0.85f, 0.35f, 0.80f}};
+    for (int i = 0; i < 4; ++i) {
+        float a = i * 1.5707963f;
+        Entity& p = add(Kind::Part, Shape::Cube);
+        p.name = "Platform " + std::to_string(i + 1);
+        p.pos = {std::sin(a) * 12, 0.5f + i * 0.75f, -std::cos(a) * 12};
+        p.scale = {5, 1 + i * 1.5f, 5};
+        p.color = cols[i];
+    }
+    Entity& r = add(Kind::Part, Shape::Ramp);
+    r.name = "Ramp";
+    r.pos = {-6, 0.75f, 4};
+    r.scale = {3, 1.5f, 5};
+    r.color = {0.75f, 0.72f, 0.66f};
+    Entity& lift = add(Kind::Part, Shape::Cube);
+    lift.name = "Lift";
+    lift.pos = {0, 0.25f, 0};
+    lift.scale = {4, 0.5f, 4};
+    lift.color = {0.97f, 0.80f, 0.25f};
+    lift.glow = true;
+    int liftId = lift.id;
+    Entity& an = add(Kind::Animation, Shape::Cube, liftId);
+    an.name = "Up and down";
+    an.length = 6;
+    an.looped = true;
+    an.autoplay = true;
+    AnimTrack tr;
+    AnimKey k0, k1, k2, k3;
+    k1.t = 2; k1.dpos = {0, 5, 0};
+    k2.t = 4; k2.dpos = {0, 5, 0};
+    k3.t = 6;
+    tr.keys = {k0, k1, k2, k3};
+    an.tracks.push_back(tr);
+    // gems
+    int gems = add(Kind::Folder).id;
+    find(gems)->name = "Gems";
+    const vec3 gp[6] = {{12, 2.6f, 0}, {0, 4.1f, 12}, {-12, 5.6f, 0}, {0, 1.6f, -12}, {0, 6.4f, 0}, {-6, 2.3f, 6}};
+    for (int i = 0; i < 6; ++i) {
+        Entity& k = add(Kind::Part, Shape::Pyramid, gems);
+        k.name = "Gem " + std::to_string(i + 1);
+        k.pos = gp[i];
+        k.scale = {0.6f, 0.6f, 0.6f};
+        k.color = {0.25f, 0.95f, 1.0f};
+        k.glow = true;
+        k.solid = false;
+        k.castShadow = false;
+        k.behavior = Behavior::Rotate;
+    }
+    Entity& board = add(Kind::TextLabel, Shape::Cube, GUI_SERVICE);
+    board.name = "Scoreboard";
+    board.text = "";
+    board.gpos = {0.5f, 0, 0, 40};
+    board.anchor = {0.5f, 0, 0};
+    board.gsize = {0, 520, 0, 34};
+    board.color = {0.05f, 0.06f, 0.10f};
+    board.bgAlpha = 0.55f;
+    board.textSize = 2;
+    Entity& sc = add(Kind::Script);
+    sc.name = "Multiplayer";
+    sc.source =
+        "-- MULTIPLAYER TEST\n"
+        "-- Host:    TEST menu (the arrow next to TEST) > HOST GAME, then tell your friends the code.\n"
+        "-- Friends: TEST menu > JOIN GAME, type the code (or pick the game from the list).\n"
+        "-- The gems are shared: whoever touches one first gets the point, on every screen.\n"
+        "\n"
+        "local scores = {}\n"
+        "local taken = []\n"
+        "local board = gui.Scoreboard\n"
+        "local gems = workspace.Gems\n"
+        "\n"
+        "local function show()\n"
+        "    local text = \"\"\n"
+        "    for name in Multiplayer.Players do\n"
+        "        text = text .. name .. \": \" .. (scores[name] or 0) .. \"   \"\n"
+        "    end\n"
+        "    board.Text = text\n"
+        "end\n"
+        "\n"
+        "local function take(gemName, who)\n"
+        "    local gem = gems:FindFirstChild(gemName)\n"
+        "    if gem then\n"
+        "        gem:Destroy()\n"
+        "        taken:push(gemName)\n"
+        "        scores[who] = (scores[who] or 0) + 1\n"
+        "        show()\n"
+        "    end\n"
+        "end\n"
+        "\n"
+        "for gem in gems:GetChildren() do\n"
+        "    local gemName = gem.Name\n"
+        "    gem.Touched:Connect(function()\n"
+        "        take(gemName, Multiplayer.MyName)\n"
+        "        Multiplayer:Send(\"take\", gemName)\n"
+        "    end)\n"
+        "end\n"
+        "\n"
+        "Multiplayer.Received:Connect(function(what, value, from)\n"
+        "    if what == \"take\" then\n"
+        "        take(value, from)\n"
+        "    elseif what == \"state\" then\n"
+        "        -- the host tells a new player what already happened\n"
+        "        for gemName in value.taken do\n"
+        "            local gem = gems:FindFirstChild(gemName)\n"
+        "            if gem then gem:Destroy() end\n"
+        "        end\n"
+        "        scores = value.scores\n"
+        "        show()\n"
+        "    end\n"
+        "end)\n"
+        "\n"
+        "Multiplayer.PlayerJoined:Connect(function(name)\n"
+        "    message(name .. \" joined!\", 2)\n"
+        "    if Multiplayer.IsHost then\n"
+        "        Multiplayer:Send(\"state\", {taken = taken, scores = scores})\n"
+        "    end\n"
+        "    show()\n"
+        "end)\n"
+        "\n"
+        "Multiplayer.PlayerLeft:Connect(function(name)\n"
+        "    message(name .. \" left\", 2)\n"
+        "    show()\n"
+        "end)\n"
+        "\n"
+        "if Multiplayer.Active then\n"
+        "    message(\"You are \" .. Multiplayer.MyName .. \" - \" .. Multiplayer.Count .. \" playing\", 3)\n"
+        "else\n"
+        "    message(\"Alone for now: TEST menu > HOST GAME lets friends join\", 4)\n"
+        "end\n"
+        "show()\n"
+        ;
+    refresh();
+}
+
 void Scene::makeDefault() {
     clear();
     Entity& g = add(Kind::Part, Shape::Cube);

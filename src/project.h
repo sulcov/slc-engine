@@ -22,7 +22,7 @@ struct ProjectInfo {
 namespace project {
 
 constexpr const char* FILE_NAME = "project.slcproj";
-enum class Template { Baseplate, Demo };
+enum class Template { Baseplate, Demo, Multiplayer };
 
 bool read(const std::string& folder, ProjectInfo& out);
 bool write(const ProjectInfo& p);

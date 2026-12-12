@@ -3,6 +3,7 @@
 #include "platform.h"
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -21,6 +22,7 @@ bool light = false;
 static int g_current = 0;
 static Theme g_custom;
 static bool g_loaded = false;
+static std::string g_player;
 
 const std::vector<Theme>& presets() {
     static const std::vector<Theme> list = {
@@ -144,6 +146,7 @@ void load() {
                 vec3 col;
                 if (readHex(c.get(sl.name).str(), col)) g_custom.*(sl.color) = col;
             }
+            g_player = v.get("playerName").str();
             std::string name = v.get("theme").str();
             if (name == "CUSTOM") g_current = -1;
             for (size_t i = 0; i < presets().size(); ++i)
@@ -160,8 +163,28 @@ void save() {
     json::Value c = json::Value::object();
     for (const Slot& sl : slots()) c[sl.name] = colorHex(g_custom.*(sl.color));
     v["customTheme"] = c;
+    if (!g_player.empty()) v["playerName"] = g_player;
     std::ofstream f(fs::u8path(settingsFile()), std::ios::binary);
     f << json::dump(v, 2) << "\n";
+}
+
+} // namespace theme
+
+namespace theme {
+
+std::string playerName() {
+    if (!g_player.empty()) return g_player;
+    const char* u = std::getenv("USERNAME");
+    if (!u || !*u) u = std::getenv("USER");
+    std::string n = u && *u ? u : "Player";
+    return n.substr(0, 20);
+}
+
+void setPlayerName(const std::string& name) {
+    std::string n = name.substr(0, 20);
+    if (n == g_player) return;
+    g_player = n;
+    save();
 }
 
 } // namespace theme

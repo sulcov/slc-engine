@@ -9,6 +9,7 @@
 #include "player.h"
 #include "platform.h"
 #include "datasave.h"
+#include "net.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -18,6 +19,7 @@ constexpr int GAME_ID   = -10;   // the `game` object
 constexpr int PLAYER_ID = -20;   // game.Player
 constexpr int CONTROLS_ID = -30; // Controls: keyboard and mouse
 constexpr int DATASAVE_ID = -40; // DataSave: what the game remembers
+constexpr int MULTI_ID = -50;    // Multiplayer: the other players, messages
 
 // keyboard and mouse as scripts see them (filled in by the editor every frame)
 struct ControlsState {
@@ -43,6 +45,7 @@ struct ScriptContext {
     bool*   mouseFree = nullptr;                                // game.Player.MouseFree
     ControlsState* controls = nullptr;
     DataSave* dataSave = nullptr;
+    net::Session* net = nullptr;                                // multiplayer (null or not active = playing alone)
     // screen rectangle of a GUI element (false = not shown)
     std::function<bool(int, float&, float&, float&, float&)> guiRect;
 };
@@ -60,6 +63,7 @@ public:
     void clicked(int buttonId);             // a TextButton was clicked
     void soundEnded(int soundId);           // a Sound finished playing
     void animationFinished(int animId);     // an Animation reached its end
+    void multiplayerEvents();               // PlayerJoined, PlayerLeft, Received (from ctx.net)
     void controlEvent(const char* event, const slc::Value& arg);   // KeyPress, MousePress, Scroll...
     // Live editing: stops what the script set up (events, timers) and runs its new code.
     bool reloadScript(int scriptId, const std::string& source);

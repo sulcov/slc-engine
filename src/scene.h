@@ -203,6 +203,7 @@ public:
     void    clear();
     void    makeDefault();                   // demo scene for the first launch
     void    makeBaseplate();                 // an empty world: a floor and a player start
+    void    makeMultiplayer();               // the Multiplayer Test template: shared gems, a lift, a scoreboard
 
     // hierarchy
     std::vector<int> children(int parent) const;     // in order

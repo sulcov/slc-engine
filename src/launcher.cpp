@@ -464,7 +464,7 @@ void Launcher::drawMenu() {
 void Launcher::drawNewDialog() {
     float s = ui.s;
     ui.rect(0, 0, (float)winW, (float)winH, {0, 0, 0}, 0.55f);
-    float w = 260 * s, h = 168 * s;
+    float w = 300 * s, h = 180 * s;
     float x = (winW - w) * 0.5f, y = (winH - h) * 0.5f;
     ui.rect(x, y, w, h, theme::bg);
     ui.outline(x, y, w, h, theme::header, s);
@@ -479,10 +479,10 @@ void Launcher::drawNewDialog() {
     yy += 24 * s;
     ui.label(px, yy, "START FROM", theme::dim);
     yy += 10 * s;
-    float tw = (iw - 6 * s) * 0.5f, th = 40 * s;
-    const char* names[] = {"BASEPLATE", "DEMO"};
-    const char* desc[] = {"Empty world", "Sample level"};
-    for (int t = 0; t < 2; ++t) {
+    float tw = (iw - 12 * s) / 3, th = 50 * s;
+    const char* names[] = {"BASEPLATE", "DEMO", "MULTIPLAYER"};
+    const char* desc[] = {"Empty world", "Sample level", "Play together"};
+    for (int t = 0; t < 3; ++t) {
         float tx = px + t * (tw + 6 * s);
         std::string id = std::string("np_t") + std::to_string(t);
         bool sel = newTemplate == t;
@@ -498,8 +498,14 @@ void Launcher::drawNewDialog() {
             ui.rect(ix + 2 * s, iy + 6 * s, 6 * s, 8 * s, {0.70f, 0.50f, 0.30f});
             ui.rect(ix + 17 * s, iy + 2 * s, 5 * s, 5 * s, {0.4f, 0.8f, 1.0f});
         }
-        ui.label(tx + 36 * s, yy + 9 * s, names[t], theme::text);
-        ui.label(tx + 36 * s, yy + 21 * s, fit(ui, desc[t], tw - 40 * s).c_str(), theme::dim);
+        if (t == 2) {   // two players
+            ui.rect(ix + 3 * s, iy + 6 * s, 4 * s, 8 * s, {0.95f, 0.45f, 0.25f});
+            ui.rect(ix + 17 * s, iy + 6 * s, 4 * s, 8 * s, {0.26f, 0.56f, 0.96f});
+            ui.rect(ix + 3 * s, iy + 3 * s, 4 * s, 3 * s, {0.95f, 0.85f, 0.72f});
+            ui.rect(ix + 17 * s, iy + 3 * s, 4 * s, 3 * s, {0.95f, 0.85f, 0.72f});
+        }
+        ui.label(tx + 6 * s, yy + 29 * s, names[t], theme::text);
+        ui.label(tx + 6 * s, yy + 39 * s, fit(ui, desc[t], tw - 10 * s).c_str(), theme::dim, s * 0.75f);
         if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) newTemplate = t;
     }
     yy += th + 10 * s;
@@ -522,7 +528,8 @@ void Launcher::drawNewDialog() {
         if (name.empty()) { newError = "GIVE YOUR PROJECT A NAME"; return; }
         ProjectInfo info;
         std::string err;
-        if (!project::create(library->parentDir, name, newTemplate == 1 ? project::Template::Demo : project::Template::Baseplate,
+        if (!project::create(library->parentDir, name,
+                             newTemplate == 1 ? project::Template::Demo : newTemplate == 2 ? project::Template::Multiplayer : project::Template::Baseplate,
                              info, err)) {
             newError = err;
             return;

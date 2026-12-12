@@ -39,6 +39,10 @@ const Theme& active();
 vec3 textOn(const vec3& background);   // white or near-black text, whichever reads better on it
 void setSettingsFile(const std::string& path);   // tests use their own file
 
+// the name other players see in multiplayer (also kept in settings.json)
+std::string playerName();
+void setPlayerName(const std::string& name);
+
 void load();                       // reads settings.json (call once at start)
 void save();
 std::string settingsFile();

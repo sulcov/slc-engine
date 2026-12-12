@@ -1,5 +1,6 @@
 // SLC Engine - scene editor (Explorer, Properties, gizmos) and play mode
 #pragma once
+#include "net.h"
 #include "scene.h"
 #include "player.h"
 #include "renderer.h"
@@ -303,6 +304,16 @@ private:
     void drawSettings();
 public:
     bool settingsOpen() const { return showSettings; }
+    // multiplayer: a test others can join, or joining someone's game
+    net::Session mp;
+    net::Browser mpBrowser;
+    bool hostGame();
+    void openJoin();
+    bool joinGame(const std::string& codeOrAddress);
+    bool joinedGame() const { return mpJoined; }
+    bool joinOpen() const { return showJoin; }
+    const Scene& playBackupScene() const { return playBackup; }
+    std::string joinCode, joinName;
     // the animator: edit an Animation's keys on a timeline under the view
     int   animatorOpen() const { return animEdit; }
     void  openAnimator(int animationId);
@@ -320,6 +331,11 @@ private:
     void  animatorUpdate(float dt);
     void  animatorResync();            // after undo / redo
     void  drawAnimator(const plat::Input& in);
+    bool  showJoin = false, mpJoined = false, mpJoining = false;
+    Scene beforeJoin;
+    std::string joinError;
+    void  drawJoin();
+    void  mpPlayUpdate(float dt);
     void runMenuItem(const std::string& item);
 
     void playUpdate(const plat::Input& in, float dt);

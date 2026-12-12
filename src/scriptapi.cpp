@@ -102,6 +102,7 @@ std::string ScriptRuntime::className(int id) const {
     if (id == PLAYER_ID) return "Player";
     if (id == CONTROLS_ID) return "Controls";
     if (id == DATASAVE_ID) return "DataSave";
+    if (id == MULTI_ID) return "Multiplayer";
     if (isService(id)) return serviceName(id);
     const Entity* e = ctx.scene ? ctx.scene->find(id) : nullptr;
     return e ? classOf(e->kind) : "?";
@@ -112,6 +113,7 @@ std::string ScriptRuntime::objectName(int id) {
     if (id == PLAYER_ID) return "Player";
     if (id == CONTROLS_ID) return "Controls";
     if (id == DATASAVE_ID) return "DataSave";
+    if (id == MULTI_ID) return "Multiplayer";
     if (isService(id)) return serviceName(id);
     const Entity* e = ctx.scene->find(id);
     return e ? e->name : "(destroyed object)";
@@ -245,6 +247,25 @@ void ScriptRuntime::touched(int partId) { fire(partId, "Touched", {Value::object
 void ScriptRuntime::clicked(int buttonId) { fire(buttonId, "Clicked", {}); }
 void ScriptRuntime::soundEnded(int soundId) { fire(soundId, "Ended", {}); }
 void ScriptRuntime::animationFinished(int animId) { fire(animId, "Finished", {}); }
+
+static Value fromJson(const json::Value& j);
+
+void ScriptRuntime::multiplayerEvents() {
+    if (!ctx.net) return;
+    net::Session& s = *ctx.net;
+    std::vector<int> joined, left;
+    std::vector<net::Message> msgs;
+    joined.swap(s.joinedIds);
+    left.swap(s.leftIds);
+    msgs.swap(s.inbox);
+    for (int id : joined) fire(MULTI_ID, "PlayerJoined", {Value::string(s.nameOf(id))});
+    for (int id : left) fire(MULTI_ID, "PlayerLeft", {Value::string(s.nameOf(id))});
+    for (const net::Message& m : msgs) {
+        json::Value v;
+        if (!json::tryParse(m.value, v)) v = json::Value();
+        fire(MULTI_ID, "Received", {Value::string(m.name), fromJson(v), Value::string(s.nameOf(m.from))});
+    }
+}
 void ScriptRuntime::controlEvent(const char* event, const Value& arg) { fire(CONTROLS_ID, event, {arg}); }
 
 // ---------------------------------------------------------------- DataSave values
@@ -319,6 +340,7 @@ void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
     in.setGlobal("gui", Value::object(GUI_SERVICE));
     in.setGlobal("Controls", Value::object(CONTROLS_ID));
     in.setGlobal("DataSave", Value::object(DATASAVE_ID));
+    in.setGlobal("Multiplayer", Value::object(MULTI_ID));
     in.setGlobal("script", Value::object(scriptId));
     in.setGlobal("after", Value::nativeFn("after", [this](Interp& in, std::vector<Value>& a, int line) {
         if (a.size() < 2 || a[1].t != Type::Function) in.error("use: after(seconds, function() ... end)", line);
@@ -380,7 +402,7 @@ void ScriptRuntime::prepareNew(int rootId) {
 // ---------------------------------------------------------------- objects
 
 void ScriptRuntime::checkAlive(Interp& in, int id, int line) {
-    if (id == GAME_ID || id == PLAYER_ID || id == CONTROLS_ID || id == DATASAVE_ID || isService(id)) return;
+    if (id == GAME_ID || id == PLAYER_ID || id == CONTROLS_ID || id == DATASAVE_ID || id == MULTI_ID || isService(id)) return;
     if (!ctx.scene->find(id)) in.error("this object was destroyed", line);
 }
 
@@ -455,6 +477,7 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "GUI") return Value::object(GUI_SERVICE);
         if (n == "Controls") return Value::object(CONTROLS_ID);
         if (n == "DataSave") return Value::object(DATASAVE_ID);
+        if (n == "Multiplayer") return Value::object(MULTI_ID);
         if (n == "Player") return Value::object(PLAYER_ID);
         if (n == "Update") return Value::event(GAME_ID, "Update");
         if (n == "Time") return Value::number(time);
@@ -474,6 +497,24 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Name" || n == "ClassName") return Value::string("Controls");
         in.error("'" + n + "' is not part of Controls (try KeyPress, KeyRelease, MousePress, MouseRelease, Scroll, "
                  "MousePosition, MouseMove, Target, TargetPoint, TargetDistance, DefaultKeys, :IsDown(key))", line);
+    }
+    if (id == MULTI_ID) {
+        const net::Session* s = ctx.net && ctx.net->active() ? ctx.net : nullptr;
+        if (n == "PlayerJoined" || n == "PlayerLeft" || n == "Received") return Value::event(MULTI_ID, n);
+        if (n == "Active") return Value::boolean(s != nullptr);
+        if (n == "IsHost") return Value::boolean(!s || s->isHost());   // playing alone: you are the host
+        if (n == "Code") return s ? Value::string(s->code()) : Value();
+        if (n == "MyName") return Value::string(s ? s->myName() : "Player");
+        if (n == "Players") {
+            Value l = Value::newList();
+            l.list->push_back(Value::string(s ? s->myName() : "Player"));
+            if (s) for (const net::PlayerInfo& p : s->others()) l.list->push_back(Value::string(p.name));
+            return l;
+        }
+        if (n == "Count") return Value::number(s ? 1.0 + s->others().size() : 1.0);
+        if (n == "Name" || n == "ClassName") return Value::string("Multiplayer");
+        in.error("'" + n + "' is not part of Multiplayer (try Active, IsHost, Code, MyName, Players, Count, PlayerJoined, PlayerLeft, "
+                 "Received, :Send(name, value), :PositionOf(player))", line);
     }
     if (id == DATASAVE_ID) {
         if (n == "Count") return Value::number(ctx.dataSave ? (double)ctx.dataSave->size() : 0);
@@ -647,6 +688,7 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         in.error("Controls." + n + " can't be set (only DefaultKeys can)", line);
     }
     if (id == DATASAVE_ID) in.error("use DataSave:Set(\"" + n + "\", value) to save something", line);
+    if (id == MULTI_ID) in.error("Multiplayer." + n + " can't be set", line);
     if (id == PLAYER_ID) {
         Player& p = *ctx.player;
         if (n == "Position") { p.pos = vector(in, v, n, line); p.vel = {}; return; }
@@ -835,6 +877,24 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
             return Value::boolean(c.mouse[mb]);
         }
         in.error("Controls has no method '" + m + "' (try :IsDown(key) or :IsMouseDown(button))", line);
+    }
+    if (id == MULTI_ID) {
+        net::Session* s = ctx.net && ctx.net->active() ? ctx.net : nullptr;
+        if (m == "Send") {
+            if (a.empty()) in.error("use: Multiplayer:Send(\"name\", value)", line);
+            std::string name = text(in, a[0], "the message name", line);
+            json::Value v = a.size() > 1 ? toJson(in, a[1], line) : json::Value();
+            if (s) s->send(name, json::dump(v));
+            return Value();
+        }
+        if (m == "PositionOf") {
+            if (a.empty()) in.error("use: Multiplayer:PositionOf(\"name\")", line);
+            std::string who = text(in, a[0], "the player's name", line);
+            if (!s || who == s->myName()) return ctx.player ? Value::vector(ctx.player->pos) : Value();
+            for (const net::PlayerInfo& p : s->others()) if (p.name == who) return Value::vector(p.pos);
+            return Value();
+        }
+        in.error("Multiplayer has no method '" + m + "' (try :Send(name, value) or :PositionOf(player))", line);
     }
     if (id == DATASAVE_ID) {
         if (!ctx.dataSave) in.error("DataSave isn't available here", line);

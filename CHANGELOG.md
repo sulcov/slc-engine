@@ -8,6 +8,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.13.0] - 2026-12-12
+
+Play together! Multiplayer hosted by a player, with no server needed. 🎮
+
+### ✨ Added
+- **HOST GAME** in the TEST menu: the test starts and others can join. The top of the screen shows the game's **code**.
+- **JOIN GAME**: join with the code or an address, or pick a game from **GAMES ON YOUR NETWORK**. The host's world is downloaded, and your own scene comes back when the game ends.
+- Players see each other as figures with their names, moving smoothly, 20 updates a second. The Output says who joins and who leaves.
+- Scripting: the **Multiplayer** object with `Active`, `IsHost`, `MyName`, `Players`, `Count`, `Code`, `:Send(name, value)`, `:PositionOf(name)` and the events `Received`, `PlayerJoined` and `PlayerLeft`. Messages are sent again until they arrive.
+- **Multiplayer Test** project template: shared gems, a scoreboard and a lift, with a script to learn from. Claude can create it too (`create_project` with `template: multiplayer`).
+- Your player name is saved in `settings.json`.
+- New documentation page: [Multiplayer](docs/multiplayer.md).
+
+### 🔄 Changed
+- The new project window has three templates: **BASEPLATE**, **DEMO** and **MULTIPLAYER**.
+
 ## [0.12.0] - 2026-12-12
 
 Things move now: an animator in the editor, and animations straight from Blender. 🎬
@@ -299,7 +315,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/sulcov/slc-engine/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/sulcov/slc-engine/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/sulcov/slc-engine/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.1

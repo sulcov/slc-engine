@@ -3,6 +3,7 @@
 //   SLCEngine.exe --project "C:\My Game"  -> opens that project in the editor right away
 //   SLCEngine.exe --play map.slc          -> game only, no editor
 #include "theme.h"
+#include "net.h"
 #include <cctype>
 #include "platform.h"
 #include "gl.h"
@@ -1226,6 +1227,95 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.scene.makeDefault();
         ed.markSaved();
         ed.clearSelection();
+        t.frame(2);
+    }
+
+    // ---------------- 0.13: multiplayer
+    std::printf("multiplayer\n");
+    {
+        uint32_t ip; uint16_t port;
+        t.check(net::decodeCode(net::encodeCode(0xC0A8010A, 47801), ip, port) && ip == 0xC0A8010A && port == 47801 &&
+                net::parseTarget("192.168.1.10:47802", ip, port) && port == 47802 && net::parseTarget(net::encodeCode(0x7F000001, 47805), ip, port) &&
+                ip == 0x7F000001 && !net::parseTarget("hello", ip, port), "game codes and addresses");
+        theme::setPlayerName("Hosty");
+        ed.scene.makeMultiplayer();
+        ed.markSaved();
+        ed.clearSelection();
+        const Entity* lift = ed.scene.find(findName("Lift"));
+        t.check(findName("Gems") && findName("Gem 6") && findName("Scoreboard") && findName("Multiplayer") && lift &&
+                ed.scene.find(findName("Up and down"))->autoplay, "the Multiplayer Test template");
+        t.check(ed.hostGame() && ed.playing && ed.mp.isHost() && ed.mp.code().size() == 11, "HOST GAME starts a test others can join");
+        int hostPort = ed.mp.port();
+        std::printf("  hosting on port %d, code %s\n", hostPort, ed.mp.code().c_str());
+        // the game browser finds it
+        net::Browser br;
+        br.refresh();
+        for (int i = 0; i < 40 && br.games.empty(); ++i) { br.update(1 / 60.0f); t.frame(); }
+        t.check(!br.games.empty() && br.games[0].host == "Hosty" && br.games[0].port == hostPort, "the game browser lists the game");
+        // a second player joins over the network
+        net::Session cl;
+        cl.join("127.0.0.1:" + std::to_string(hostPort), "Tester");
+        for (int i = 0; i < 300 && cl.state() != net::State::Joined && cl.state() != net::State::Failed; ++i) { cl.update(1 / 60.0f); t.frame(); }
+        t.check(cl.state() == net::State::Joined && cl.myId() == 2, "a player joins with the address");
+        Scene got;
+        t.check(got.deserialize(cl.scene()) && got.entities.size() == ed.playBackupScene().entities.size(), "...and gets the host's world");
+        // the joined player stands in front of the host
+        for (int i = 0; i < 40; ++i) { cl.setMine({1.5f, 0, 4}, 3.14159f, 0, false); cl.update(1 / 60.0f); t.frame(); }
+        t.check(ed.mp.others().size() == 1 && ed.mp.others()[0].name == "Tester" && std::fabs(ed.mp.others()[0].pos.z - 4) < 0.01f,
+                "the host sees the other player move");
+        t.check(cl.others().size() == 1 && cl.others()[0].name == "Hosty", "the other player sees the host");
+        bool joinedMsg = false;
+        for (const auto& o : ed.outputLines()) if (o.text.find("Tester joined the game") != std::string::npos) joinedMsg = true;
+        t.check(joinedMsg, "the Output says who joined");
+        // the template's script: the host tells the new player the state; a gem taken by the other player goes for everyone
+        bool state = false;
+        for (int i = 0; i < 30; ++i) { cl.update(1 / 60.0f); t.frame(); }
+        for (const net::Message& m : cl.inbox) if (m.name == "state" && m.from == 1) state = true;
+        t.check(state, "scripts send messages (the host sent the game state)");
+        cl.inbox.clear();
+        cl.send("take", "\"Gem 2\"");
+        for (int i = 0; i < 30; ++i) { cl.update(1 / 60.0f); t.frame(); }
+        const Entity* board = ed.scene.find(findName("Scoreboard"));
+        std::printf("  scoreboard: %s\n", board ? board->text.c_str() : "?");
+        t.check(!findName("Gem 2") && board && board->text.find("Tester: 1") != std::string::npos &&
+                board->text.find("Hosty: 0") != std::string::npos, "a message from the other player runs the host's script (gem taken, score)");
+        for (int i = 0; i < 20; ++i) { cl.setMine({1.5f, 0, 4}, 3.14159f, 0, false); cl.update(1 / 60.0f); t.frame(); }
+        t.shot("43_mp_host");
+        cl.leave();
+        for (int i = 0; i < 5; ++i) t.frame();
+        bool leftMsg = false;
+        for (const auto& o : ed.outputLines()) if (o.text.find("Tester left the game") != std::string::npos) leftMsg = true;
+        t.check(ed.mp.others().empty() && leftMsg, "leaving is seen at once");
+        t.key(plat::KEY_ESC);
+        t.frame(2);
+        t.check(!ed.playing && ed.mp.state() == net::State::Off, "ending the test ends the game");
+
+        // joining someone else's game from the editor
+        ed.scene.makeDefault();
+        ed.markSaved();
+        std::string own = ed.scene.serialize();
+        Scene mpScene;
+        mpScene.makeMultiplayer();
+        net::Session hs;
+        t.check(hs.host("Friend", "Friend's game", mpScene.serialize()), "a second game to join");
+        hs.setMine({-1.5f, 0, 5}, 0, 0, false);
+        ed.openJoin();
+        for (int i = 0; i < 40; ++i) { hs.update(1 / 60.0f); t.frame(); }
+        t.check(ed.joinOpen() && !ed.mpBrowser.games.empty(), "JOIN GAME shows the games on the network");
+        t.shot("44_mp_join");
+        ed.joinCode = net::encodeCode(0x7F000001, (uint16_t)hs.port());
+        clickId("join_go");
+        for (int i = 0; i < 300 && !ed.playing; ++i) { hs.update(1 / 60.0f); t.frame(); }
+        t.check(ed.playing && ed.joinedGame() && findName("Gems") && findName("Scoreboard"), "JOIN downloads the host's world and starts playing");
+        for (int i = 0; i < 60; ++i) { hs.setMine({-1.5f, 0, 5}, 0, 0, false); hs.update(1 / 60.0f); t.frame(); }
+        t.check(hs.others().size() == 1 && ed.mp.others().size() == 1 && ed.mp.others()[0].name == "Friend", "both see each other");
+        t.shot("45_mp_joined");
+        hs.leave();
+        for (int i = 0; i < 5; ++i) t.frame();
+        t.check(!ed.playing && !ed.joinedGame() && ed.scene.serialize() == own && !ed.keepOffered(),
+                "when the host ends the game, the test stops and your own scene is back");
+        ed.scene.makeDefault();
+        ed.markSaved();
         t.frame(2);
     }
 

@@ -126,6 +126,7 @@ bool create(const std::string& parentDir, const std::string& name, Template t, P
 
     Scene s;
     if (t == Template::Demo) s.makeDefault();
+    else if (t == Template::Multiplayer) s.makeMultiplayer();
     else s.makeBaseplate();
     if (!s.save(U(dir / "main.slc"))) { error = "Can't write the scene in " + U(dir); return false; }
 

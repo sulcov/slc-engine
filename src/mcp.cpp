@@ -643,14 +643,15 @@ void Server::registerTools() {
             });
 
     addTool("create_project", "Create a new project (a new game) in the user's projects folder and open it.",
-            R"({"type":"object","properties":{"name":{"type":"string"},"template":{"type":"string","enum":["baseplate","demo"],"description":"baseplate = a big floor and a player start (default); demo = the sample level"}},"required":["name"]})",
+            R"({"type":"object","properties":{"name":{"type":"string"},"template":{"type":"string","enum":["baseplate","demo","multiplayer"],"description":"baseplate = a big floor and a player start (default); demo = the sample level; multiplayer = the Multiplayer Test with shared gems, a lift and a scoreboard"}},"required":["name"]})",
             [this](const Value& a) {
                 std::string name = a.get("name").str();
                 if (name.empty()) throw ToolError{"Give the project a name."};
                 lib.load();
                 ProjectInfo info;
                 std::string err;
-                auto tpl = a.get("template").str() == "demo" ? project::Template::Demo : project::Template::Baseplate;
+                auto tpl = a.get("template").str() == "demo" ? project::Template::Demo
+                         : a.get("template").str() == "multiplayer" ? project::Template::Multiplayer : project::Template::Baseplate;
                 if (!project::create(lib.parentDir, name, tpl, info, err)) throw ToolError{err};
                 lib.add(info.folder);
                 lib.save();

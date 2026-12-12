@@ -623,7 +623,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         if (in.pressed[plat::KEY_ESC]) { menu.open = false; in.pressed[plat::KEY_ESC] = false; }
     }
 
-    bool modal = askExit != Exit::None || showSettings;
+    bool modal = askExit != Exit::None || showSettings || showJoin;
     if (!playing && !modal) handleSplitters(in);
     else plat::setCursor(plat::CURSOR_ARROW);
 
@@ -638,6 +638,28 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     else if (playing) playUpdate(in, dt);
     else if (!modal) editorUpdate(in, dt);
     if (!playing && animEdit) animatorUpdate(dt);
+    if (!playing && (showJoin || mpJoining)) {
+        mpBrowser.update(dt);
+        mp.update(dt);
+        if (mpJoining && mp.state() == net::State::Joined) {
+            // the host's world: play it; afterwards our own scene comes back
+            mpJoining = false;
+            closeAnimator();
+            beforeJoin = scene;
+            Scene s;
+            if (!s.deserialize(mp.scene())) { joinError = "The host's scene couldn't be read"; mp.leave(); }
+            else {
+                scene = s;
+                showJoin = false;
+                mpJoined = true;
+                startPlay();
+                addOutput("--- joined " + mp.gameName() + " as " + mp.myName() + " ---", false);
+            }
+        } else if (mpJoining && mp.state() == net::State::Failed) {
+            mpJoining = false;
+            joinError = mp.error();
+        }
+    }
     scene.refresh();
     if (!playing) vfx::update(scene, dt, false);   // live preview of effects in the editor
     if (!playing && !modal) {
@@ -1284,9 +1306,33 @@ struct DrawItem {
 };
 }
 
+static vec3 playerColor(int id) {
+    static const vec3 pal[8] = {{0.26f, 0.56f, 0.96f}, {0.95f, 0.45f, 0.25f}, {0.35f, 0.80f, 0.40f}, {0.85f, 0.35f, 0.80f},
+                                {0.97f, 0.80f, 0.25f}, {0.25f, 0.80f, 0.85f}, {0.90f, 0.30f, 0.35f}, {0.60f, 0.50f, 0.95f}};
+    return pal[(unsigned)id % 8];
+}
+
 void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
     // collect what to draw
     std::vector<DrawItem> items;
+    if (playing && !rewinding && mp.active()) {
+        // the other players: a body, a head and a visor that shows where they look
+        for (const net::PlayerInfo& o : mp.others()) {
+            float hgt = o.crouch ? 1.2f : 1.75f;
+            DrawItem body{&meshes[(int)Shape::Cylinder], mat4::translate(o.pos + vec3(0, hgt * 0.4f, 0)) * mat4::scale({0.6f, hgt * 0.8f, 0.6f}), {}, true};
+            body.p.tint = playerColor(o.id);
+            items.push_back(body);
+            vec3 head = o.pos + vec3(0, hgt - 0.22f, 0);
+            DrawItem hd{&meshes[(int)Shape::Sphere], mat4::translate(head) * mat4::scale({0.46f, 0.46f, 0.46f}), {}, true};
+            hd.p.tint = {0.95f, 0.85f, 0.72f};
+            items.push_back(hd);
+            DrawItem visor{&meshes[(int)Shape::Cube],
+                           mat4::translate(head + vec3(std::sin(o.yaw) * 0.2f, 0.03f, -std::cos(o.yaw) * 0.2f)) * mat4::rotateY(-o.yaw) *
+                               mat4::scale({0.34f, 0.12f, 0.12f}), {}, false};
+            visor.p.tint = {0.1f, 0.12f, 0.16f};
+            items.push_back(visor);
+        }
+    }
     for (const Entity& e : scene.entities) {
         if (!e.live || e.collected || e.isGroup()) continue;
         if (e.isMarker()) {
@@ -1513,7 +1559,7 @@ void Editor::drawGizmo() {
 void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
     if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
-    if (askExit != Exit::None || showSettings) ui.setBlock(0, 0, (float)winW, (float)winH);
+    if (askExit != Exit::None || showSettings || showJoin) ui.setBlock(0, 0, (float)winW, (float)winH);
     if (!(showCode && code.isOpen())) drawGui(true);
     drawTopBar();
     drawLeftPanel(in);
@@ -1546,6 +1592,7 @@ void Editor::drawUI(const plat::Input& in) {
         ui.clearBlock();
         if (menu.open) drawMenu(in);
         if (showSettings) drawSettings();
+        if (showJoin) drawJoin();
         if (askExit != Exit::None) drawSavePrompt();
         ui.end();
         return;
@@ -1572,6 +1619,7 @@ void Editor::drawUI(const plat::Input& in) {
     ui.clearBlock();
     if (menu.open) drawMenu(in);
     if (showSettings) drawSettings();
+    if (showJoin) drawJoin();
     if (askExit != Exit::None) drawSavePrompt();
     ui.end();
 }
@@ -1652,10 +1700,10 @@ void Editor::drawTopBar() {
     if (ui.button("play", px, y, pw, h, pt, false, &theme::play)) startPlay();
     static const vec3 arrowCol{0.22f, 0.58f, 0.32f};
     if (ui.button("playmenu", px + pw + s * 0.5f, y, aw, h, "v", menu.open && menu.target == -99, &arrowCol)) {
-        menu.items = {"TEST       F5", "TEST HERE  F6"};
+        menu.items = {"TEST       F5", "TEST HERE  F6", "-", "HOST GAME", "JOIN GAME"};
         menu.target = -99;
         menu.w = ui.textW("TEST HERE  F6") + 16 * s;
-        menu.h = 2 * s + 2 * ui.rowH() + 2 * s;
+        menu.h = 2 * s + 4 * ui.rowH() + 5 * s + 2 * s;
         menu.x = std::fmin(px, winW - menu.w - 2);
         menu.y = y + h + s;
         menu.open = true;
@@ -2019,6 +2067,8 @@ void Editor::runMenuItem(const std::string& item) {
     else if (item == "TEST HERE") startPlay(true);
     else if (item == "EDIT SCRIPT") openScript(menu.target);
     else if (item == "EDIT ANIMATION") openAnimator(menu.target);
+    else if (item == "HOST GAME") hostGame();
+    else if (item == "JOIN GAME") openJoin();
     else if (item == "INSERT ANIMATION") addObject(Kind::Animation);
     else if (item == "DUPLICATE") duplicateSelected();
     else if (item == "RENAME") ui.requestFocus("name");
@@ -3029,6 +3079,7 @@ void Editor::startPlay(bool here) {
     ctx.mouseFree = &scriptMouseFree;
     ctx.controls = &controls;
     ctx.dataSave = &dataSave;
+    ctx.net = &mp;
     ctx.guiRect = [this](int id, float& x, float& y, float& w, float& h) {
         layoutGui();
         auto it = guiLayout.rects.find(id);
@@ -3058,6 +3109,14 @@ void Editor::stopPlay() {
     liveCode = false;
     testEnd = scene;
     scene = playBackup;  // everything goes back to the state before playing
+    bool wasJoined = mpJoined;
+    if (mp.state() != net::State::Off) mp.leave();
+    mpJoined = false;
+    if (wasJoined) {     // someone else's game: our own scene comes back, nothing to keep
+        scene = beforeJoin;
+        beforeJoin = Scene();
+        testEnd = playBackup = scene;
+    }
     // offer to keep what the test changed
     keepCount = standalone ? 0 : countTestChanges(playBackup, testEnd);
     keepOffer = keepCount > 0;
@@ -3160,6 +3219,9 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         if (in.pressed[plat::KEY_R] && controls.defaultKeys) { respawn(); for (Entity& e : scene.entities) e.collected = false; gemsTaken = 0; won = false; }
     }
 
+    mpPlayUpdate(dt);
+    if (!playing) return;
+
     // animations
     {
         std::vector<int> done;
@@ -3255,6 +3317,26 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
 
 void Editor::drawPlayHud(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
+    if (mp.active()) {
+        float s = ui.s;
+        // names above the other players
+        for (const net::PlayerInfo& o : mp.others()) {
+            float sx, sy;
+            vec3 top = o.pos + vec3(0, (o.crouch ? 1.2f : 1.75f) + 0.35f, 0);
+            if (!worldToScreen(top, sx, sy)) continue;
+            float d = length(top - playCam.pos);
+            if (d > 80) continue;
+            float tw = ui.textW(o.name.c_str());
+            ui.rect(sx - tw * 0.5f - 3 * s, sy - 10 * s, tw + 6 * s, 10 * s, {0, 0, 0}, 0.5f);
+            ui.label(sx - tw * 0.5f, sy - 8.5f * s, o.name.c_str(), playerColor(o.id) * 0.5f + vec3(0.5f, 0.5f, 0.5f));
+        }
+        // the game and its code
+        std::string info = mp.isHost() ? "HOSTING - CODE " + mp.code() : "IN " + mp.gameName();
+        info += "  |  " + std::to_string(mp.others().size() + 1) + (mp.others().empty() ? " PLAYER" : " PLAYERS");
+        float iw = ui.textW(info.c_str()) + 12 * s;
+        ui.rect((winW - iw) * 0.5f, 4 * s, iw, 12 * s, {0, 0, 0}, 0.45f);
+        ui.label((winW - iw) * 0.5f + 6 * s, 6.5f * s, info.c_str(), {1, 1, 1});
+    }
     drawGui(false);
     if (liveCode) {
         drawLiveCode(in);
@@ -3951,5 +4033,124 @@ void Editor::drawAnimator(const plat::Input& in) {
         t = std::round(t * 20) / 20;
         for (float k : times) if (std::fabs(xOf(k) - in.mouseX) < 4 * s) t = k;
         if (std::fabs(t - animT) > 0.0001f) setAnimatorTime(t);
+    }
+}
+
+// ================================================================ multiplayer
+
+bool Editor::hostGame() {
+    if (playing) return false;
+    closeAnimator();
+    std::string text = scene.serialize();
+    std::string game = hasProject && !project.name.empty() ? project.name : fileName;
+    if (!mp.host(theme::playerName(), game, text)) {
+        status("CAN'T HOST: " + mp.error());
+        addOutput("Multiplayer: " + mp.error(), true);
+        return false;
+    }
+    startPlay();
+    addOutput("--- hosting \"" + game + "\" - code " + mp.code() + " (port " + std::to_string(mp.port()) + ") ---", false);
+    status("HOSTING - OTHERS JOIN WITH THE CODE " + mp.code());
+    return true;
+}
+
+void Editor::openJoin() {
+    if (playing) return;
+    showJoin = true;
+    joinError.clear();
+    if (joinName.empty()) joinName = theme::playerName();
+    mpBrowser.refresh();
+}
+
+bool Editor::joinGame(const std::string& target) {
+    joinError.clear();
+    if (!joinName.empty()) theme::setPlayerName(joinName);
+    if (!mp.join(target, theme::playerName())) { joinError = mp.error(); return false; }
+    mpJoining = true;
+    return true;
+}
+
+void Editor::mpPlayUpdate(float dt) {
+    if (mp.state() == net::State::Off) return;
+    mp.setMine(player.pos, playCam.yaw, playCam.pitch, player.height < 1.5f);
+    mp.update(dt);
+    for (int id : mp.joinedIds) addOutput(mp.nameOf(id) + " joined the game", false);
+    for (int id : mp.leftIds) addOutput(mp.nameOf(id) + " left the game", false);
+    scripts.multiplayerEvents();
+    if (mpJoined && mp.state() == net::State::Failed) {
+        std::string why = mp.error();
+        stopPlay();
+        addOutput("Multiplayer: " + why, true);
+        status(why);
+    }
+}
+
+void Editor::drawJoin() {
+    float s = ui.s;
+    ui.rect(0, 0, (float)winW, (float)winH, {0, 0, 0}, 0.55f);
+    float w = std::fmin(330 * s, winW - 20 * s), h = std::fmin(300 * s, winH - 20 * s);
+    float x = (winW - w) * 0.5f, y = (winH - h) * 0.5f;
+    float rh = ui.rowH(), p = ui.pad();
+    ui.rect(x, y, w, h, theme::bg);
+    ui.outline(x, y, w, h, theme::header, s);
+    ui.rect(x, y, w, rh + 4 * s, theme::header);
+    ui.label(x + p, y + (rh + 4 * s - ui.textH()) * 0.5f, "JOIN A GAME", theme::text);
+    bool close = ui.button("join_close", x + w - rh - 4 * s, y, rh + 4 * s, rh + 4 * s, "X", false, &theme::header);
+    if (ui.in && ui.in->pressed[plat::KEY_ESC]) close = true;
+    float cx = x + 10 * s, cw = w - 20 * s, cy = y + rh + 12 * s;
+    float lw = 70 * s;
+    ui.label(cx, cy + (rh - ui.textH()) * 0.5f, "YOUR NAME", theme::dim);
+    ui.textField("join_name", cx + lw, cy, cw - lw, rh, joinName);
+    cy += rh + 6 * s;
+    ui.label(cx, cy + (rh - ui.textH()) * 0.5f, "GAME CODE", theme::dim);
+    float jb = 50 * s;
+    ui.textField("join_code", cx + lw, cy, cw - lw - jb - 4 * s, rh, joinCode);
+    bool busy = mpJoining;
+    if (ui.button("join_go", cx + cw - jb, cy, jb, rh, "JOIN", true, &theme::play) && !busy) joinGame(joinCode);
+    cy += rh + 4 * s;
+    ui.label(cx + lw, cy, "THE CODE THE HOST SEES, OR AN ADDRESS (1.2.3.4:47801)", theme::dim, s * 0.75f);
+    cy += 12 * s;
+    // games on this network
+    ui.rect(cx, cy, cw, rh, theme::header);
+    ui.label(cx + p, cy + (rh - ui.textH()) * 0.5f, "GAMES ON YOUR NETWORK", theme::text);
+    if (ui.button("join_refresh", cx + cw - 56 * s, cy + s, 54 * s, rh - 2 * s, "REFRESH")) mpBrowser.refresh();
+    cy += rh + 2 * s;
+    float listH = y + h - cy - 34 * s;
+    ui.setClip(cx, cy, cw, listH);
+    if (mpBrowser.games.empty())
+        ui.label(cx + p, cy + 4 * s, mpBrowser.searching() ? "LOOKING FOR GAMES..." : "NO GAMES FOUND - ASK FOR THE CODE", theme::dim);
+    float ry = cy;
+    for (size_t i = 0; i < mpBrowser.games.size(); ++i) {
+        const net::GameInfo& g = mpBrowser.games[i];
+        float rowH = 22 * s;
+        ui.rect(cx, ry, cw, rowH, theme::widget * 0.9f + theme::bg * 0.1f);
+        ui.label(cx + p, ry + 3 * s, g.game.c_str(), theme::text);
+        std::string sub = "BY " + g.host + "  |  " + std::to_string(g.players) + (g.players == 1 ? " PLAYER" : " PLAYERS") + "  |  " + g.code;
+        ui.label(cx + p, ry + 12 * s, sub.c_str(), theme::dim, s * 0.75f);
+        std::string id = "join_game" + std::to_string(i);
+        if (ui.button(id.c_str(), cx + cw - 46 * s, ry + 4 * s, 42 * s, rowH - 8 * s, "JOIN", false, &theme::play) && !busy) {
+            joinCode = g.code;
+            joinGame(g.code);
+        }
+        ry += rowH + 2 * s;
+    }
+    ui.clearClip();
+    // what is happening
+    float sy = y + h - 30 * s;
+    std::string line;
+    vec3 col = theme::dim;
+    if (mpJoining) {
+        int pc = (int)(mp.progress() * 100);
+        line = mp.state() == net::State::Connecting ? "CONNECTING TO " + mp.code() + "..." : "DOWNLOADING THE WORLD... " + std::to_string(pc) + "%";
+        col = theme::accent;
+    } else if (!joinError.empty()) {
+        line = joinError;
+        col = theme::danger;
+    } else line = "OVER THE INTERNET, THE HOST'S ROUTER MUST FORWARD UDP PORT 47801";
+    ui.label(cx, sy, line.c_str(), col);
+    ui.label(cx, sy + 11 * s, "HOST YOUR OWN: TEST MENU (v) > HOST GAME", theme::dim, s * 0.75f);
+    if (close) {
+        if (mpJoining) { mp.leave(); mpJoining = false; }
+        showJoin = false;
     }
 }

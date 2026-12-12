@@ -6,6 +6,7 @@ Testing is where you find out whether your game works. SLC Engine has a few tool
 |---|---|---|
 | `F5` | **TEST** | Plays the game from the player start |
 | `F6` | **TEST HERE** (the arrow next to TEST) | Plays the game with the player standing **where the editor camera is**, looking the same way |
+| | **HOST GAME** / **JOIN GAME** (the arrow next to TEST) | Play together with others: see [Multiplayer](multiplayer.md) |
 | `F1` | | **Rewind**: pauses the game and lets you go back in time |
 | `F2` | | **Live code**: change scripts while the game keeps running |
 | `Esc` | | Back to the editor |

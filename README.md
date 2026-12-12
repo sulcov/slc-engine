@@ -34,6 +34,7 @@ The full documentation is in [`docs/`](docs/README.md):
 [DataSave](docs/datasave.md) ·
 [VFX maker](docs/vfx.md) ·
 [Animation](docs/animation.md) ·
+[Multiplayer](docs/multiplayer.md) ·
 [Scene format](docs/scene-format.md) ·
 [Scripting with SLC](docs/scripting.md) ·
 [Architecture](docs/architecture.md)
