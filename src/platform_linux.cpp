@@ -10,6 +10,9 @@
 #include <time.h>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "platform.h"
 
 // GLX is declared by hand so no OpenGL dev headers are needed
@@ -292,8 +295,50 @@ void setVsync(bool on) {
 }
 
 // no native file dialog or drag and drop on Linux (yet)
-bool openFileDialog(std::vector<std::string>& files) { files.clear(); return false; }
+bool openFileDialog(std::vector<std::string>& files, int) { files.clear(); return false; }
 bool takeDroppedFiles(std::vector<std::string>& files) { files.clear(); return false; }
+
+void cancelQuit() { g_quit = false; }
+
+std::string exePath() {
+    char buf[4096];
+    ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0) return "";
+    buf[n] = 0;
+    return buf;
+}
+
+std::string exeDir() {
+    std::string p = exePath();
+    size_t sl = p.find_last_of('/');
+    return sl == std::string::npos ? std::string() : p.substr(0, sl + 1);
+}
+
+std::string userDataDir() {
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    const char* home = std::getenv("HOME");
+    std::string d = xdg && *xdg ? std::string(xdg) : std::string(home ? home : ".") + "/.config";
+    d += "/slc-engine";
+    ::mkdir((d.substr(0, d.rfind('/'))).c_str(), 0755);
+    ::mkdir(d.c_str(), 0755);
+    return d;
+}
+
+std::string documentsDir() {
+    const char* home = std::getenv("HOME");
+    std::string h = home ? home : ".";
+    std::string docs = h + "/Documents";
+    struct stat st;
+    return ::stat(docs.c_str(), &st) == 0 ? docs : h;
+}
+
+void openInShell(const std::string& p) {
+    std::string cmd = "xdg-open '" + p + "' >/dev/null 2>&1 &";
+    int r = std::system(cmd.c_str());
+    (void)r;
+}
+
+bool restartWith(const std::string&) { return false; }
 
 // clipboard inside the program only (the X11 clipboard protocol is not implemented)
 static std::string g_clip;

@@ -181,16 +181,25 @@ void main() {
 
 static const char* UI_VS = R"(#version 330 core
 uniform vec4 uRect;
+out vec2 vUV;
 void main() {
     vec2 c = vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1);
+    vUV = c;
     gl_Position = vec4(uRect.xy + c * uRect.zw, 0.0, 1.0);
 }
 )";
 
 static const char* UI_FS = R"(#version 330 core
 uniform vec4 uColor;
+uniform int uUseTex;
+uniform sampler2D uTex;
+uniform vec4 uUV;     // x0, y0, x1, y1 of the image to show (for "cover" cropping)
+in vec2 vUV;
 out vec4 fragColor;
-void main() { fragColor = uColor; }
+void main() {
+    if (uUseTex == 1) fragColor = texture(uTex, mix(uUV.xy, uUV.zw, vUV)) * uColor;
+    else fragColor = uColor;
+}
 )";
 
 static const char* LINE_VS = R"(#version 330 core
@@ -447,6 +456,12 @@ bool Renderer::init() {
 
     uUiRect  = glGetUniformLocation(uiProg, "uRect");
     uUiColor = glGetUniformLocation(uiProg, "uColor");
+    uUiUseTex = glGetUniformLocation(uiProg, "uUseTex");
+    uUiUV    = glGetUniformLocation(uiProg, "uUV");
+    glUseProgram(uiProg);
+    glUniform1i(glGetUniformLocation(uiProg, "uTex"), 0);
+    glUniform1i(uUiUseTex, 0);
+    glUseProgram(0);
     uLineVP  = glGetUniformLocation(lineProg, "uViewProj");
 
     glGenVertexArrays(1, &emptyVao);
@@ -540,6 +555,55 @@ GLuint Renderer::texture(const std::string& path) {
     }
     textures[path] = t;  // failures are cached too, so we don't retry every frame
     return t;
+}
+
+void Renderer::forgetTexture(const std::string& path) {
+    auto it = textures.find(path);
+    if (it == textures.end()) return;
+    if (it->second) glDeleteTextures(1, &it->second);
+    textures.erase(it);
+}
+
+bool Renderer::textureSize(GLuint t, int& w, int& h) {
+    w = h = 0;
+    if (!t) return false;
+    glBindTexture(GL_TEXTURE_2D, t);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return w > 0 && h > 0;
+}
+
+void Renderer::image2D(float x, float y, float w, float h, GLuint tex, int texW, int texH, float alpha) {
+    if (w <= 0 || h <= 0 || !tex) return;
+    // "cover": fill the rectangle, crop what doesn't fit
+    float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+    if (texW > 0 && texH > 0) {
+        float ra = w / h, ri = (float)texW / (float)texH;
+        if (ri > ra) { float k = ra / ri; u0 = 0.5f - k * 0.5f; u1 = 0.5f + k * 0.5f; }
+        else         { float k = ri / ra; v0 = 0.5f - k * 0.5f; v1 = 0.5f + k * 0.5f; }
+    }
+    float nx = x / width * 2.0f - 1.0f;
+    float ny = 1.0f - (y + h) / height * 2.0f;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glUniform1i(uUiUseTex, 1);
+    glUniform4f(uUiUV, u0, v0, u1, v1);
+    glUniform4f(uUiRect, nx, ny, w / width * 2.0f, h / height * 2.0f);
+    glUniform4f(uUiColor, 1, 1, 1, alpha);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDrawArrays(GL_TRIANGLES, 1, 3);
+    glUniform1i(uUiUseTex, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Renderer::readPixels(int x, int y, int w, int h, int winH, std::vector<unsigned char>& rgb) {
+    rgb.assign((size_t)w * h * 3, 0);
+    if (w <= 0 || h <= 0) return;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(x, winH - y - h, w, h, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
 }
 
 void Renderer::releaseTextures() {

@@ -7,6 +7,7 @@
 #include "platform.h"
 #include "scriptapi.h"
 #include "codeedit.h"
+#include "project.h"
 #include <set>
 #include <string>
 #include <vector>
@@ -29,6 +30,17 @@ public:
     void openScript(int id, int line = 0);
     void closeScript();
     void addOutput(const std::string& text, bool error);
+
+    // projects (the launcher opens them)
+    ProjectInfo project;
+    bool hasProject = false;
+    bool openProject(const ProjectInfo& p);   // makes the project folder current and loads its main scene
+    bool dirty() const;                       // unsaved changes
+    enum class Exit { None, Home, Quit };
+    void requestExit(Exit e);                 // asks "save changes?" first when needed
+    Exit takeExit();                          // an exit the user confirmed (then cleared)
+    bool savePromptOpen() const { return askExit != Exit::None; }
+    Renderer& gfx() { return renderer; }
 
     bool standalone = false;     // game only, no editor (--play)
     std::string fileName = "scene";
@@ -83,6 +95,12 @@ private:
     float outY = 0, outH = 0, tabH = 0;
     float outputScroll = 0;
     bool  outputFollow = true;       // keep showing the newest lines
+
+    // leaving the editor
+    Exit askExit = Exit::None, doneExit = Exit::None;
+    bool thumbPending = false;
+    void drawSavePrompt();
+    void captureThumbnail(const Light& light);
 
     // scripting
     ScriptRuntime scripts;

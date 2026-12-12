@@ -42,6 +42,8 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_RGB                  0x1907
 #define GL_RGBA                 0x1908
 #define GL_PACK_ALIGNMENT       0x0D05
+#define GL_TEXTURE_WIDTH        0x1000
+#define GL_TEXTURE_HEIGHT       0x1001
 #define GL_VENDOR               0x1F00
 #define GL_RENDERER             0x1F01
 #define GL_VERSION              0x1F02
@@ -112,6 +114,7 @@ typedef ptrdiff_t     GLsizeiptr;
     X(void,            glBlendFunc,              (GLenum, GLenum)) \
     X(void,            glReadPixels,             (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*)) \
     X(void,            glPixelStorei,            (GLenum, GLint)) \
+    X(void,            glGetTexLevelParameteriv, (GLenum, GLint, GLenum, GLint*)) \
     X(void,            glFinish,                 (void)) \
     X(GLenum,          glGetError,               (void)) \
     X(const GLubyte*,  glGetString,              (GLenum)) \

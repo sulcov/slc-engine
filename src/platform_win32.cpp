@@ -11,6 +11,7 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#include <shlobj.h>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -359,20 +360,87 @@ void setVsync(bool on) {
 }
 
 void requestQuit() { g_quit = true; }
+void cancelQuit() { g_quit = false; }
 
-bool openFileDialog(std::vector<std::string>& files) {
+static std::wstring widen(const std::string& s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
+    return w;
+}
+
+std::string exePath() {
+    wchar_t w[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(nullptr, w, MAX_PATH * 2);
+    if (n >= MAX_PATH * 2) n = MAX_PATH * 2 - 1;
+    w[n] = 0;
+    return toUtf8(w);
+}
+
+std::string exeDir() {
+    std::string p = exePath();
+    size_t sl = p.find_last_of("\\/");
+    return sl == std::string::npos ? std::string() : p.substr(0, sl + 1);
+}
+
+std::string userDataDir() {
+    wchar_t* path = nullptr;
+    std::string d;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &path))) {
+        d = toUtf8(path) + "\\SLC Engine";
+        CoTaskMemFree(path);
+    } else {
+        d = exeDir() + "settings";
+    }
+    CreateDirectoryW(widen(d).c_str(), nullptr);
+    return d;
+}
+
+std::string documentsDir() {
+    wchar_t* path = nullptr;
+    std::string d;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &path))) {
+        d = toUtf8(path);
+        CoTaskMemFree(path);
+    } else {
+        d = exeDir();
+    }
+    return d;
+}
+
+void openInShell(const std::string& p) {
+    ShellExecuteW(g_hwnd, L"open", widen(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+bool restartWith(const std::string& exe) {
+    std::wstring w = widen(exe);
+    std::wstring cmd = L"\"" + w + L"\"";
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi = {};
+    std::wstring dir = w.substr(0, w.find_last_of(L"\\/"));
+    if (!CreateProcessW(w.c_str(), &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
+bool openFileDialog(std::vector<std::string>& files, int filter) {
     files.clear();
     std::vector<wchar_t> buf(65536, 0);
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = g_hwnd;
-    ofn.lpstrFilter = L"Models and images (*.obj, *.png, *.jpg, *.bmp, *.tga)\0*.obj;*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
-                      L"3D models (*.obj)\0*.obj\0"
-                      L"Images (*.png, *.jpg, *.bmp, *.tga)\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
-                      L"All files\0*.*\0";
+    if (filter == 1)
+        ofn.lpstrFilter = L"SLC projects and scenes (project.slcproj, *.slc)\0*.slcproj;*.slc\0All files\0*.*\0";
+    else
+        ofn.lpstrFilter = L"Models and images (*.obj, *.png, *.jpg, *.bmp, *.tga)\0*.obj;*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
+                          L"3D models (*.obj)\0*.obj\0"
+                          L"Images (*.png, *.jpg, *.bmp, *.tga)\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0"
+                          L"All files\0*.*\0";
     ofn.lpstrFile = buf.data();
     ofn.nMaxFile = (DWORD)buf.size();
-    ofn.lpstrTitle = L"Import into SLC Engine";
+    ofn.lpstrTitle = filter == 1 ? L"Open an SLC project" : L"Import into SLC Engine";
     // NOCHANGEDIR: the project folder must stay the working directory
     ofn.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     bool wasLocked = g_locked;

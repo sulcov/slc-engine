@@ -35,6 +35,7 @@ bool   createWindow(const char* title, int width, int height, bool maximized);
 void   destroyWindow();
 bool   pollEvents(Input& in);   // returns false when the user closed the window
 void   requestQuit();
+void   cancelQuit();                  // undo a close request (e.g. "save changes?" was answered Cancel)
 void   swapBuffers();
 void   getSize(int& w, int& h);
 double timeSeconds();
@@ -45,6 +46,14 @@ void   setTitle(const char* title);
 void   toggleFullscreen();
 void   setVsync(bool on);
 
+// folders and the shell
+std::string exePath();                // full path of the running program
+std::string exeDir();                 // its folder, ending with a slash
+std::string userDataDir();            // where the launcher keeps its settings (created if missing)
+std::string documentsDir();           // the user's Documents folder
+void   openInShell(const std::string& pathOrUrl);   // open a folder in Explorer or a URL in the browser
+bool   restartWith(const std::string& exePath);     // start a program (the updated engine) and return
+
 // text clipboard (ASCII / UTF-8)
 void        setClipboard(const std::string& text);
 std::string getClipboard();
@@ -53,7 +62,8 @@ enum Cursor { CURSOR_ARROW, CURSOR_RESIZE_H, CURSOR_RESIZE_V };
 void   setCursor(Cursor c);   // mouse pointer shape (e.g. while hovering a panel border)
 
 // files: a native "open file" dialog (Windows) and files dropped onto the window
-bool   openFileDialog(std::vector<std::string>& files);   // false if cancelled / not available
+// filter: 0 = models and images (import), 1 = SLC projects and scenes
+bool   openFileDialog(std::vector<std::string>& files, int filter = 0);   // false if cancelled / not available
 bool   takeDroppedFiles(std::vector<std::string>& files); // true if any files were dropped since the last call
 
 } // namespace plat

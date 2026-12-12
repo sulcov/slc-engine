@@ -369,6 +369,20 @@ void Scene::refresh() {
     for (Entity& e : entities) e.live = rootService(e.id) == WORKSPACE;
 }
 
+void Scene::makeBaseplate() {
+    clear();
+    Entity& g = add(Kind::Part, Shape::Cube);
+    g.name = "Baseplate";
+    g.pos = {0, -0.5f, 0};
+    g.scale = {64, 1, 64};
+    g.color = {0.46f, 0.50f, 0.46f};
+    g.checker = 0.5f;
+    Entity& s = add(Kind::Part, Shape::Spawn);
+    s.name = "Player start";
+    s.pos = {0, 0.9f, 0};
+    refresh();
+}
+
 void Scene::makeDefault() {
     clear();
     Entity& g = add(Kind::Part, Shape::Cube);

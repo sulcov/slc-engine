@@ -110,7 +110,9 @@ Double-click a Script in the Explorer to open it in a tab above the viewport. **
 - **SAVE** (`Ctrl+S`) writes `name.slc` into the project folder.
 - **OPEN** loads `name.slc`. Opening can be undone with `Ctrl+Z`.
 - **NEW** replaces the scene with the demo scene (can be undone).
-- The editor opens `scene.slc` on start if it exists.
+- Opening a project from the launcher opens its main scene (usually `main.slc`).
+- Every save also updates the project's picture in the launcher.
+- **< HOME** goes back to the [launcher](launcher.md). If there are unsaved changes, the editor asks whether to save them first. Closing the window asks the same.
 
 See [Scene file format](scene-format.md) for the file contents.
 

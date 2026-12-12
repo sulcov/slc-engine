@@ -1,3 +1,3 @@
 // SLC Engine - version number (keep in sync with CHANGELOG.md)
 #pragma once
-#define SLC_VERSION "0.5.0"
+#define SLC_VERSION "0.6.0"

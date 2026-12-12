@@ -125,6 +125,7 @@ public:
     void    removeTree(int id);              // removes the object and everything inside it
     void    clear();
     void    makeDefault();                   // demo scene for the first launch
+    void    makeBaseplate();                 // an empty world: a floor and a player start
 
     // hierarchy
     std::vector<int> children(int parent) const;     // in order

@@ -7,7 +7,8 @@ This page is for people working on the engine itself.
 SLC Engine is C++17 with OpenGL 3.3 Core. It doesn't use a windowing library, a GL loader, a UI library or a scripting library: those parts are written in the engine, including its own language, SLC. The only third-party code is [stb_image](https://github.com/nothings/stb) (public domain) for decoding PNG, JPG, BMP and TGA images.
 
 ```
-main.cpp ──► Editor ──► Scene (objects, services, save/load)
+main.cpp ──► App ──► Launcher (projects, updates) ──► project, Updater
+              └────► Editor ──► Scene (objects, services, save/load)
                 │          └── assets (OBJ loading, importing)
                 ├── Player (physics)
                 ├── Renderer (shaders, shadows, lights, textures)
@@ -20,7 +21,7 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 
 | File | Responsibility |
 |---|---|
-| `platform.h` | OS abstraction: window, OpenGL context, keyboard and mouse, time, file dialog, dropped files |
+| `platform.h` | OS abstraction: window, OpenGL context, keyboard and mouse, time, file dialog, dropped files, folders (exe, settings, Documents), opening a folder or link, restarting |
 | `platform_win32.cpp` | Win32 + WGL, Raw Input for the mouse, `GetOpenFileNameW`, `WM_DROPFILES` |
 | `platform_linux.cpp` | X11 + GLX (loaded at runtime). Used for development and the automatic test. |
 | `gl.h`, `gl.cpp` | OpenGL loader. Every GL function the engine uses is listed once in the `GL_FUNCS` X-macro. |
@@ -34,8 +35,11 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `script.*` | The SLC language: lexer, parser (syntax tree), tree-walking interpreter, values, built-in functions. Knows nothing about scenes. |
 | `scriptapi.*` | `ScriptRuntime`: runs Scripts in play mode and implements `slc::Host`: object properties and methods, events (`Touched`, `game.Update`), timers, the player |
 | `codeedit.*` | The built-in code editor: highlighting, selection, clipboard, undo, auto-indent, live syntax check |
-| `editor.*` | Editor and play mode: layout, Explorer, Properties, gizmos, selection, undo, context menu, import, HUD |
-| `main.cpp` | Entry point, main loop, `--play` and the `--test` automatic test |
+| `editor.*` | Editor and play mode: layout, Explorer, Properties, gizmos, selection, undo, context menu, import, HUD, the "unsaved changes" prompt and project thumbnails |
+| `project.*` | Project folders: `project.slcproj`, templates, the launcher's project list (`launcher.ini`), BMP writer for thumbnails |
+| `updater.*` | Update check and install: GitHub Releases API over WinHTTP (on a background thread), a small JSON reader, version compare, exe swap |
+| `launcher.*` | The start screen: project cards, new-project dialog, right-click menu, What's New page, update box and banner |
+| `main.cpp` | Entry point, `App` (switches between the launcher and the editor), main loop, `--project`, `--play` and the `--test` automatic test |
 | `version.h` | `SLC_VERSION`. Bumping it publishes a release. |
 
 ## Scene model
@@ -76,7 +80,13 @@ Textures use mode 1 (mesh UVs, for MeshParts) or mode 2 (box mapping in object s
 
 ## Automatic test
 
-`SLCEngine --test <folder>` drives the editor with simulated mouse and keyboard input. It clicks Explorer rows, drags gizmos, uses shortcuts and menus, imports a generated model and texture, saves and reloads, plays, and saves screenshots (`.ppm`) along the way. It prints `[ OK ]` / `[FAIL]` per check and exits with the number of failures. On Linux it runs headless under Xvfb.
+`SLCEngine --test <folder>` drives the editor with simulated mouse and keyboard input. It clicks Explorer rows, drags gizmos, uses shortcuts and menus, imports a generated model and texture, saves and reloads, plays, and saves screenshots (`.ppm`) along the way. Then it switches to the launcher (with its settings in a temporary folder), creates two projects through the dialog, edits one, answers the save prompt, reopens a project by double-clicking its card, fakes an available update, opens What's New, searches and removes a card. It prints `[ OK ]` / `[FAIL]` per check and exits with the number of failures. On Linux it runs headless under Xvfb.
+
+## Launcher and updates
+
+`App` in `main.cpp` owns the `Launcher`, the `Updater` and the `project::Library`. Each frame it runs either `Launcher::frame` or `Editor::frame`, both drawing with the editor's `Renderer`. `Launcher::frame` returns `Action::OpenProject`; then `Editor::openProject` changes the working folder to the project, reloads textures and the panel layout, and loads the main scene. `Editor::requestExit(Home or Quit)` shows the save prompt when `dirty()`; the confirmed exit comes back through `Editor::takeExit()`. Closing the window calls `plat::cancelQuit()` and turns into `requestExit(Quit)`.
+
+The `Updater` runs its network work on one background thread; the UI only reads its atomic state and copies of the strings. Downloads go to `SLCEngine.new.exe`; `install()` renames the running exe (Windows allows renaming, not overwriting, a running exe), moves the new one into place and starts it with `plat::restartWith`. The release on GitHub must contain an asset named exactly `SLCEngine.exe`, which the build workflow uploads.
 
 ## Building
 

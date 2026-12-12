@@ -12,10 +12,13 @@ Grab the latest `SLCEngine.exe` from the [**Releases**](https://github.com/sulco
 
 > Windows may show *"Windows protected your PC"* the first time, because the exe isn't code-signed. Click **More info → Run anyway**.
 
+You only need to download it once: the launcher tells you when a new version is out and updates the engine with one click.
+
 ## Documentation
 
 The full documentation is in [`docs/`](docs/README.md):
 [Getting started](docs/getting-started.md) ·
+[Launcher](docs/launcher.md) ·
 [Editor](docs/editor.md) ·
 [Explorer](docs/explorer.md) ·
 [Object reference](docs/objects.md) ·
@@ -27,6 +30,13 @@ The full documentation is in [`docs/`](docs/README.md):
 [Architecture](docs/architecture.md)
 
 ## Features
+
+### Launcher
+- **Projects**: every game is its own folder. Cards with a picture of the scene, last-edited time, search and a right-click menu.
+- **New projects** from a template: **Baseplate** (empty world) or **Demo** (the sample level).
+- **Open** any project or old scene folder from disk.
+- **Automatic updates**: checks GitHub Releases, downloads the new `SLCEngine.exe` and restarts into it with one click. **What's New** shows the release notes.
+- **< HOME** in the editor returns to the launcher, and the editor asks before throwing away unsaved changes.
 
 ### Editor
 - **Explorer** with a scene tree like Roblox Studio:

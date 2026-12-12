@@ -92,6 +92,10 @@ public:
     // textures loaded from image files (PNG, JPG, BMP, TGA), cached by path
     GLuint texture(const std::string& path);
     void   releaseTextures();
+    void   forgetTexture(const std::string& path);     // reload it next time (the file changed)
+    static bool textureSize(GLuint t, int& w, int& h);
+    // pixels of a window area (y from the top), rows bottom first
+    void   readPixels(int x, int y, int w, int h, int winH, std::vector<unsigned char>& rgb);
 
     // 3D into a window rectangle (x, y = top-left corner in pixels)
     void begin3D(int x, int y, int w, int h, int winH, const Camera& cam, const Light& light);
@@ -106,6 +110,7 @@ public:
     void rect2D(float x, float y, float w, float h, const vec3& color, float alpha = 1.0f);
     void text2D(float x, float y, float size, const char* text, const vec3& color, float alpha = 1.0f);
     static float textWidth(const char* text, float size);
+    void image2D(float x, float y, float w, float h, GLuint tex, int texW, int texH, float alpha = 1.0f);
     void end2D();
 
 private:
@@ -124,7 +129,7 @@ private:
     mat4  lightVP = mat4::identity();
     std::unordered_map<std::string, GLuint> textures;
     GLint uSkyInvVP = -1, uSkyTop = -1, uSkyHorizon = -1, uSkySun = -1, uSkyCam = -1, uSkyDisc = -1;
-    GLint uUiRect = -1, uUiColor = -1;
+    GLint uUiRect = -1, uUiColor = -1, uUiUseTex = -1, uUiUV = -1;
     GLint uLineVP = -1;
 
     mat4   viewProj = mat4::identity();

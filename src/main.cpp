@@ -1,9 +1,14 @@
 // SLC Engine - entry point
-//   SLCEngine.exe                 -> editor (opens scene.slc, otherwise the demo scene)
-//   SLCEngine.exe --play map.slc  -> game only, no editor
+//   SLCEngine.exe                         -> launcher (projects and updates), then the editor
+//   SLCEngine.exe --project "C:\My Game"  -> opens that project in the editor right away
+//   SLCEngine.exe --play map.slc          -> game only, no editor
 #include "platform.h"
 #include "gl.h"
 #include "editor.h"
+#include "launcher.h"
+#include "updater.h"
+#include <filesystem>
+#include <functional>
 #include "version.h"
 #include "assets.h"
 #include <cstdio>
@@ -24,6 +29,88 @@ static bool savePPM(const std::string& path, int w, int h) {
     return true;
 }
 
+// ---------------------------------------------------------------- the app: launcher or editor
+
+struct App {
+    Editor& editor;
+    Updater updater;
+    project::Library library;
+    Launcher launcher;
+    bool inEditor = false;
+    bool quit = false;
+
+    explicit App(Editor& e) : editor(e) {}
+
+    void init(bool checkUpdates) {
+        library.load();
+        launcher.init(&editor.gfx(), &updater, &library);
+        if (checkUpdates && library.autoCheckUpdates) updater.check();
+    }
+
+    // An old (0.5) setup: scene.slc next to the exe. It becomes the first project.
+    void adoptOldScenes() {
+        if (!library.folders.empty()) return;
+        std::error_code ec;
+        std::string dir = plat::exeDir();
+        bool found = false;
+        for (auto it = std::filesystem::directory_iterator(std::filesystem::u8path(dir), ec);
+             !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
+            if (it->path().extension() == ".slc" && it->path().stem() != "test_scene") found = true;
+        if (!found) return;
+        ProjectInfo p;
+        if (project::adopt(dir, p)) {
+            library.add(p.folder);
+            library.save();
+            launcher.refresh();
+        }
+    }
+
+    bool open(const ProjectInfo& p) {
+        if (!editor.openProject(p)) {
+            launcher.notify("CAN'T OPEN " + p.folder);
+            return false;
+        }
+        library.add(p.folder);
+        library.save();
+        inEditor = true;
+        return true;
+    }
+
+    void step(const plat::Input& in, float dt, int w, int h) {
+        if (!inEditor) {
+            if (launcher.frame(in, dt, w, h) == Launcher::Action::OpenProject) open(launcher.chosen);
+            if (launcher.quitAfterUpdate) quit = true;
+        } else {
+            editor.frame(in, dt, w, h);
+            Editor::Exit e = editor.takeExit();
+            if (e == Editor::Exit::Home) {
+                inEditor = false;
+                launcher.refresh();
+                plat::setMouseLocked(false);
+            } else if (e == Editor::Exit::Quit) {
+                quit = true;
+            }
+        }
+    }
+
+    // the window's X button / Alt+F4
+    void closeRequested() {
+        if (inEditor) editor.requestExit(Editor::Exit::Quit);
+        else quit = true;
+    }
+
+    std::string title() const {
+        std::string t = "SLC Engine " SLC_VERSION;
+        if (inEditor) {
+            if (editor.hasProject) t += " - " + editor.project.name;
+            t += " - " + editor.fileName + ".slc";
+            if (editor.dirty()) t += " *";
+            if (editor.playing) t += "  [PLAYING]";
+        }
+        return t;
+    }
+};
+
 // ---------------------------------------------------------------- automatic test (--test folder)
 // Simulates mouse and keyboard, clicks buttons and takes screenshots.
 struct Tester {
@@ -33,6 +120,11 @@ struct Tester {
     plat::Input in{};
     float mx = 0, my = 0;
     int fails = 0;
+    std::function<void(const plat::Input&)> draw;  // empty = the editor
+    void render() {
+        if (draw) draw(in);
+        else ed.frame(in, 1.0f / 60.0f, w, h);
+    }
 
     void frame(int n = 1) {
         for (int i = 0; i < n; ++i) {
@@ -40,7 +132,7 @@ struct Tester {
             plat::pollEvents(dummy);
             in.mouseX = mx;
             in.mouseY = my;
-            ed.frame(in, 1.0f / 60.0f, w, h);
+            render();
             plat::swapBuffers();
             // one-shot events last a single frame
             std::memset(in.pressed, 0, sizeof(in.pressed));
@@ -79,7 +171,7 @@ struct Tester {
         plat::Input dummy;
         plat::pollEvents(dummy);
         in.mouseX = mx; in.mouseY = my;
-        ed.frame(in, 1.0f / 60.0f, w, h);
+        render();
         glFinish();
         savePPM(p, w, h);
         plat::swapBuffers();
@@ -125,8 +217,8 @@ static void writeTestAssets(const std::string& dir) {
     }
 }
 
-static int runTest(Editor& ed, const std::string& dir, int w, int h) {
-    Tester t{ed, dir, w, h};
+static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
+    Tester t{ed, dir, w, h, {}, 0, 0, 0, nullptr};
     auto rect = [&](const std::string& id, UI::Rect& r) {
         bool ok = ed.uiState().rectOf(id, r);
         if (!ok) std::printf("  (no widget %s)\n", id.c_str());
@@ -475,15 +567,171 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     t.check(!ed.playing && ed.scene.entities.size() == beforePlay, "Esc returned to the editor and the scene is intact");
 
     std::remove("test_scene.slc");
+
+    // ---------------- 0.6: launcher, projects, updates
+    std::printf("launcher\n");
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::remove_all(fs::u8path(dir + "/launcher"), ec);
+    fs::create_directories(fs::u8path(dir + "/launcher/config"), ec);
+    app.library.configDir = dir + "/launcher/config";
+    app.library.load();
+    app.library.parentDir = dir + "/launcher/SLC Projects";
+    app.library.save();
+    app.launcher.refresh();
+    app.inEditor = false;
+    t.draw = [&](const plat::Input& in) { app.step(in, 1.0f / 60.0f, w, h); };
+    auto lrect = [&](const std::string& id, UI::Rect& r) {
+        bool ok = (app.inEditor ? ed.uiState() : app.launcher.uiState()).rectOf(id, r);
+        if (!ok) std::printf("  (no widget %s)\n", id.c_str());
+        return ok;
+    };
+    auto lclick = [&](const std::string& id) {
+        UI::Rect r;
+        if (lrect(id, r)) t.click(r.x + r.w * 0.5f, r.y + r.h * 0.5f);
+        t.frame(2);
+    };
+    auto typeName = [&](const char* name) {
+        t.type(std::string(20, '\b').c_str());
+        t.type(name);
+    };
+    t.move(5, 5);
+    t.frame(3);
+    t.check(app.launcher.projects().empty(), "launcher starts with no projects");
+    t.shot("13_launcher_empty");
+
+    lclick("new_project");
+    t.check(app.launcher.newDialogOpen(), "NEW PROJECT opens the dialog");
+    typeName("Crystal Run");
+    lclick("np_t1");
+    t.check(app.launcher.newName == "Crystal Run" && app.launcher.newTemplate == 1, "typed the name and chose the Demo template");
+    t.shot("14_new_project");
+    lclick("np_create");
+    t.frame(3);
+    t.check(app.inEditor && ed.hasProject && ed.project.name == "Crystal Run", "CREATE made the project and opened it");
+    t.check(ed.scene.entities.size() == 14, "the Demo template has the sample level");
+    std::string crystalDir = ed.project.folder;
+    t.check(fs::exists(fs::u8path(crystalDir + "/project.slcproj")) && fs::exists(fs::u8path(crystalDir + "/main.slc")),
+            "the project folder has project.slcproj and main.slc");
+    t.check(fs::exists(fs::u8path(crystalDir + "/thumbnail.bmp")), "a thumbnail was made for the launcher");
+    ed.addObject(Kind::Part, Shape::Sphere);
+    t.frame(3);
+    t.shot("15_project_editor");
+    t.check(ed.dirty(), "the new sphere is an unsaved change");
+    lclick("home");
+    t.check(ed.savePromptOpen() && app.inEditor, "HOME asks to save the changes first");
+    t.shot("16_save_prompt");
+    lclick("sp_save");
+    t.frame(3);
+    t.check(!app.inEditor, "SAVE saved and went back to the launcher");
+    {
+        Scene check;
+        check.load(crystalDir + "/main.slc");
+        t.check(check.entities.size() == 15, "the saved scene has the new sphere");
+    }
+
+    lclick("new_project");
+    typeName("Obby Tower");
+    lclick("np_t0");
+    lclick("np_create");
+    t.frame(3);
+    t.check(app.inEditor && ed.scene.entities.size() == 2, "Baseplate template: a floor and a player start");
+    t.check(!ed.dirty(), "a new project has no unsaved changes");
+    lclick("home");
+    t.check(!app.inEditor && !ed.savePromptOpen(), "HOME without changes goes straight back");
+    t.check(app.launcher.projects().size() == 2, "the launcher lists both projects");
+    t.check(app.launcher.projects()[0].name == "Obby Tower", "the newest opened project comes first");
+
+    // an old 0.5 folder (just .slc files) can be opened as a project
+    {
+        fs::create_directories(fs::u8path(dir + "/launcher/Old Game"), ec);
+        Scene old;
+        old.makeDefault();
+        old.save(dir + "/launcher/Old Game/scene.slc");
+        ProjectInfo info;
+        t.check(project::adopt(dir + "/launcher/Old Game", info) && info.mainScene == "scene", "an old folder becomes a project");
+        app.library.add(info.folder);
+        app.library.save();
+        app.launcher.refresh();
+    }
+    app.updater.fake("0.7.0", "## The next update\n\n### Added\n- **Something** new and `useful` for your games.\n- A longer line that goes on and on to show that the notes wrap nicely when they are too long for one line on the screen.\n\n### Fixed\n- A bug.\n");
+    t.frame(3);
+    t.check(app.updater.state() == Updater::State::Available, "a newer version shows as available");
+    t.shot("17_launcher_update");
+
+    // reopen a project from its card (double-click)
+    UI::Rect card;
+    int crystalCard = 0;
+    for (size_t i = 0; i < app.launcher.projects().size(); ++i)
+        if (app.launcher.projects()[i].name == "Crystal Run") crystalCard = (int)i;
+    if (lrect("card" + std::to_string(crystalCard), card)) {
+        t.click(card.x + card.w * 0.5f, card.y + card.h * 0.4f);
+        t.click(card.x + card.w * 0.5f, card.y + card.h * 0.4f);
+    }
+    t.frame(3);
+    t.check(app.inEditor && ed.project.name == "Crystal Run" && ed.scene.entities.size() == 15, "double-click reopened Crystal Run with its changes");
+    lclick("home");
+
+    lclick("nav_news");
+    t.check(app.launcher.page == Launcher::Page::WhatsNew, "WHAT'S NEW page");
+    t.shot("18_whats_new");
+    lclick("nav_projects");
+
+    // search
+    {
+        UI::Rect sr;
+        if (lrect("search", sr)) t.click(sr.x + 10, sr.y + sr.h * 0.5f);
+        t.type("obby");
+        t.key(plat::KEY_ENTER);
+        t.frame(2);
+        t.check(app.launcher.search == "obby", "typed into the search field");
+        t.shot("19_search");
+        if (lrect("search", sr)) t.click(sr.x + 10, sr.y + sr.h * 0.5f);
+        t.type(std::string(10, '\b').c_str());
+        t.key(plat::KEY_ENTER);
+    }
+
+    // right-click menu: remove from list
+    if (lrect("card2", card)) {
+        t.move(card.x + card.w * 0.5f, card.y + card.h * 0.5f);
+        t.in.mouseDown[1] = true; t.in.mousePressed[1] = true; t.frame();
+        t.in.mouseDown[1] = false; t.in.mouseReleased[1] = true; t.frame();
+    }
+    t.check(app.launcher.menuOpen(), "right-click opens the project menu");
+    t.shot("20_project_menu");
+    size_t listBefore = app.launcher.projects().size();
+    lclick("pm_REMOVE FROM LIST");
+    t.check(app.launcher.projects().size() == listBefore - 1, "REMOVE FROM LIST removed it");
+    t.check(fs::exists(fs::u8path(crystalDir)), "...but the files are still there");
+    t.frame(2);
+    t.shot("21_launcher");
+
+    // the updater reads GitHub's answer
+    {
+        std::string json = "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://x\",\"body\":\"Hi\\n- a \\u2014 b\",\"assets\":[{\"name\":\"README.md\",\"size\":5,\"browser_download_url\":\"https://a\"},{\"name\":\"SLCEngine.exe\",\"size\":1234,\"browser_download_url\":\"https://b/SLCEngine.exe\"}]}";
+        std::string tag, notes, page, url;
+        long long size = 0;
+        Updater::parseRelease(json, tag, notes, page, url, size);
+        t.check(tag == "v1.2.3" && url == "https://b/SLCEngine.exe" && size == 1234 && notes == "Hi\n- a - b", "release JSON is read correctly");
+        t.check(Updater::compareVersions("0.10.0", "0.9.9") > 0 && Updater::compareVersions("v0.6.0", "0.6.0") == 0, "versions compare as numbers");
+    }
+    t.draw = nullptr;
+
     std::printf("Test finished: %d failures\n", t.fails);
     return t.fails;
 }
 
 int main(int argc, char** argv) {
-    std::string playFile, testDir;
+    std::string playFile, testDir, projectArg;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--play") && i + 1 < argc) playFile = argv[++i];
         else if (!std::strcmp(argv[i], "--test") && i + 1 < argc) testDir = argv[++i];
+        else if (!std::strcmp(argv[i], "--project") && i + 1 < argc) projectArg = argv[++i];
+    }
+    Updater::cleanup();  // the old exe from an update
+    if (!testDir.empty()) {
+        std::error_code ec;
+        testDir = std::filesystem::absolute(std::filesystem::u8path(testDir), ec).u8string();
     }
 
     bool test = !testDir.empty();
@@ -499,9 +747,11 @@ int main(int argc, char** argv) {
 
     Editor editor;
     if (!editor.init()) return 1;
+    App app(editor);
 
     if (test) {
-        int r = runTest(editor, testDir, 1600, 900);
+        app.init(false);
+        int r = runTest(editor, app, testDir, 1600, 900);
         editor.shutdown();
         plat::destroyWindow();
         return r;
@@ -516,13 +766,26 @@ int main(int argc, char** argv) {
         if (!editor.scene.load(f + ".slc")) editor.scene.makeDefault();
         editor.startPlay();
     } else {
-        editor.loadOrDefault();
+        app.init(true);
+        app.adoptOldScenes();
+        if (!projectArg.empty()) {
+            ProjectInfo p;
+            std::error_code ec;
+            std::filesystem::path pp = std::filesystem::u8path(projectArg);
+            if (pp.filename() == project::FILE_NAME) pp = pp.parent_path();
+            if (project::adopt(std::filesystem::absolute(pp, ec).u8string(), p)) app.open(p);
+        }
     }
 
     double last = plat::timeSeconds();
     plat::Input in;
     std::string lastTitle;
-    while (plat::pollEvents(in)) {
+    while (!app.quit) {
+        if (!plat::pollEvents(in)) {
+            plat::cancelQuit();
+            if (!playFile.empty()) break;
+            app.closeRequested();
+        }
         double now = plat::timeSeconds();
         float dt = (float)(now - last);
         last = now;
@@ -531,10 +794,13 @@ int main(int argc, char** argv) {
 
         int w, h;
         plat::getSize(w, h);
-        if (w > 0 && h > 0) editor.frame(in, dt, w, h);
+        if (w > 0 && h > 0) {
+            if (!playFile.empty()) editor.frame(in, dt, w, h);
+            else app.step(in, dt, w, h);
+        }
         plat::swapBuffers();
 
-        std::string title = "SLC Engine " SLC_VERSION " - " + editor.fileName + ".slc" + (editor.playing ? "  [PLAYING]" : "");
+        std::string title = playFile.empty() ? app.title() : std::string("SLC Engine " SLC_VERSION " - ") + editor.fileName + ".slc";
         if (title != lastTitle) { plat::setTitle(title.c_str()); lastTitle = title; }
     }
 

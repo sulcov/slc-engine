@@ -8,6 +8,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.6.0] - 2026-12-12
+
+The launcher update: a start screen for all your games, and an engine that updates itself. 🚀
+
+### ✨ Added
+- **Launcher**, the new start screen of `SLCEngine.exe`:
+  - **Project cards** with a picture of the scene, the name and when it was last edited (`TODAY 17:30`, `YESTERDAY`, `3 DAYS AGO`…). The most recent project comes first.
+  - **Search** projects by name.
+  - **Right-click menu**: Open, Show in folder, Remove from list (the files stay on disk).
+  - Double-click a card to open the project.
+- **Projects**: every game is its own folder in `Documents\SLC Projects` with a `project.slcproj` file, its scenes, its `assets/` and its own panel layout. Several games can be in progress at the same time and you can come back to any of them.
+- **+ NEW PROJECT** with two templates: **Baseplate** (a large floor and a player start) and **Demo** (the sample level with the Welcome script).
+- **OPEN...** opens any project or `.slc` scene from disk. Folders from older versions become projects automatically.
+- **Automatic updates**: the launcher checks [GitHub Releases](https://github.com/sulcov/slc-engine/releases) at start, shows a banner when a newer version is out, downloads it with a progress bar, checks the download, swaps the exe and restarts into the new version. The old exe is cleaned up on the next start.
+- **What's New** page with the release notes of the newest version and a link to the release page.
+- **< HOME** button in the editor to return to the launcher.
+- **"Unsaved changes" prompt** (Save / Don't save / Cancel) when going home or closing the window with unsaved changes. It used to close without asking.
+- **Thumbnails**: every save takes a 320×180 picture of the scene, drawn like the game (no grid or gizmos), for the project card.
+- The window title shows the project name and `*` for unsaved changes.
+- `--project <folder>` command-line option opens a project straight in the editor.
+- New documentation page: [Launcher, projects and updates](docs/launcher.md).
+
+### 🔄 Changed
+- `SLCEngine.exe` starts in the launcher instead of opening `scene.slc` next to the exe. The first time 0.6 starts, scenes found next to the exe become your first project, so nothing is lost.
+- Scenes, assets and textures are now relative to the open project's folder.
+- The automatic test also covers the launcher, projects, the save prompt and the update check (85 checks in total).
+
 ## [0.5.0] - 2026-12-12
 
 The scripting update: **SLC**, a programming language made for the engine, with a code editor built in. 📜
@@ -123,7 +150,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.6.0
 [0.5.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.5.0
 [0.4.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.3.0

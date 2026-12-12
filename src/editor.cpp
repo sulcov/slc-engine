@@ -1,10 +1,12 @@
 #include "editor.h"
 #include "assets.h"
 #include "script.h"
+#include "version.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 
 static const float DEG = PI / 180.0f;
 
@@ -113,7 +115,15 @@ void Editor::loadOrDefault() {
 bool Editor::saveScene() {
     if (fileName.empty()) fileName = "scene";
     bool ok = scene.save(fileName + ".slc");
-    if (ok) savedState = scene.serialize();
+    if (ok) {
+        savedState = scene.serialize();
+        if (hasProject) {
+            project.engine = SLC_VERSION;
+            project.opened = project::now();
+            project::write(project);
+            thumbPending = true;  // a fresh picture for the launcher, made after this frame's update
+        }
+    }
     status(ok ? "SAVED: " + fileName + ".slc" : "ERROR: CANNOT SAVE " + fileName + ".slc");
     return ok;
 }
@@ -136,6 +146,124 @@ bool Editor::loadScene() {
 void Editor::status(const std::string& msg) {
     statusMsg = msg;
     statusTime = 4.0f;
+}
+
+// ---------------------------------------------------------------- projects
+
+bool Editor::openProject(const ProjectInfo& p) {
+    if (playing) stopPlay();
+    std::error_code ec;
+    std::filesystem::current_path(std::filesystem::u8path(p.folder), ec);
+    if (ec) return false;
+    project = p;
+    project.opened = project::now();
+    project::write(project);
+    hasProject = true;
+    fileName = p.mainScene.empty() ? "main" : p.mainScene;
+    closeScript();
+    output.clear();
+    menu.open = false;
+    collapsed.clear();
+    explorerScroll = propScroll = 0;
+    edCam.pos = {10, 7.5f, 15};
+    edCam.yaw = -0.55f;
+    edCam.pitch = -0.38f;
+    askExit = doneExit = Exit::None;
+    renderer.releaseTextures();  // textures are relative to the project folder
+    assets::releaseGpu();
+    textureList = assets::listTextures();
+    loadLayout();
+    loadOrDefault();
+    if (savedState.empty()) saveScene();  // no scene file yet: save the new one so the project is complete
+    std::error_code tec;
+    if (!std::filesystem::exists(std::filesystem::u8path(project::thumbnailPath(project.folder)), tec))
+        thumbPending = true;  // the launcher shows this picture
+    status("OPENED PROJECT: " + project.name);
+    return true;
+}
+
+bool Editor::dirty() const {
+    if (playing) return playBackup.serialize() != savedState;
+    return scene.serialize() != savedState;
+}
+
+void Editor::requestExit(Exit e) {
+    if (e == Exit::None) return;
+    if (playing) stopPlay();
+    if (!dirty()) { doneExit = e; return; }
+    askExit = e;
+    menu.open = false;
+}
+
+Editor::Exit Editor::takeExit() {
+    Exit e = doneExit;
+    doneExit = Exit::None;
+    return e;
+}
+
+void Editor::drawSavePrompt() {
+    float s = ui.s;
+    ui.rect(0, 0, (float)winW, (float)winH, {0, 0, 0}, 0.55f);
+    float w = 236 * s, h = 70 * s;
+    float x = (winW - w) * 0.5f, y = (winH - h) * 0.5f;
+    ui.rect(x, y, w, h, theme::bg);
+    ui.outline(x, y, w, h, theme::header, s);
+    ui.rect(x, y, w, ui.rowH(), theme::header);
+    ui.label(x + ui.pad(), y + (ui.rowH() - ui.textH()) * 0.5f, "UNSAVED CHANGES", theme::text);
+    std::string q = "Save changes to " + fileName + ".slc?";
+    ui.label(x + 8 * s, y + ui.rowH() + 9 * s, q.c_str(), theme::text);
+    ui.label(x + 8 * s, y + ui.rowH() + 20 * s, "If you don't, they will be lost.", theme::dim);
+    float bh = 14 * s, by = y + h - bh - 7 * s;
+    float bw = 64 * s;
+    float bx = x + w - 3 * (bw + 4 * s) - 4 * s;
+    bool save = ui.button("sp_save", bx, by, bw, bh, "SAVE", true, &theme::accent);
+    bool drop = ui.button("sp_dont", bx + bw + 4 * s, by, bw, bh, "DON'T SAVE");
+    bool cancel = ui.button("sp_cancel", bx + 2 * (bw + 4 * s), by, bw, bh, "CANCEL");
+    if (ui.in && ui.in->pressed[plat::KEY_ESC]) cancel = true;
+    if (ui.in && ui.in->pressed[plat::KEY_ENTER] && !ui.wantsKeyboard()) save = true;
+    if (save) {
+        if (saveScene()) { doneExit = askExit; askExit = Exit::None; }
+    } else if (drop) {
+        savedState = scene.serialize();  // nothing to ask about any more
+        doneExit = askExit;
+        askExit = Exit::None;
+    } else if (cancel) {
+        askExit = Exit::None;
+    }
+}
+
+// A small picture of the scene for the launcher (thumbnail.bmp, 320x180), seen like the game.
+void Editor::captureThumbnail(const Light& light) {
+    thumbPending = false;
+    if (!hasProject || vw < 16 || vh < 16) return;
+    renderer.clear(winW, winH, theme::bgDark);
+    drawScene(edCam, light, false);
+    std::vector<unsigned char> px;
+    renderer.readPixels(vx, vy, vw, vh, winH, px);
+    const int TW = 320, TH = 180;
+    // crop the viewport to 16:9 around its center, then average into the small picture
+    float srcW = (float)vw, srcH = (float)vh;
+    if (srcW / srcH > 16.0f / 9.0f) srcW = srcH * 16.0f / 9.0f; else srcH = srcW * 9.0f / 16.0f;
+    float ox = (vw - srcW) * 0.5f, oy = (vh - srcH) * 0.5f;
+    std::vector<unsigned char> out((size_t)TW * TH * 3);
+    for (int ty = 0; ty < TH; ++ty)
+        for (int tx = 0; tx < TW; ++tx) {
+            int x0 = (int)(ox + tx * srcW / TW), x1 = (int)(ox + (tx + 1) * srcW / TW);
+            int y0 = (int)(oy + ty * srcH / TH), y1 = (int)(oy + (ty + 1) * srcH / TH);
+            if (x1 <= x0) x1 = x0 + 1;
+            if (y1 <= y0) y1 = y0 + 1;
+            unsigned sum[3] = {0, 0, 0}, n = 0;
+            for (int yy = y0; yy < y1 && yy < vh; ++yy)
+                for (int xx = x0; xx < x1 && xx < vw; ++xx) {
+                    const unsigned char* p = &px[((size_t)yy * vw + xx) * 3];
+                    sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2];
+                    ++n;
+                }
+            if (!n) n = 1;
+            for (int c = 0; c < 3; ++c) out[((size_t)ty * TW + tx) * 3 + c] = (unsigned char)(sum[c] / n);
+        }
+    std::string path = project::thumbnailPath(project.folder);
+    project::writeBMP(path, TW, TH, out);
 }
 
 void Editor::layout() {
@@ -289,12 +417,13 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         if (in.pressed[plat::KEY_ESC]) { menu.open = false; in.pressed[plat::KEY_ESC] = false; }
     }
 
-    if (!playing) handleSplitters(in);
+    bool modal = askExit != Exit::None;
+    if (!playing && !modal) handleSplitters(in);
     else plat::setCursor(plat::CURSOR_ARROW);
 
     scene.refresh();
     if (playing) playUpdate(in, dt);
-    else editorUpdate(in, dt);
+    else if (!modal) editorUpdate(in, dt);
     scene.refresh();
 
     // the open script must still exist; outside changes (undo) update the editor
@@ -304,9 +433,10 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         else if (!code.focused && se->source != code.text()) code.setText(se->source);
     }
 
-    renderer.clear(winW, winH, theme::bgDark);
     Light light = makeLight(scene.lighting);
     light.points = scene.pointLights();
+    if (thumbPending && !playing) captureThumbnail(light);
+    renderer.clear(winW, winH, theme::bgDark);
     if (playing) {
         light.flashlight = flashlight;
         drawScene(playCam, light, false);
@@ -1017,6 +1147,7 @@ void Editor::drawGizmo() {
 void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
     if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
+    if (askExit != Exit::None) ui.setBlock(0, 0, (float)winW, (float)winH);
     drawTopBar();
     drawLeftPanel(in);
     drawExplorer(in, winW - rightW, topH, rightW, expH);
@@ -1047,6 +1178,7 @@ void Editor::drawUI(const plat::Input& in) {
     if (showCode && code.isOpen()) {
         ui.clearBlock();
         if (menu.open) drawMenu(in);
+        if (askExit != Exit::None) drawSavePrompt();
         ui.end();
         return;
     }
@@ -1062,6 +1194,7 @@ void Editor::drawUI(const plat::Input& in) {
     }
     ui.clearBlock();
     if (menu.open) drawMenu(in);
+    if (askExit != Exit::None) drawSavePrompt();
     ui.end();
 }
 
@@ -1082,6 +1215,7 @@ void Editor::drawTopBar() {
         x += w + 2 * s;
         return r;
     };
+    if (hasProject && btn("home", "< HOME")) requestExit(Exit::Home);
     if (btn("new", "NEW")) {
         scene.makeDefault();
         selection.clear();
