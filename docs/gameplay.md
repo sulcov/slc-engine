@@ -14,6 +14,8 @@ Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. A
 | `F` | Flashlight on / off |
 | `R` | Restart: back to the start, crystals reset |
 | hold `Alt` | Free the mouse to click GUI buttons. See [GUI](gui.md#clicking-buttons-in-the-game). |
+
+Scripts can react to any key and mouse button with [Controls](controls.md), and use F and R themselves with `Controls.DefaultKeys = false`.
 | `Esc` | Back to the editor (or quit, in standalone mode) |
 
 If the window loses focus, the mouse is released. Click to continue.

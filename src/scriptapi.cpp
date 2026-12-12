@@ -1,4 +1,7 @@
 #include "scriptapi.h"
+#include "vfx.h"
+#include "json.h"
+#include <cctype>
 #include "physics.h"
 #include "sounds.h"
 #include "audio.h"
@@ -47,13 +50,56 @@ static const char* classOf(Kind k) {
         case Kind::TextLabel:  return "TextLabel";
         case Kind::TextButton: return "TextButton";
         case Kind::ImageLabel: return "ImageLabel";
+        case Kind::Effect:   return "Effect";
         default:             return "?";
     }
+}
+
+const char* keyName(int k) {
+    static char letter[2];
+    if (k >= plat::KEY_A && k <= plat::KEY_Z) { letter[0] = (char)('A' + (k - plat::KEY_A)); letter[1] = 0; return letter; }
+    if (k >= plat::KEY_0 && k <= plat::KEY_9) { letter[0] = (char)('0' + (k - plat::KEY_0)); letter[1] = 0; return letter; }
+    switch (k) {
+        case plat::KEY_SPACE: return "Space";
+        case plat::KEY_SHIFT: return "Shift";
+        case plat::KEY_CTRL: return "Ctrl";
+        case plat::KEY_ALT: return "Alt";
+        case plat::KEY_ENTER: return "Enter";
+        case plat::KEY_BACKSPACE: return "Backspace";
+        case plat::KEY_DELETE: return "Delete";
+        case plat::KEY_TAB: return "Tab";
+        case plat::KEY_LEFT: return "Left";
+        case plat::KEY_RIGHT: return "Right";
+        case plat::KEY_UP: return "Up";
+        case plat::KEY_DOWN: return "Down";
+        case plat::KEY_HOME: return "Home";
+        case plat::KEY_END: return "End";
+        default: return "";
+    }
+}
+
+int keyFromName(const std::string& name) {
+    auto low = [](std::string t) { for (char& c : t) c = (char)std::tolower((unsigned char)c); return t; };
+    std::string n = low(name);
+    for (int k = 0; k < plat::KEY_COUNT; ++k) {
+        const char* kn = keyName(k);
+        if (*kn) { std::string a = low(kn); if (a == n) return k; }
+    }
+    return -1;
+}
+
+static int mouseFromName(const std::string& n) {
+    if (n == "Left") return plat::MOUSE_LEFT;
+    if (n == "Right") return plat::MOUSE_RIGHT;
+    if (n == "Middle") return plat::MOUSE_MIDDLE;
+    return -1;
 }
 
 std::string ScriptRuntime::className(int id) const {
     if (id == GAME_ID) return "Game";
     if (id == PLAYER_ID) return "Player";
+    if (id == CONTROLS_ID) return "Controls";
+    if (id == DATASAVE_ID) return "DataSave";
     if (isService(id)) return serviceName(id);
     const Entity* e = ctx.scene ? ctx.scene->find(id) : nullptr;
     return e ? classOf(e->kind) : "?";
@@ -62,6 +108,8 @@ std::string ScriptRuntime::className(int id) const {
 std::string ScriptRuntime::objectName(int id) {
     if (id == GAME_ID) return "game";
     if (id == PLAYER_ID) return "Player";
+    if (id == CONTROLS_ID) return "Controls";
+    if (id == DATASAVE_ID) return "DataSave";
     if (isService(id)) return serviceName(id);
     const Entity* e = ctx.scene->find(id);
     return e ? e->name : "(destroyed object)";
@@ -172,6 +220,67 @@ void ScriptRuntime::fire(int owner, const char* event, const std::vector<Value>&
 void ScriptRuntime::touched(int partId) { fire(partId, "Touched", {Value::object(PLAYER_ID)}); }
 void ScriptRuntime::clicked(int buttonId) { fire(buttonId, "Clicked", {}); }
 void ScriptRuntime::soundEnded(int soundId) { fire(soundId, "Ended", {}); }
+void ScriptRuntime::controlEvent(const char* event, const Value& arg) { fire(CONTROLS_ID, event, {arg}); }
+
+// ---------------------------------------------------------------- DataSave values
+
+static json::Value toJson(Interp& in, const Value& v, int line, int depth = 0) {
+    if (depth > 50) in.error("DataSave: the value is nested too deeply", line);
+    switch (v.t) {
+        case Type::Nil: return json::Value();
+        case Type::Bool: return json::Value(v.b);
+        case Type::Number: return json::Value(v.n);
+        case Type::String: return json::Value(v.s);
+        case Type::List: {
+            json::Value a = json::Value::array();
+            for (const Value& x : *v.list) a.push(toJson(in, x, line, depth + 1));
+            return a;
+        }
+        case Type::Map: {
+            json::Value o = json::Value::object();
+            for (const auto& kv : *v.map) o[kv.first] = toJson(in, kv.second, line, depth + 1);
+            return o;
+        }
+        case Type::Vector:
+        case Type::Color: {
+            json::Value o = json::Value::object();
+            json::Value a = json::Value::array();
+            a.push(v.v.x); a.push(v.v.y); a.push(v.v.z);
+            o[v.t == Type::Vector ? "$vector" : "$color"] = a;
+            return o;
+        }
+        default:
+            in.error(std::string("DataSave can keep numbers, text, true/false, lists, maps, vectors and colors - not ") +
+                     slc::typeName(v.t) + " (save its Name or Position instead)", line);
+    }
+}
+
+static Value fromJson(const json::Value& j) {
+    switch (j.type) {
+        case json::Value::Type::Null: return Value();
+        case json::Value::Type::Bool: return Value::boolean(j.b);
+        case json::Value::Type::Number: return Value::number(j.n);
+        case json::Value::Type::String: return Value::string(j.s);
+        case json::Value::Type::Array: {
+            Value l = Value::newList();
+            for (const json::Value& x : j.arr) l.list->push_back(fromJson(x));
+            return l;
+        }
+        case json::Value::Type::Object: {
+            for (const char* tag : {"$vector", "$color"}) {
+                const json::Value* a = j.find(tag);
+                if (a && j.size() == 1 && a->isArray() && a->arr.size() == 3) {
+                    vec3 v{(float)a->arr[0].num(), (float)a->arr[1].num(), (float)a->arr[2].num()};
+                    return tag[1] == 'v' ? Value::vector(v) : Value::color(v);
+                }
+            }
+            Value m = Value::newMap();
+            for (const auto& kv : j.obj) (*m.map)[kv.first] = fromJson(kv.second);
+            return m;
+        }
+    }
+    return Value();
+}
 
 void ScriptRuntime::output(const std::string& t, bool error) {
     if (ctx.output) ctx.output(t, error);
@@ -183,6 +292,8 @@ void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
     in.setGlobal("game", Value::object(GAME_ID));
     in.setGlobal("workspace", Value::object(WORKSPACE));
     in.setGlobal("gui", Value::object(GUI_SERVICE));
+    in.setGlobal("Controls", Value::object(CONTROLS_ID));
+    in.setGlobal("DataSave", Value::object(DATASAVE_ID));
     in.setGlobal("script", Value::object(scriptId));
     in.setGlobal("after", Value::nativeFn("after", [this](Interp& in, std::vector<Value>& a, int line) {
         if (a.size() < 2 || a[1].t != Type::Function) in.error("use: after(seconds, function() ... end)", line);
@@ -210,12 +321,12 @@ void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
     }));
     in.setGlobal("time", Value::nativeFn("time", [this](Interp&, std::vector<Value>&, int) { return Value::number(time); }));
     in.setGlobal("new", Value::nativeFn("new", [this](Interp& in, std::vector<Value>& a, int line) {
-        const char* classes = "Part, Light, Model, Folder, Sound, Frame, TextLabel, TextButton, ImageLabel";
+        const char* classes = "Part, Light, Model, Folder, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect";
         if (a.empty()) in.error(std::string("use: new(\"Part\") - classes: ") + classes, line);
         std::string cls = text(in, a[0], "the class name", line);
         Kind k = Kind::Count;
         for (Kind c : {Kind::Part, Kind::Light, Kind::Model, Kind::Folder, Kind::Sound, Kind::Frame, Kind::TextLabel,
-                       Kind::TextButton, Kind::ImageLabel})
+                       Kind::TextButton, Kind::ImageLabel, Kind::Effect})
             if (cls == classOf(c)) k = c;
         if (k == Kind::Count) in.error("new() can create " + std::string(classes) + ", not '" + cls + "'", line);
         Entity& e = ctx.scene->add(k, Shape::Cube, NO_PARENT);
@@ -244,7 +355,7 @@ void ScriptRuntime::prepareNew(int rootId) {
 // ---------------------------------------------------------------- objects
 
 void ScriptRuntime::checkAlive(Interp& in, int id, int line) {
-    if (id == GAME_ID || id == PLAYER_ID || isService(id)) return;
+    if (id == GAME_ID || id == PLAYER_ID || id == CONTROLS_ID || id == DATASAVE_ID || isService(id)) return;
     if (!ctx.scene->find(id)) in.error("this object was destroyed", line);
 }
 
@@ -317,10 +428,32 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Lighting") return Value::object(LIGHTING);
         if (n == "GameStorage") return Value::object(GAMESTORAGE);
         if (n == "GUI") return Value::object(GUI_SERVICE);
+        if (n == "Controls") return Value::object(CONTROLS_ID);
+        if (n == "DataSave") return Value::object(DATASAVE_ID);
         if (n == "Player") return Value::object(PLAYER_ID);
         if (n == "Update") return Value::event(GAME_ID, "Update");
         if (n == "Time") return Value::number(time);
-        in.error("'" + n + "' is not part of game (try Workspace, Lighting, GameStorage, GUI, Player, Update, Time)", line);
+        in.error("'" + n + "' is not part of game (try Workspace, Lighting, GameStorage, GUI, Player, Controls, DataSave, Update, Time)", line);
+    }
+    if (id == CONTROLS_ID) {
+        static ControlsState none;
+        const ControlsState& c = ctx.controls ? *ctx.controls : none;
+        if (n == "KeyPress" || n == "KeyRelease" || n == "MousePress" || n == "MouseRelease" || n == "Scroll")
+            return Value::event(CONTROLS_ID, n);
+        if (n == "MousePosition") return Value::vector(c.mousePos);
+        if (n == "MouseMove") return Value::vector(c.mouseMove);
+        if (n == "Target") return c.target && ctx.scene->find(c.target) ? Value::object(c.target) : Value();
+        if (n == "TargetPoint") return c.target ? Value::vector(c.targetPoint) : Value();
+        if (n == "TargetDistance") return c.target ? Value::number(c.targetDist) : Value();
+        if (n == "DefaultKeys") return Value::boolean(c.defaultKeys);
+        if (n == "Name" || n == "ClassName") return Value::string("Controls");
+        in.error("'" + n + "' is not part of Controls (try KeyPress, KeyRelease, MousePress, MouseRelease, Scroll, "
+                 "MousePosition, MouseMove, Target, TargetPoint, TargetDistance, DefaultKeys, :IsDown(key))", line);
+    }
+    if (id == DATASAVE_ID) {
+        if (n == "Count") return Value::number(ctx.dataSave ? (double)ctx.dataSave->size() : 0);
+        if (n == "Name" || n == "ClassName") return Value::string("DataSave");
+        in.error("'" + n + "' is not part of DataSave (use DataSave:Get(\"key\") and DataSave:Set(\"key\", value))", line);
     }
     if (id == PLAYER_ID) {
         Player& p = *ctx.player;
@@ -394,6 +527,30 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "TimeLength") return Value::number(audio::length(e.audio));
         if (n == "Ended") return Value::event(id, "Ended");
     }
+    if (e.kind == Kind::Effect) {
+        if (n == "Enabled") return Value::boolean(e.visible);
+        if (n == "Rate") return Value::number(e.rate);
+        if (n == "Burst") return Value::number(e.burst);
+        if (n == "LifeMin") return Value::number(e.lifeMin);
+        if (n == "LifeMax") return Value::number(e.lifeMax);
+        if (n == "SpeedMin") return Value::number(e.speedMin);
+        if (n == "SpeedMax") return Value::number(e.speedMax);
+        if (n == "Spread") return Value::number(e.spread);
+        if (n == "Direction") return Value::vector(e.dir);
+        if (n == "Gravity") return Value::number(e.fxGravity);
+        if (n == "Drag") return Value::number(e.drag);
+        if (n == "StartSize") return Value::number(e.sizeStart);
+        if (n == "EndSize") return Value::number(e.sizeEnd);
+        if (n == "StartColor") return Value::color(e.color);
+        if (n == "EndColor") return Value::color(e.colorEnd);
+        if (n == "StartOpacity") return Value::number(e.alphaStart);
+        if (n == "EndOpacity") return Value::number(e.alphaEnd);
+        if (n == "Look") return Value::string(e.look == 1 ? "Square" : e.look == 2 ? "Spark" : "Soft");
+        if (n == "Glow") return Value::boolean(e.glow);
+        if (n == "Area") return Value::vector(e.area);
+        if (n == "Limit") return Value::number(e.limit);
+        if (n == "Count") return Value::number(vfx::count(id));
+    }
     if (e.isGui()) {
         if (n == "Visible") return Value::boolean(e.visible);
         if (n == "Position") return Value::vector({e.gpos.ox, e.gpos.oy, 0});
@@ -451,6 +608,11 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
 
 void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Value& v, int line) {
     if (id == GAME_ID) in.error("game can't be changed (" + n + ")", line);
+    if (id == CONTROLS_ID) {
+        if (n == "DefaultKeys") { if (ctx.controls) ctx.controls->defaultKeys = boolean(in, v, n, line); return; }
+        in.error("Controls." + n + " can't be set (only DefaultKeys can)", line);
+    }
+    if (id == DATASAVE_ID) in.error("use DataSave:Set(\"" + n + "\", value) to save something", line);
     if (id == PLAYER_ID) {
         Player& p = *ctx.player;
         if (n == "Position") { p.pos = vector(in, v, n, line); p.vel = {}; return; }
@@ -541,6 +703,45 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "Playing") { if (boolean(in, v, n, line)) sounds::resume(e); else sounds::pause(e); return; }
         if (n == "TimePosition") { sounds::setPosition(e, (float)num(in, v, n, line)); return; }
     }
+    if (e.kind == Kind::Effect) {
+        auto f = [&]() { return (float)num(in, v, n, line); };
+        if (n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
+        if (n == "Rate") { e.rate = std::max(0.0f, f()); return; }
+        if (n == "Burst") { e.burst = std::max(0, std::min(5000, (int)f())); return; }
+        if (n == "LifeMin") { e.lifeMin = std::max(0.05f, f()); return; }
+        if (n == "LifeMax") { e.lifeMax = std::max(0.05f, f()); return; }
+        if (n == "SpeedMin") { e.speedMin = f(); return; }
+        if (n == "SpeedMax") { e.speedMax = f(); return; }
+        if (n == "Spread") { e.spread = std::max(0.0f, std::min(180.0f, f())); return; }
+        if (n == "Direction") { e.dir = vector(in, v, n, line); return; }
+        if (n == "Gravity") { e.fxGravity = f(); return; }
+        if (n == "Drag") { e.drag = std::max(0.0f, f()); return; }
+        if (n == "StartSize") { e.sizeStart = std::max(0.0f, f()); return; }
+        if (n == "EndSize") { e.sizeEnd = std::max(0.0f, f()); return; }
+        if (n == "StartColor" || n == "Color") { e.color = color(in, v, n, line); return; }
+        if (n == "EndColor") { e.colorEnd = color(in, v, n, line); return; }
+        if (n == "StartOpacity") { e.alphaStart = std::max(0.0f, std::min(1.0f, f())); return; }
+        if (n == "EndOpacity") { e.alphaEnd = std::max(0.0f, std::min(1.0f, f())); return; }
+        if (n == "Look") {
+            std::string l = text(in, v, n, line);
+            if (l == "Soft") e.look = 0; else if (l == "Square") e.look = 1; else if (l == "Spark") e.look = 2;
+            else in.error("Look must be \"Soft\", \"Square\" or \"Spark\"", line);
+            return;
+        }
+        if (n == "Glow") { e.glow = boolean(in, v, n, line); return; }
+        if (n == "Area") { vec3 q = vector(in, v, n, line); e.area = {std::fabs(q.x), std::fabs(q.y), std::fabs(q.z)}; return; }
+        if (n == "Limit") { e.limit = std::max(1, std::min(5000, (int)f())); return; }
+        if (n == "Preset") {
+            std::string p = text(in, v, n, line);
+            for (int i = 0; i < EFFECT_PRESETS; ++i) {
+                std::string pn = effectPresetName(i);
+                std::string a = p;
+                for (char& c : a) c = (char)std::toupper((unsigned char)c);
+                if (a == pn) { vec3 keep = e.pos; applyEffectPreset(e, i); e.pos = keep; return; }
+            }
+            in.error("Preset must be Sparkle, Fire, Smoke, Sparks, Magic, Snow, Rain, Explosion, Fountain or Dust", line);
+        }
+    }
     if (e.isGui()) {
         auto v2 = [&](float& a, float& b) { vec3 q = vector(in, v, n, line); a = q.x; b = q.y; };
         if (n == "Visible") { e.visible = boolean(in, v, n, line); return; }
@@ -575,6 +776,64 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
 }
 
 Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::vector<Value>& a, int line) {
+    if (id == CONTROLS_ID) {
+        static ControlsState none;
+        const ControlsState& c = ctx.controls ? *ctx.controls : none;
+        if (m == "IsDown") {
+            if (a.empty()) in.error("use: Controls:IsDown(\"E\")", line);
+            std::string k = text(in, a[0], "the key", line);
+            int key = keyFromName(k);
+            if (key < 0) in.error("unknown key \"" + k + "\" (letters, digits, Space, Shift, Ctrl, Alt, Enter, Tab, Backspace, Delete, Left, Right, Up, Down, Home, End)", line);
+            return Value::boolean(c.keys[key]);
+        }
+        if (m == "IsMouseDown") {
+            std::string b = a.empty() ? "Left" : text(in, a[0], "the button", line);
+            int mb = mouseFromName(b);
+            if (mb < 0) in.error("the mouse button is \"Left\", \"Right\" or \"Middle\"", line);
+            return Value::boolean(c.mouse[mb]);
+        }
+        in.error("Controls has no method '" + m + "' (try :IsDown(key) or :IsMouseDown(button))", line);
+    }
+    if (id == DATASAVE_ID) {
+        if (!ctx.dataSave) in.error("DataSave isn't available here", line);
+        DataSave& d = *ctx.dataSave;
+        auto key = [&](int i) {
+            if ((int)a.size() <= i) in.error("use: DataSave:" + m + "(\"key\", ...)", line);
+            std::string k = text(in, a[i], "the key", line);
+            if (k.empty()) in.error("the key can't be empty", line);
+            return k;
+        };
+        if (m == "Set") {
+            std::string k = key(0);
+            if (a.size() < 2 || a[1].isNil()) { d.remove(k); return Value(); }
+            d.set(k, toJson(in, a[1], line));
+            return Value();
+        }
+        if (m == "Get") {
+            std::string k = key(0);
+            const json::Value* v = d.get(k);
+            if (!v) return a.size() > 1 ? a[1] : Value();
+            return fromJson(*v);
+        }
+        if (m == "Has") return Value::boolean(d.has(key(0)));
+        if (m == "Remove") { d.remove(key(0)); return Value(); }
+        if (m == "Add") {
+            std::string k = key(0);
+            double amount = a.size() > 1 ? num(in, a[1], "the amount", line) : 1;
+            const json::Value* v = d.get(k);
+            if (v && !v->isNumber()) in.error("DataSave \"" + k + "\" isn't a number, so it can't be added to", line);
+            double now = (v ? v->n : 0) + amount;
+            d.set(k, json::Value(now));
+            return Value::number(now);
+        }
+        if (m == "Clear") { d.clear(); return Value(); }
+        if (m == "Keys") {
+            Value l = Value::newList();
+            for (const auto& kv : d.all().obj) l.list->push_back(Value::string(kv.first));
+            return l;
+        }
+        in.error("DataSave has no method '" + m + "' (try Set, Get, Has, Remove, Add, Clear, Keys)", line);
+    }
     if (id == PLAYER_ID) {
         if (m == "Respawn") { if (ctx.respawn) ctx.respawn(); return Value(); }
         in.error("the Player has no method '" + m + "' (try Respawn)", line);
@@ -624,6 +883,14 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
         ctx.scene->removeTree(id);
         ctx.scene->refresh();
         return Value();
+    }
+    if (e.kind == Kind::Effect) {
+        if (m == "Emit") {
+            int count = a.empty() ? std::max(1, e.burst) : (int)num(in, a[0], "the number of particles", line);
+            vfx::emit(e, count);
+            return Value();
+        }
+        if (m == "Clear") { vfx::clear(id); return Value(); }
     }
     if (e.kind == Kind::Sound) {
         if (m == "Play") { sounds::play(e); return Value(); }

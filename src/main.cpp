@@ -14,6 +14,8 @@
 #include <sstream>
 #include "gui.h"
 #include "physics.h"
+#include "vfx.h"
+#include "datasave.h"
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -808,6 +810,122 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.fileName = "test_scene";
         ed.scene.makeDefault();
         ed.markSaved();
+    }
+
+    // ---------------- 0.9: Controls, DataSave, effects
+    std::printf("controls, datasave, vfx\n");
+    {
+        auto printed = [&](const std::string& what) {
+            for (const auto& o : ed.outputLines()) if (o.text.find(what) != std::string::npos) return true;
+            return false;
+        };
+        ed.fileName = "fx_test";
+        ed.scene.makeDefault();
+        ed.markSaved();
+        ed.clearSelection();
+        t.frame(2);
+        // an effect from the Insert panel, with a part selected: it sits on the part
+        ed.select(findName("Platform"));
+        t.frame(1);
+        clickId("ins:EFFECT");
+        int fx = ed.primary();
+        const Entity* fe = ed.scene.find(fx);
+        t.check(fe && fe->kind == Kind::Effect && fe->parent == findName("Platform"), "EFFECT with a part selected goes on the part");
+        ed.scene.find(fx)->name = "Fire";
+        clickId("fxp1");  // FIRE preset
+        t.check(ed.scene.find(fx)->rate == 60 && ed.scene.find(fx)->look == 0, "the FIRE preset sets up the effect");
+        t.frame(60);
+        int alive = vfx::count(fx);
+        std::printf("  particles in the editor preview: %d\n", alive);
+        t.check(alive > 20, "the editor shows the effect live");
+        t.shot("26_vfx_maker");
+        {
+            std::string a1 = ed.scene.serialize();
+            Scene back;
+            back.deserialize(a1);
+            t.check(back.serialize() == a1, "effects survive saving and loading");
+        }
+        // the clear-then-count of Emit
+        vfx::clear(fx);
+        vfx::emit(*ed.scene.find(fx), 25);
+        t.check(vfx::count(fx) == 25, "Emit(25) makes 25 particles");
+
+        // a script using Controls, DataSave and an effect
+        DataSave::fileFor("fx_test");
+        {
+            DataSave wipe;
+            wipe.open("fx_test");
+            wipe.clear();
+            wipe.flush();
+        }
+        ed.addObject(Kind::Script);
+        int sc = ed.primary();
+        ed.closeScript();
+        ed.scene.find(sc)->source =
+            "local plays = DataSave:Add(\"plays\", 1)\n"
+            "print(\"plays \" .. plays)\n"
+            "DataSave:Set(\"best\", {score = 42, name = \"Bob\", spot = Vector(1, 2, 3)})\n"
+            "local fire = workspace.Platform.Fire\n"
+            "Controls.DefaultKeys = false\n"
+            "Controls.KeyPress:Connect(function(key)\n"
+            "    print(\"key \" .. key)\n"
+            "    if key == \"E\" then fire:Emit(40) end\n"
+            "end)\n"
+            "Controls.KeyRelease:Connect(function(key) print(\"released \" .. key) end)\n"
+            "Controls.MousePress:Connect(function(button)\n"
+            "    local thing = Controls.Target\n"
+            "    print(button .. \" click on \" .. (thing and thing.Name or \"nothing\"))\n"
+            "end)\n"
+            "game.Update:Connect(function()\n"
+            "    if Controls:IsDown(\"Q\") then print(\"holding Q\") end\n"
+            "end)\n";
+        // the Sphere in front of the player start, a little lower: aim at it
+        t.key(plat::KEY_F5);
+        t.check(ed.playing && printed("plays 1"), "DataSave:Add counts from zero");
+        t.key(plat::KEY_E);
+        t.check(printed("key E") && printed("released E"), "Controls.KeyPress / KeyRelease");
+        t.in.down[plat::KEY_Q] = true;
+        t.frame(3);
+        t.in.down[plat::KEY_Q] = false;
+        t.frame(1);
+        t.check(printed("holding Q"), "Controls:IsDown");
+        t.in.down[plat::KEY_R] = true; t.in.pressed[plat::KEY_R] = true;
+        float zBefore = ed.playerState().pos.z;
+        t.frame(1);
+        t.in.down[plat::KEY_R] = false;
+        t.frame(1);
+        ed.teleportPlayer({0, 0.0f, 0});
+        t.frame(2);
+        t.check(printed("key R"), "DefaultKeys = false gives R to the script");
+        (void)zBefore;
+        // look at the sphere (0, 1.5, -8) and click
+        ed.teleportPlayer({0, 0, 0});
+        t.frame(2);
+        t.in.mouseDown[0] = true; t.in.mousePressed[0] = true; t.frame(1);
+        t.in.mouseDown[0] = false; t.in.mouseReleased[0] = true; t.frame(1);
+        bool clicked = false;
+        for (const auto& o : ed.outputLines()) if (o.text.find("Left click on") != std::string::npos) { clicked = true; std::printf("  %s\n", o.text.c_str()); }
+        t.check(clicked, "Controls.MousePress with Controls.Target");
+        t.check(vfx::count(findName("Fire")) > 0, "effects run in the game");
+        t.shot("27_play_fire");
+        t.key(plat::KEY_ESC);
+        // play again: the save remembers
+        t.key(plat::KEY_F5);
+        t.check(printed("plays 2"), "DataSave remembers between plays");
+        t.key(plat::KEY_ESC);
+        {
+            DataSave check;
+            check.open("fx_test");
+            const json::Value* best = check.get("best");
+            t.check(best && best->get("score").num() == 42 && best->get("spot").get("$vector").arr.size() == 3,
+                    "lists, maps and vectors are saved");
+            check.clear();
+            check.flush();
+        }
+        ed.fileName = "test_scene";
+        ed.scene.makeDefault();
+        ed.markSaved();
+        ed.clearSelection();
     }
 
     // ---------------- 0.6: launcher, projects, updates

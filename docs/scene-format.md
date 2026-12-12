@@ -56,7 +56,7 @@ end
 
 ## Structure
 
-1. The first line is the header `SLC_SCENE <version>`. The current version is **3** (0.7: sounds, GUI and `frozen`).
+1. The first line is the header `SLC_SCENE <version>`. The current version is **3** (0.7: sounds, GUI and `frozen`; 0.9 adds the `effect` class with new keys).
 2. `workspace` and `lighting` lines hold service properties.
 3. Each object is a block from `entity` to `end`.
 
@@ -83,7 +83,7 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | Key | Classes | Value |
 |---|---|---|
 | `id` | all | Positive integer, unique in the file |
-| `class` | all | `part`, `meshpart`, `light`, `model`, `folder`, `script`, `sound`, `frame`, `textlabel`, `textbutton`, `imagelabel` (missing = `part`) |
+| `class` | all | `part`, `meshpart`, `light`, `model`, `folder`, `script`, `sound`, `frame`, `textlabel`, `textbutton`, `imagelabel`, `effect` (missing = `part`) |
 | `parent` | all | `-1` Workspace, `-3` GameStorage, `-4` GUI, or the `id` of another object |
 | `name` | all | The rest of the line (may contain spaces) |
 | `pos` | part, meshpart, light | x y z |
@@ -113,6 +113,10 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | `border`, `bordercolor` | GUI elements | Pixels; r g b |
 | `text`, `textcolor`, `textsize`, `align` | textlabel, textbutton | The rest of the line; r g b; 1–16; 0 left, 1 center, 2 right |
 | `texture` | imagelabel | The image |
+| `rate`, `burst`, `limit`, `spread`, `drag`, `fxgravity`, `look` | effect | Numbers (look: 0 soft, 1 square, 2 spark) |
+| `life`, `speed`, `size`, `alpha` | effect | Two numbers: start and end (or min and max) |
+| `dir`, `area`, `colorend` | effect | x y z / r g b |
+| `pos`, `color`, `glow`, `visible` | effect | Position, start color, glow, enabled |
 
 Objects can appear in any order. A child may come before its parent.
 

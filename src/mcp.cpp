@@ -7,6 +7,7 @@
 #include "script.h"
 #include "scriptapi.h"
 #include "version.h"
+#include "vfx.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -63,6 +64,7 @@ const char* className(Kind k) {
         case Kind::TextLabel: return "TextLabel";
         case Kind::TextButton: return "TextButton";
         case Kind::ImageLabel: return "ImageLabel";
+        case Kind::Effect: return "Effect";
         default: return "?";
     }
 }
@@ -342,6 +344,11 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
         case Kind::Script: add({"Enabled"}); break;
         case Kind::Sound: add({"SoundFile", "Volume", "Pitch", "Looped", "Autoplay", "Range", "TimeLength"}); break;
         case Kind::Model: add({"Pivot"}); break;
+        case Kind::Effect:
+            add({"Position", "Enabled", "Rate", "Burst", "Limit", "Area", "LifeMin", "LifeMax", "SpeedMin", "SpeedMax",
+                 "Direction", "Spread", "Gravity", "Drag", "Look", "Glow", "StartSize", "EndSize", "StartOpacity", "EndOpacity",
+                 "StartColor", "EndColor"});
+            break;
         case Kind::Frame:
         case Kind::TextLabel:
         case Kind::TextButton:
@@ -467,6 +474,11 @@ std::string Server::sceneOutline(bool details) {
 
 Value Server::screenshotResult(const Camera& cam, int w, int h, bool gameLook, const std::string& caption) {
     std::vector<unsigned char> rgb;
+    if (!ed.playing) {
+        // let effects run for a moment, so the picture shows them going
+        vfx::clearAll();
+        vfx::warm(ed.scene, 2.0f);
+    }
     if (!ed.captureView(cam, w, h, gameLook, rgb)) throw ToolError{"The picture couldn't be drawn (graphics error)."};
     std::vector<unsigned char> png = encodePng(rgb, w, h);
     Value r = Value::object();
@@ -530,6 +542,11 @@ How a game is made:
   Every enabled Script in Workspace or GUI runs when the game starts; it reacts through events (part.Touched,
   button.Clicked, game.Update) and timers (after, every). There is no wait().
 - Parts are Frozen by default. Set Frozen = false for objects that should fall and be pushed.
+- Keyboard and mouse in scripts: Controls (Controls.KeyPress:Connect(function(key) ... end), Controls:IsDown("E"),
+  Controls.Target = what the crosshair points at). Saving progress: DataSave:Set("coins", 10) / DataSave:Get("coins", 0).
+- Effect objects are particle effects (fire, smoke, sparks...): set Preset = "Fire" etc., or tune Rate, LifeMin/Max,
+  SpeedMin/Max, Spread, StartColor/EndColor... effect:Emit(30) shoots a burst. Read read_docs "vfx".
+- Names in this engine are its own (Controls, DataSave, Effect...), not Roblox's: check read_docs before guessing.
 
 Good workflow:
 1. get_scene to see what exists (ids and paths like "Workspace/Crates/Crate 1" refer to objects).
@@ -630,7 +647,7 @@ void Server::registerTools() {
             "{\"Shape\":\"Sphere\",\"Position\":[0,2,0],\"Size\":[1,1,1],\"Color\":[1,0,0],\"Frozen\":false}. "
             "For a Script give \"Source\" (SLC code). For a MeshPart give \"Mesh\" (an .obj from list_assets).",
             R"({"type":"object","properties":{
-                "class":{"type":"string","enum":["Part","MeshPart","Light","Model","Folder","Script","Sound","Frame","TextLabel","TextButton","ImageLabel"]},
+                "class":{"type":"string","enum":["Part","MeshPart","Light","Model","Folder","Script","Sound","Frame","TextLabel","TextButton","ImageLabel","Effect"]},
                 "parent":{"type":["string","integer"],"description":"Where to put it. Default: Workspace (GUI for GUI classes)."},
                 "name":{"type":"string"},
                 "properties":{"type":"object"}},"required":["class"]})",
@@ -821,7 +838,8 @@ void Server::registerTools() {
                 "inputs":{"type":"array","items":{"type":"object","properties":{
                     "key":{"type":"string"},"from":{"type":"number"},"to":{"type":"number"},
                     "click":{"type":"string","description":"a TextButton (name or path) to click"},"at":{"type":"number"},
-                    "turn":{"type":"number","description":"turn the camera by this many degrees (+ = right), at 'at'"}}}},
+                    "turn":{"type":"number","description":"turn the camera by this many degrees (+ = right), at 'at'"},
+                    "mouse":{"type":"string","enum":["Left","Right","Middle"],"description":"press this mouse button at 'at' - scripts get Controls.MousePress"}}}},
                 "screenshot":{"type":"boolean","description":"default true"}}})",
             [this](const Value& a) {
                 needProject();
@@ -853,6 +871,12 @@ void Server::registerTools() {
                         float at = (float)inp.get("at").num(-1);
                         bool now = at >= 0 && t >= at && t - at < 1.0f / 60.0f;
                         if (inp.has("turn") && now) in.mouseDX = (float)(inp.get("turn").num() * DEG / 0.0022f);
+                        if (inp.has("mouse") && t >= at && t - at < 2.0f / 60.0f) {
+                            std::string b = inp.get("mouse").str();
+                            int mb = b == "Right" ? plat::MOUSE_RIGHT : b == "Middle" ? plat::MOUSE_MIDDLE : plat::MOUSE_LEFT;
+                            in.mouseDown[mb] = t - at < 1.5f / 60.0f;
+                            if (now) in.mousePressed[mb] = true;
+                        }
                         if (inp.has("click") && t >= at && t - at < 3.0f / 60.0f) {
                             int bid = resolve(inp.get("click"));
                             in.down[plat::KEY_ALT] = true;  // free the mouse like a player would
@@ -1048,6 +1072,7 @@ Value Server::handle(const Value& msg, bool& reply) {
 int Server::run() {
     registerTools();
     ed.thumbFromOverview = true;
+    ed.keepSaves = false;   // play-tests never touch the player's real saved data
     // start with the project the user worked on last
     lib.load();
     for (const ProjectInfo& p : lib.list()) {

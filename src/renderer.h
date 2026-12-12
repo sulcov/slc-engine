@@ -77,6 +77,13 @@ struct LineVert {
     vec3 color;
 };
 
+// one corner of a particle quad (6 per particle, as two triangles)
+struct ParticleVert {
+    vec3  pos;
+    float r, g, b, a;
+    float u, v, look;   // look: 0 soft dot, 1 square, 2 spark
+};
+
 class Renderer {
 public:
     bool init();
@@ -103,6 +110,9 @@ public:
     void drawSky();
     void drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p = {});
     void drawLines(const std::vector<LineVert>& lines, bool depthTest);
+    // particles: no depth writes; additive = glowing (light adds up), otherwise normal blending
+    void drawParticles(const std::vector<ParticleVert>& verts, bool additive);
+    const Camera& camera() const { return cam; }
     void setDepthTest(bool on);
     const mat4& viewProjection() const { return viewProj; }
 
@@ -119,6 +129,8 @@ public:
 private:
     GLuint meshProg = 0, skyProg = 0, uiProg = 0, lineProg = 0;
     GLuint emptyVao = 0, lineVao = 0, lineVbo = 0;
+    GLuint particleProg = 0, particleVao = 0, particleVbo = 0;
+    GLint  uParticleVP = -1;
     GLint uModel = -1, uNormalMat = -1, uViewProj = -1, uCamPos = -1, uSunDir = -1, uSunColor = -1, uAmbient = -1;
     GLint uFogColor = -1, uFogDensity = -1, uTint = -1, uChecker = -1, uEmissive = -1, uAlpha = -1;
     GLint uFlashOn = -1, uFlashDir = -1;

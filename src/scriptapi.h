@@ -7,6 +7,8 @@
 #include "script.h"
 #include "scene.h"
 #include "player.h"
+#include "platform.h"
+#include "datasave.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -14,6 +16,22 @@
 
 constexpr int GAME_ID   = -10;   // the `game` object
 constexpr int PLAYER_ID = -20;   // game.Player
+constexpr int CONTROLS_ID = -30; // Controls: keyboard and mouse
+constexpr int DATASAVE_ID = -40; // DataSave: what the game remembers
+
+// keyboard and mouse as scripts see them (filled in by the editor every frame)
+struct ControlsState {
+    bool  keys[plat::KEY_COUNT] = {};
+    bool  mouse[plat::MOUSE_COUNT] = {};
+    vec3  mousePos, mouseMove;     // pixels
+    int   target = 0;              // what the crosshair / mouse points at (0 = nothing)
+    vec3  targetPoint;
+    float targetDist = 0;
+    bool  defaultKeys = true;      // F = flashlight, R = restart
+};
+
+const char* keyName(int key);              // "A", "Space", ... ("" = not for scripts)
+int keyFromName(const std::string& name);  // -1 if unknown
 
 struct ScriptContext {
     Scene*  scene = nullptr;
@@ -23,6 +41,8 @@ struct ScriptContext {
     std::function<void(const std::string&, bool)> output;       // print / errors
     std::function<void()> respawn;
     bool*   mouseFree = nullptr;                                // game.Player.MouseFree
+    ControlsState* controls = nullptr;
+    DataSave* dataSave = nullptr;
     // screen rectangle of a GUI element (false = not shown)
     std::function<bool(int, float&, float&, float&, float&)> guiRect;
 };
@@ -39,6 +59,7 @@ public:
     void touched(int partId);               // the player started touching a part
     void clicked(int buttonId);             // a TextButton was clicked
     void soundEnded(int soundId);           // a Sound finished playing
+    void controlEvent(const char* event, const slc::Value& arg);   // KeyPress, MousePress, Scroll...
     bool running() const { return active; }
     int  scriptCount() const { return (int)runners.size(); }
 

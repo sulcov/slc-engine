@@ -6,6 +6,8 @@
 #include "sounds.h"
 #include "physics.h"
 #include "gui.h"
+#include "vfx.h"
+#include "json.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -271,8 +273,8 @@ Camera Editor::overviewCamera(float aspect) const {
     AABB all{}, box{};
     bool any = false, anyAll = false;
     for (const Entity& e : scene.entities) {
-        if (!e.live || !(e.isGeometry() || e.kind == Kind::Light)) continue;
-        AABB b = e.kind == Kind::Light ? AABB{e.pos - vec3(0.2f, 0.2f, 0.2f), e.pos + vec3(0.2f, 0.2f, 0.2f)} : e.bounds();
+        if (!e.live || !(e.isGeometry() || e.isMarker())) continue;
+        AABB b = e.isMarker() ? AABB{e.pos - vec3(0.2f, 0.2f, 0.2f), e.pos + vec3(0.2f, 0.2f, 0.2f)} : e.bounds();
         auto grow = [&](AABB& a, bool& has) {
             if (!has) a = b;
             a.min = {std::fmin(a.min.x, b.min.x), std::fmin(a.min.y, b.min.y), std::fmin(a.min.z, b.min.z)};
@@ -566,7 +568,7 @@ bool Editor::selectionBounds(AABB& box) const {
     for (int id : all) {
         const Entity* e = scene.find(id);
         if (!e || !e->live || !e->hasTransform()) continue;
-        AABB b = e->kind == Kind::Light ? AABB{e->pos - vec3(0.2f, 0.2f, 0.2f), e->pos + vec3(0.2f, 0.2f, 0.2f)} : e->bounds();
+        AABB b = e->isMarker() ? AABB{e->pos - vec3(0.2f, 0.2f, 0.2f), e->pos + vec3(0.2f, 0.2f, 0.2f)} : e->bounds();
         if (!any) box = b;
         box.min = {std::fmin(box.min.x, b.min.x), std::fmin(box.min.y, b.min.y), std::fmin(box.min.z, b.min.z)};
         box.max = {std::fmax(box.max.x, b.max.x), std::fmax(box.max.y, b.max.y), std::fmax(box.max.z, b.max.z)};
@@ -617,6 +619,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     if (playing) playUpdate(in, dt);
     else if (!modal) editorUpdate(in, dt);
     scene.refresh();
+    if (!playing) vfx::update(scene, dt, false);   // live preview of effects in the editor
     if (!playing && !modal) {
         diskCheck += dt;
         if (diskCheck > 0.5) { diskCheck = 0; checkDiskChanges(); }
@@ -652,7 +655,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
 // ================================================================ editor: input
 
 static GizmoMode effectiveMode(GizmoMode m, bool single, const Entity* e) {
-    if (single && e && e->kind == Kind::Light) return GizmoMode::Move;  // lights only move
+    if (single && e && e->isMarker()) return GizmoMode::Move;  // lights and effects only move
     return m;
 }
 
@@ -838,7 +841,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
                     for (const Entity& o : dragOrig) {
                         Entity* e = scene.find(o.id);
                         if (!one) e->pos = dragPivot + (o.pos - dragPivot) * f;
-                        if (e->kind != Kind::Light)
+                        if (!e->isMarker())
                             e->scale = {std::fmax(o.scale.x * f, 0.02f), std::fmax(o.scale.y * f, 0.02f), std::fmax(o.scale.z * f, 0.02f)};
                     }
                 }
@@ -932,6 +935,7 @@ int Editor::insertParentFor(Kind kind) const {
         if (primary() == GUI_SERVICE || (sel && sel->isGui())) return sel && sel->isGui() ? sel->parent : GUI_SERVICE;
         return GUI_SERVICE;
     }
+    if (kind == Kind::Effect && sel && sel->isGeometry()) return sel->id;   // on the part, moves with it
     if (kind == Kind::Sound) {
         if (sel && (sel->isGeometry() || sel->kind == Kind::Light)) return sel->id;   // a 3D sound in the part
         if (sel && sel->isGui()) return GUI_SERVICE;
@@ -989,8 +993,10 @@ void Editor::addObject(Kind kind, Shape shape, int preset) {
     }
     int id = e.id;
     if (e.hasTransform()) {
-        float h = kind == Kind::Light ? 4.0f : e.scale.y;
+        float h = kind == Kind::Light ? 4.0f : kind == Kind::Effect ? 1.0f : e.scale.y;
         vec3 p = placeInFront(h);
+        const Entity* par = scene.find(parent);
+        if (kind == Kind::Effect && par && par->isGeometry()) p = par->pos + vec3(0, par->bounds().max.y - par->pos.y, 0);
         scene.find(id)->pos = p;
     }
     if (!isService(parent)) collapsed.erase(parent);
@@ -1174,7 +1180,7 @@ static mat4 rotationOf(const Entity& e) {
 
 vec3 Editor::gizmoAxis(int axis, bool single, const Entity* e) const {
     vec3 a = axis == 0 ? vec3(1, 0, 0) : (axis == 1 ? vec3(0, 1, 0) : vec3(0, 0, 1));
-    if (gizmo == GizmoMode::Scale && single && e && e->kind != Kind::Light)
+    if (gizmo == GizmoMode::Scale && single && e && !e->isMarker())
         a = normalize(rotationOf(*e).transformDir(a));  // scale uses the object's local axes
     return a;
 }
@@ -1199,8 +1205,8 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
     std::vector<DrawItem> items;
     for (const Entity& e : scene.entities) {
         if (!e.live || e.collected || e.isGroup()) continue;
-        if (e.kind == Kind::Light) {
-            if (!editorView) continue;  // light cubes only show in the editor
+        if (e.isMarker()) {
+            if (!editorView) continue;  // light and effect cubes only show in the editor
             DrawItem it{&meshes[(int)Shape::Cube], e.model(), {}, false};
             float m = std::fmax(e.color.x, std::fmax(e.color.y, e.color.z));
             it.p.tint = m > 0.01f ? e.color * (1.0f / m) : vec3(0.2f, 0.2f, 0.2f);
@@ -1263,6 +1269,13 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         if (it.p.alpha >= 1.0f) renderer.drawMesh(*it.mesh, it.model, it.p);
     for (const DrawItem& it : items)  // transparent objects last
         if (it.p.alpha < 1.0f) renderer.drawMesh(*it.mesh, it.model, it.p);
+    // effects: normal particles back to front, then the glowing ones
+    {
+        std::vector<ParticleVert> glowP, normalP;
+        vfx::build(scene, cam, glowP, normalP);
+        renderer.drawParticles(normalP, false);
+        renderer.drawParticles(glowP, true);
+    }
 
     if (editorView) {
         // arrow showing the player's facing
@@ -1546,6 +1559,7 @@ void Editor::drawLeftPanel(const plat::Input& in) {
         {"SCRIPT", Kind::Script, Shape::Cube, 0},  {"SOUND", Kind::Sound, Shape::Cube, 0},
         {"FRAME", Kind::Frame, Shape::Cube, 0},    {"LABEL", Kind::TextLabel, Shape::Cube, 0},
         {"BUTTON", Kind::TextButton, Shape::Cube, 0}, {"IMAGE", Kind::ImageLabel, Shape::Cube, 0},
+        {"EFFECT", Kind::Effect, Shape::Cube, 0},
     };
     const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
     // one column when the panel is narrow, two when there is room for the labels
@@ -1711,6 +1725,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
                 case Kind::Model:    ic = {0.95f, 0.60f, 0.25f}; letter = "M"; break;
                 case Kind::Folder:   ic = {0.80f, 0.68f, 0.45f}; letter = "F"; break;
                 case Kind::Light:    ic = {1.00f, 0.90f, 0.45f}; letter = "*"; break;
+                case Kind::Effect:   ic = {1.00f, 0.55f, 0.85f}; letter = "+"; break;
                 case Kind::MeshPart: ic = {0.55f, 0.45f, 0.95f}; letter = "3"; break;
                 case Kind::Script:   ic = {0.35f, 0.85f, 0.70f}; letter = ">"; break;
                 case Kind::Sound:    ic = {0.40f, 0.80f, 0.95f}; letter = "~"; break;
@@ -1723,7 +1738,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
                     if (e->shape == Shape::Spawn) letter = "P";
                     break;
             }
-            if ((e->kind == Kind::Light || e->kind == Kind::Script) && !e->visible) name += " (OFF)";
+            if ((e->kind == Kind::Light || e->kind == Kind::Script || e->kind == Kind::Effect) && !e->visible) name += " (OFF)";
             else if (!e->visible && (e->hasTransform() || e->isGui())) name += " (HIDDEN)";
             if (e->kind == Kind::Sound && e->voice && !playing) name += "  (PLAYING)";
         }
@@ -1759,7 +1774,7 @@ void Editor::openMenu(int target, float x, float y) {
         menu.items = {"PRESET: DAY", "PRESET: SUNSET", "PRESET: NIGHT", "PRESET: FOG"};
     } else {
         if (inGui) menu.items = {"INSERT FRAME", "INSERT TEXTLABEL", "INSERT TEXTBUTTON", "INSERT IMAGELABEL", "INSERT SOUND"};
-        else menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT", "INSERT SOUND"};
+        else menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT", "INSERT SOUND", "INSERT EFFECT"};
         if (!isService(target)) {
             const Entity* e = scene.find(target);
             menu.items.push_back("-");
@@ -1832,6 +1847,7 @@ void Editor::runMenuItem(const std::string& item) {
     else if (item == "INSERT FOLDER") addObject(Kind::Folder);
     else if (item == "INSERT SCRIPT") addObject(Kind::Script);
     else if (item == "INSERT SOUND") addObject(Kind::Sound);
+    else if (item == "INSERT EFFECT") addObject(Kind::Effect);
     else if (item == "INSERT FRAME") addObject(Kind::Frame);
     else if (item == "INSERT TEXTLABEL") addObject(Kind::TextLabel);
     else if (item == "INSERT TEXTBUTTON") addObject(Kind::TextButton);
@@ -1984,7 +2000,27 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
         for (const Entity& e : scene.entities) if (e.live) ++live;
         y += wrapText(ui, x, y, iw, "THE 3D WORLD. EVERYTHING INSIDE WORKSPACE IS DRAWN AND TAKES PART IN THE GAME.", theme::dim) + p;
         ui.label(x, y, ("OBJECTS: " + std::to_string(live)).c_str(), theme::text);
+        y += rh + p;
+        // what the game remembers (DataSave)
+        sectionRow(ui, x, y, iw, "DATASAVE");
+        if (!dataSave.isOpen() || dataSave.path() != DataSave::fileFor(gameName())) dataSave.open(gameName());
+        ui.label(x, y, (std::to_string(dataSave.size()) + (dataSave.size() == 1 ? " VALUE SAVED" : " VALUES SAVED")).c_str(), theme::text);
         y += rh;
+        int shown = 0;
+        for (const auto& kv : dataSave.all().obj) {
+            if (shown++ >= 6) { ui.label(x, y, "...", theme::dim); y += rh; break; }
+            std::string v = json::dump(kv.second);
+            std::string line = kv.first + " = " + (v.size() > 24 ? v.substr(0, 22) + ".." : v);
+            ui.label(x + 4 * s, y, line.c_str(), theme::dim);
+            y += rh;
+        }
+        if (ui.button("dsclear", x, y, iw, rh, "CLEAR SAVED DATA", false, &theme::danger)) {
+            dataSave.clear();
+            dataSave.flush();
+            status("SAVED DATA CLEARED - THE GAME STARTS FROM ZERO");
+        }
+        y += rh + p;
+        y += wrapText(ui, x, y, iw, "SCRIPTS SAVE WITH DataSave:Set(\"coins\", 10) AND READ WITH DataSave:Get(\"coins\", 0).", theme::dim) + p;
         return;
     }
     if (id == LIGHTING) {
@@ -2127,6 +2163,98 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) deleteSelected();
         y += rh;
     };
+
+    // --- effects: the VFX maker
+    if (e0.kind == Kind::Effect) {
+        Entity& e = e0;
+        sectionRow(ui, x, y, iw, "VFX MAKER");
+        // presets: one click for a ready effect
+        {
+            float cw = (iw - 2 * s) / 3;
+            for (int i = 0; i < EFFECT_PRESETS; ++i) {
+                float bx = x + (i % 3) * (cw + s), by = y + (i / 3) * (rh + s);
+                std::string bid = std::string("fxp") + std::to_string(i);
+                if (ui.button(bid.c_str(), bx, by, cw, rh, effectPresetName(i))) {
+                    vec3 keep = e.pos;
+                    std::string nm = e.name;
+                    applyEffectPreset(e, i);
+                    e.pos = keep;
+                    vfx::clear(e.id);
+                    vfx::emit(e, e.burst);
+                    status(std::string("EFFECT PRESET: ") + effectPresetName(i));
+                }
+            }
+            y += ((EFFECT_PRESETS + 2) / 3) * (rh + s) + p;
+        }
+        float half = iw / 2;
+        ui.checkbox("vis", x, y, half, "ENABLED", e.visible);
+        if (ui.button("fxemit", x + half, y, half, rh, "> EMIT NOW", false, &theme::play)) vfx::emit(e, std::max(20, e.burst));
+        y += rh + p;
+        char cnt[48];
+        std::snprintf(cnt, sizeof(cnt), "%d PARTICLES ALIVE", vfx::count(e.id));
+        ui.label(x, y, cnt, theme::dim);
+        y += rh;
+
+        sectionRow(ui, x, y, iw, "EMISSION");
+        rowLabel("RATE");
+        if (ui.dragFloat("fxrate", fx, y, fw, rh, e.rate, 0.5f, 1)) e.rate = clampf(e.rate, 0, 2000);
+        y += rh + p;
+        float bu = (float)e.burst;
+        rowLabel("BURST");
+        if (ui.dragFloat("fxburst", fx, y, fw, rh, bu, 0.5f, 0)) e.burst = (int)clampf(std::round(bu), 0, 5000);
+        y += rh + p;
+        float li = (float)e.limit;
+        rowLabel("LIMIT");
+        if (ui.dragFloat("fxlimit", fx, y, fw, rh, li, 2, 0)) e.limit = (int)clampf(std::round(li), 1, 5000);
+        y += rh + p;
+        if (vecRow("AREA", "fxarea", e.area, 0.05f, 2, 0)) {}
+
+        sectionRow(ui, x, y, iw, "MOVEMENT");
+        if (pairRow("LIFE", "fxlife", e.lifeMin, e.lifeMax, 0.02f, 2)) {
+            e.lifeMin = clampf(e.lifeMin, 0.05f, 60);
+            e.lifeMax = clampf(e.lifeMax, e.lifeMin, 60);
+        }
+        if (pairRow("SPEED", "fxspd", e.speedMin, e.speedMax, 0.05f, 2)) e.speedMax = std::fmax(e.speedMax, e.speedMin);
+        vecRow("DIR", "fxdir", e.dir, 0.02f, 2, -1e9f);
+        rowLabel("SPREAD");
+        if (ui.dragFloat("fxspread", fx, y, fw, rh, e.spread, 0.5f, 0)) e.spread = clampf(e.spread, 0, 180);
+        y += rh + p;
+        rowLabel("GRAVITY");
+        if (ui.dragFloat("fxgrav", fx, y, fw, rh, e.fxGravity, 0.01f, 2)) e.fxGravity = clampf(e.fxGravity, -5, 5);
+        y += rh + p;
+        rowLabel("DRAG");
+        if (ui.dragFloat("fxdrag", fx, y, fw, rh, e.drag, 0.01f, 2)) e.drag = clampf(e.drag, 0, 20);
+        y += rh + p;
+
+        sectionRow(ui, x, y, iw, "LOOK");
+        {
+            int dir;
+            const char* looks[3] = {"SOFT", "SQUARE", "SPARK"};
+            cycle("SHAPE", "fxlook", looks[e.look], dir);
+            if (dir) e.look = (e.look + 3 + dir) % 3;
+        }
+        ui.checkbox("fxglow", x, y, iw, "GLOW (LIGHT ADDS UP)", e.glow);
+        y += rh + p;
+        if (pairRow("SIZE", "fxsize", e.sizeStart, e.sizeEnd, 0.01f, 2)) {
+            e.sizeStart = clampf(e.sizeStart, 0, 50);
+            e.sizeEnd = clampf(e.sizeEnd, 0, 50);
+        }
+        if (pairRow("OPACITY", "fxalpha", e.alphaStart, e.alphaEnd, 0.01f, 2)) {
+            e.alphaStart = clampf(e.alphaStart, 0, 1);
+            e.alphaEnd = clampf(e.alphaEnd, 0, 1);
+        }
+        colorEditorAs(e.color, "START C", "fxc0");
+        colorEditorAs(e.colorEnd, "END C", "fxc1");
+        sectionRow(ui, x, y, iw, "TRANSFORM");
+        vecRow("POSITION", "pos", e.pos, 0.02f, 2, -1e9f);
+        const Entity* par = scene.find(e.parent);
+        y += wrapText(ui, x, y, iw, par && par->isGeometry() ? "INSIDE " + par->name + ": IN THE GAME IT MOVES WITH IT."
+                                                             : "PUT IT INSIDE A PART TO MAKE IT MOVE WITH THE PART.", theme::dim) + p;
+        y += wrapText(ui, x, y, iw, "LEFT VALUE = WHEN A PARTICLE IS BORN, RIGHT = WHEN IT DISAPPEARS. "
+                                    "SCRIPTS: effect:Emit(30), effect:Clear(), effect.Enabled", theme::dim) + p;
+        buttons();
+        return;
+    }
 
     // --- sounds
     if (e0.kind == Kind::Sound) {
@@ -2637,10 +2765,18 @@ void Editor::drawStatusBar() {
 
 // ================================================================ play mode
 
+std::string Editor::gameName() const {
+    return hasProject && !project.name.empty() ? project.name : fileName;
+}
+
 void Editor::startPlay() {
     if (playing) return;
     menu.open = false;
     sounds::stopAll(scene);   // editor previews
+    vfx::clearAll();          // effects start fresh (their bursts fire again)
+    controls = ControlsState();
+    dataSave.open(gameName(), keepSaves);
+    dataSaveFlush = 0;
     playBackup = scene;
     playing = true;
     gemsTotal = gemsTaken = 0;
@@ -2677,6 +2813,8 @@ void Editor::startPlay() {
     ctx.output = [this](const std::string& t, bool err) { addOutput(t, err); };
     ctx.respawn = [this]() { respawn(); };
     ctx.mouseFree = &scriptMouseFree;
+    ctx.controls = &controls;
+    ctx.dataSave = &dataSave;
     ctx.guiRect = [this](int id, float& x, float& y, float& w, float& h) {
         layoutGui();
         auto it = guiLayout.rects.find(id);
@@ -2698,6 +2836,8 @@ void Editor::stopPlay() {
     if (!playing) return;
     scripts.stop();
     sounds::stopAll(scene);
+    dataSave.flush();
+    vfx::clearAll();
     playing = false;
     scene = playBackup;  // everything goes back to the state before playing
     mouseFree = scriptMouseFree = false;
@@ -2744,6 +2884,37 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         if (b == guiHover) scripts.clicked(b);
     }
 
+    // keyboard and mouse for scripts
+    {
+        for (int k = 0; k < plat::KEY_COUNT; ++k) {
+            if (!*keyName(k)) continue;
+            bool was = controls.keys[k];
+            controls.keys[k] = in.down[k];
+            if (in.pressed[k]) scripts.controlEvent("KeyPress", slc::Value::string(keyName(k)));
+            else if (was && !in.down[k]) scripts.controlEvent("KeyRelease", slc::Value::string(keyName(k)));
+        }
+        static const char* mouseNames[plat::MOUSE_COUNT] = {"Left", "Right", "Middle"};
+        for (int b = 0; b < plat::MOUSE_COUNT; ++b) {
+            bool was = controls.mouse[b];
+            controls.mouse[b] = in.mouseDown[b];
+            bool usable = plat::mouseLocked() || mouseFree;   // a click that only catches the mouse doesn't count
+            bool onButton = b == plat::MOUSE_LEFT && guiHover != 0;
+            if (in.mousePressed[b] && usable && !onButton) scripts.controlEvent("MousePress", slc::Value::string(mouseNames[b]));
+            else if (was && !in.mouseDown[b]) scripts.controlEvent("MouseRelease", slc::Value::string(mouseNames[b]));
+        }
+        if (in.wheel != 0) scripts.controlEvent("Scroll", slc::Value::number(in.wheel));
+        controls.mousePos = mouseFree ? vec3(in.mouseX, in.mouseY, 0) : vec3(winW * 0.5f, winH * 0.5f, 0);
+        controls.mouseMove = {in.mouseDX, in.mouseDY, 0};
+        // what the crosshair (or the free mouse) points at
+        vec3 o, d;
+        mouseRay(controls.mousePos.x, controls.mousePos.y, o, d);
+        float dist = 0;
+        int hit = scene.pick(o, d, false, &dist);
+        controls.target = hit >= 0 && dist < 1000 ? scene.entities[hit].id : 0;
+        controls.targetPoint = o + d * dist;
+        controls.targetDist = dist;
+    }
+
     PlayerInput pi;
     if (active) {
         if (plat::mouseLocked()) {
@@ -2755,8 +2926,8 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         pi.jump    = in.down[plat::KEY_SPACE];
         pi.sprint  = in.down[plat::KEY_SHIFT];
         pi.crouch  = in.down[plat::KEY_CTRL] || in.down[plat::KEY_C];
-        if (in.pressed[plat::KEY_F]) flashlight = !flashlight;
-        if (in.pressed[plat::KEY_R]) { respawn(); for (Entity& e : scene.entities) e.collected = false; gemsTaken = 0; won = false; }
+        if (in.pressed[plat::KEY_F] && controls.defaultKeys) flashlight = !flashlight;
+        if (in.pressed[plat::KEY_R] && controls.defaultKeys) { respawn(); for (Entity& e : scene.entities) e.collected = false; gemsTaken = 0; won = false; }
     }
 
     // object behavior
@@ -2830,6 +3001,11 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     for (int id : fresh) scripts.touched(id);
     scripts.update(dt);
     scene.refresh();
+    // effects, and the saved data (written at most once a second)
+    vfx::update(scene, dt, true);
+    dataSaveFlush += dt;
+    if (dataSaveFlush > 1.0) { dataSaveFlush = 0; dataSave.flush(); }
+
     // sounds: 3D position, and Ended events
     std::vector<int> ended;
     sounds::update(scene, playCam.pos, playCam.right(), ended);
@@ -2858,8 +3034,10 @@ void Editor::drawPlayHud(const plat::Input& in) {
         ui.rect(8 * s, 8 * s, ui.textW(buf) + 10 * s, 13 * s, {0, 0, 0}, 0.45f);
         ui.label(13 * s, 11 * s, buf, {0.6f, 1.0f, 1.0f});
     }
-    const char* t = standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART   ALT = MOUSE"
-                               : "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART   ALT = MOUSE";
+    const char* t = controls.defaultKeys
+                        ? (standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART   ALT = MOUSE"
+                                      : "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART   ALT = MOUSE")
+                        : (standalone ? "ESC = QUIT   ALT = MOUSE" : "ESC = BACK TO EDITOR   ALT = MOUSE");
     ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
     // recent script output (fades after a few seconds)
     {

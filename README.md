@@ -29,6 +29,9 @@ The full documentation is in [`docs/`](docs/README.md):
 [Physics](docs/physics.md) ·
 [Sound](docs/sound.md) ·
 [GUI](docs/gui.md) ·
+[Controls](docs/controls.md) ·
+[DataSave](docs/datasave.md) ·
+[VFX maker](docs/vfx.md) ·
 [Scene format](docs/scene-format.md) ·
 [Scripting with SLC](docs/scripting.md) ·
 [Architecture](docs/architecture.md)
@@ -54,6 +57,11 @@ The full documentation is in [`docs/`](docs/README.md):
 - **Move / rotate / scale gizmos** with snapping.
 - **Import** `.obj` models and PNG/JPG/BMP/TGA textures with a button or by dragging files into the window.
 - **Undo / redo**, duplicate, group, rename. Scenes are saved as readable `.slc` text files.
+
+### Effects, controls and saves
+- **VFX maker**: particle effects with 10 presets (fire, smoke, sparks, magic, snow, rain, explosion…), designed with a live preview in the editor
+- **Controls**: keyboard and mouse in scripts (`Controls.KeyPress`, `Controls:IsDown("E")`, `Controls.Target` = what you look at)
+- **DataSave**: the game remembers coins, records and checkpoints between plays (`DataSave:Set` / `DataSave:Get`)
 
 ### Build with Claude
 - A built-in **MCP server** (`SLCEngine.exe --mcp`): Claude can look at your scene, add and change objects, write SLC scripts, take screenshots and play-test the game

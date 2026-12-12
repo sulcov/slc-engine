@@ -63,6 +63,9 @@ public:
     bool   gameWon() const { return won; }
     void   markSaved() { savedState = scene.serialize(); committed = savedState; }
     bool   thumbFromOverview = false;             // project pictures frame the whole scene (no editor camera)
+    bool   keepSaves = true;                      // false: DataSave stays in memory (MCP play-tests)
+    std::string gameName() const;                 // the project's name (the scene's without a project)
+    const ControlsState& controlsState() const { return controls; }
 
     bool standalone = false;     // game only, no editor (--play)
     std::string fileName = "scene";
@@ -139,6 +142,11 @@ private:
     bool  diskWarned = false;
     void drawSavePrompt();
     void captureThumbnail(const Light& light);
+
+    // keyboard / mouse for scripts, and the game's saved data
+    ControlsState controls;
+    DataSave dataSave;
+    double dataSaveFlush = 0;
 
     // scripting
     ScriptRuntime scripts;

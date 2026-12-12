@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Play** to walk through it in first person.
 
-This documentation describes **version 0.8.0**.
+This documentation describes **version 0.9.0**.
 
 ## Contents
 
@@ -30,6 +30,9 @@ This documentation describes **version 0.8.0**.
 | [Physics](physics.md) | Frozen and unfrozen parts: falling, stacking, pushing |
 | [Sound](sound.md) | Sound objects, 2D and 3D sound, WAV and OGG |
 | [GUI](gui.md) | Frames, labels, buttons and images on top of the game |
+| [Controls](controls.md) | Keyboard and mouse in scripts |
+| [DataSave](datasave.md) | Remembering progress between plays |
+| [VFX maker](vfx.md) | Effects: fire, smoke, sparks, magic, snow, explosions… |
 | [Scene file format](scene-format.md) | The `.slc` text format, line by line |
 | [Scripting with SLC](scripting.md) | The SLC language, the code editor and the full game API |
 | [Engine architecture](architecture.md) | How the source code is organized, for engine developers |
@@ -43,7 +46,7 @@ This documentation describes **version 0.8.0**.
   - **Lighting** holds the global light settings: sun, sky, fog and shadows.
   - **GUI** holds 2D elements drawn on top of the game: text, buttons, pictures.
   - **GameStorage** holds objects that are kept *out* of the world. They are not drawn and don't collide, but they still exist, so scripts can move them into Workspace (for example to spawn an enemy).
-- Objects are instances of a **class**: `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, or one of the GUI classes `Frame`, `TextLabel`, `TextButton`, `ImageLabel`.
+- Objects are instances of a **class**: `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, `Effect`, or one of the GUI classes `Frame`, `TextLabel`, `TextButton`, `ImageLabel`.
 - **Scripts** are written in **SLC**, the engine's own language, in the built-in code editor. They run when you press Play.
 - Every object has a **Name**, a **Parent** and a set of **properties** that you edit in the Properties panel.
 - A scene is saved as a readable text file with the `.slc` extension.
@@ -95,6 +98,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `audio.*` | Sound files (WAV reader, OGG through stb_vorbis) and the mixer: voices with volume, pitch, pan and looping, mixed on a thread into waveOut (Windows) |
 | `sounds.*` | Sound objects: play / stop / pause, 3D volume and panning from the camera, `Ended` |
 | `physics.*` | Unfrozen parts: gravity, axis-separated box collisions, ramps, friction, sleeping, pushing by the player |
+| `vfx.*` | Effects: particle simulation (live in the editor too) and camera-facing quads; drawn by `Renderer::drawParticles` (normal ones sorted, glowing ones added) |
+| `datasave.*` | DataSave: a JSON file per game in the settings folder, written safely through a temporary file |
 | `gui.*` | GUI layout (scale + offset + anchor, nested), drawing and hit-testing |
 | `json.*` | A small JSON reader and writer |
 | `mcp.*` | The MCP server (`--mcp`): JSON-RPC over stdin/stdout, the tools, off-screen screenshots (PNG via stb_image_write) and invisible play-tests |
@@ -264,6 +269,196 @@ Blender uses Z-up by default. The exporter's **Forward −Z, Up Y** setting give
     }
     {
         std::string t;
+        t += R"SLCDOC(# Controls: keyboard and mouse in scripts
+
+**Controls** tells scripts what the player does with the keyboard and the mouse: press E to open a door, click to shoot, hold Q to run a machine, scroll to zoom.
+
+`Controls` can be used in any script (it is also `game.Controls`).
+
+## Events
+
+```lua
+Controls.KeyPress:Connect(function(key)
+    if key == "E" then
+        print("E was pressed")
+    end
+end)
+```
+
+| Event | Fires | Passes |
+|---|---|---|
+| `Controls.KeyPress` | A key was pressed (once, not while held) | the key's name, e.g. `"E"` |
+| `Controls.KeyRelease` | A key was let go | the key's name |
+| `Controls.MousePress` | A mouse button was pressed | `"Left"`, `"Right"` or `"Middle"` |
+| `Controls.MouseRelease` | A mouse button was let go | the button |
+| `Controls.Scroll` | The mouse wheel turned | how much: positive = up, negative = down |
+
+A click on a GUI button goes to the button's `Clicked` and not to `MousePress`. The click that only catches the mouse (after the window lost focus) doesn't count either.
+
+## Checking at any moment
+
+| | Type | |
+|---|---|---|
+| `Controls:IsDown(key)` | boolean | Is this key held down right now? |
+| `Controls:IsMouseDown(button)` | boolean | `"Left"` (default), `"Right"` or `"Middle"` |
+| `Controls.MousePosition` | vector | The mouse on the screen in pixels (x, y). When the mouse turns the camera, this is the middle of the screen (the crosshair). |
+| `Controls.MouseMove` | vector | How far the mouse moved this frame (x, y) |
+| `Controls.Target` | object / `nil` | The object under the crosshair (or under the free mouse) |
+| `Controls.TargetPoint` | vector / `nil` | The exact point on it |
+| `Controls.TargetDistance` | number / `nil` | How far away it is, in meters |
+| `Controls.DefaultKeys` | boolean | `true` (default): **F** switches the flashlight and **R** restarts. Set it to `false` to use F and R in your own game. |
+
+```lua
+-- hold Shift + W for a turbo
+game.Update:Connect(function(dt)
+    if Controls:IsDown("Shift") and Controls:IsDown("W") then
+        game.Player.SprintSpeed = 14
+    else
+        game.Player.SprintSpeed = 8.5
+    end
+end)
+```
+
+## Key names
+
+| Keys | Names |
+|---|---|
+| Letters | `"A"` … `"Z"` |
+| Digits | `"0"` … `"9"` |
+| Others | `"Space"`, `"Shift"`, `"Ctrl"`, `"Alt"`, `"Enter"`, `"Tab"`, `"Backspace"`, `"Delete"`, `"Home"`, `"End"` |
+| Arrows | `"Left"`, `"Right"`, `"Up"`, `"Down"` |
+
+Names don't care about upper or lower case in `IsDown` (`"e"` works too). The events always pass them as in the table.
+
+**Esc** always stops the game, and holding **Alt** frees the mouse for GUI buttons. W, A, S, D, Space, Shift and C / Ctrl still move the player; scripts see them too. To take the movement away (in a menu), set `game.Player.WalkSpeed = 0`.
+
+## Examples
+
+```lua
+-- E opens the door you look at, if you are close enough
+Controls.KeyPress:Connect(function(key)
+    if key ~= "E" then return end
+    local thing = Controls.Target
+    if thing and thing.Name == "Door" and Controls.TargetDistance < 3 then
+        thing.Solid = false
+        thing.Visible = false
+    end
+end)
+```
+
+```lua
+-- left click throws a ball where you look
+Controls.MousePress:Connect(function(button)
+    if button ~= "Left" then return end
+    local ball = new("Part", workspace)
+    ball.Shape = "Sphere"
+    ball.Size = Vector(0.4, 0.4, 0.4)
+    ball.Position = game.Player.Position + Vector(0, 1.5, 0) + game.Player.LookDirection
+    ball.Frozen = false
+    ball.Velocity = game.Player.LookDirection * 18
+    after(5, function() ball:Destroy() end)
+end)
+```
+
+```lua
+-- number keys pick a color for what you look at
+local colors = {["1"] = rgb(230, 60, 60), ["2"] = rgb(60, 200, 90), ["3"] = rgb(60, 120, 240)}
+Controls.KeyPress:Connect(function(key)
+    local c = colors[key]
+    if c and Controls.Target then Controls.Target.Color = c end
+end)
+```
+)SLCDOC";
+        list.push_back({"controls", t});
+    }
+    {
+        std::string t;
+        t += R"SLCDOC(# DataSave: remembering progress
+
+**DataSave** keeps values after the game ends: coins, the best time, unlocked levels, settings. The next time the game starts, they are still there.
+
+```lua
+local coins = DataSave:Get("coins", 0)     -- 0 when nothing is saved yet
+coins = coins + 10
+DataSave:Set("coins", coins)
+```
+
+## Methods
+
+| | |
+|---|---|
+| `DataSave:Set(key, value)` | Saves a value under a name. `nil` removes it. |
+| `DataSave:Get(key, default)` | The saved value, or `default` (or `nil`) when there is none |
+| `DataSave:Has(key)` | `true` if something is saved under that name |
+| `DataSave:Remove(key)` | Forgets one value |
+| `DataSave:Add(key, amount)` | Adds to a saved number (starting from 0) and returns the new value. `amount` is 1 when left out. |
+| `DataSave:Keys()` | A list of every saved name |
+| `DataSave:Clear()` | Forgets everything |
+| `DataSave.Count` | How many values are saved |
+
+Keys are text. Values can be **numbers, text, true/false, lists, maps, vectors and colors**, also nested:
+
+```lua
+DataSave:Set("best", {time = 41.7, name = "Bob"})
+DataSave:Set("checkpoint", Vector(12, 3, -40))
+DataSave:Set("unlocked", ["Level 1", "Level 2"])
+
+local best = DataSave:Get("best", {time = 999})
+print(best.time)
+```
+
+Objects (parts, GUI elements...) can't be saved, because they don't exist any more next time. Save their name or position instead.
+
+## Where it is kept
+
+Each game has one small file in your settings folder, named after the project:
+
+| System | File |
+|---|---|
+| Windows | `%APPDATA%\SLC Engine\saves\<project>.json` |
+| Linux | `~/.config/slc-engine/saves/<project>.json` |
+
+It is written about once a second while something changes, and when the game stops.
+
+**Playing in the editor uses the same save as the game**, so you can test that things are remembered. Select **Workspace** in the Explorer to see what is saved; **CLEAR SAVED DATA** starts from zero.
+
+Play-tests made by Claude through MCP use a temporary save and never touch the real one.
+
+## Examples
+
+```lua
+-- count how many times the game was played
+local plays = DataSave:Add("plays")
+message("Welcome back! Game number " .. plays, 3)
+```
+
+```lua
+-- a checkpoint: touching the flag saves the spot, starting the game puts you back there
+workspace.Flag.Touched:Connect(function()
+    DataSave:Set("checkpoint", workspace.Flag.Position + Vector(0, 1, 0))
+    message("Checkpoint!", 2)
+end)
+local spot = DataSave:Get("checkpoint")
+if spot then game.Player.Position = spot end
+```
+
+```lua
+-- the best time
+local start = time()
+workspace.Goal.Touched:Connect(function()
+    local t = time() - start
+    local best = DataSave:Get("bestTime", 9999)
+    if t < best then
+        DataSave:Set("bestTime", t)
+        message("New record: " .. math.floor(t * 10) / 10 .. " s", 4)
+    end
+end)
+```
+)SLCDOC";
+        list.push_back({"datasave", t});
+    }
+    {
+        std::string t;
         t += R"SLCDOC(# Editor
 
 ## Panels
@@ -361,6 +556,7 @@ The **Insert** panel adds:
 | SCRIPT | A `Script`, opened in the code editor |
 | SOUND | A `Sound`. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |
 | FRAME, LABEL, BUTTON, IMAGE | GUI elements, in **GUI** or inside the selected Frame. See [GUI](gui.md). |
+| EFFECT | An `Effect` (particles), designed in the VFX MAKER. With a part selected it sits on the part. See [VFX maker](vfx.md). |
 
 New objects are placed where the camera is looking. **Where they go in the tree** depends on the selection:
 
@@ -517,6 +713,8 @@ Press `F5` or **PLAY** to test the scene in first person. Press `Esc` to stop. A
 | `F` | Flashlight on / off |
 | `R` | Restart: back to the start, crystals reset |
 | hold `Alt` | Free the mouse to click GUI buttons. See [GUI](gui.md#clicking-buttons-in-the-game). |
+
+Scripts can react to any key and mouse button with [Controls](controls.md), and use F and R themselves with `Controls.DefaultKeys = false`.
 | `Esc` | Back to the editor (or quit, in standalone mode) |
 
 If the window loses focus, the mouse is released. Click to continue.
@@ -1144,7 +1342,7 @@ Positions and sizes are in meters (1 unit = 1 m). Rotations are in degrees. Colo
 |---|---|---|---|---|
 | `Name` | NAME | `name` | text | Display name. Doesn't have to be unique. |
 | `Parent` | PARENT | `parent` | object / service | What the object is inside. See [Explorer](explorer.md). |
-| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, `Frame`, `TextLabel`, `TextButton` or `ImageLabel`. Read-only. |
+| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, `Frame`, `TextLabel`, `TextButton`, `ImageLabel` or `Effect`. Read-only. |
 
 Every object also has a numeric **id** (file key `id`) that is unique within the scene. It identifies the object in the file and never changes.
 
@@ -1292,6 +1490,10 @@ Plays a `.wav` or `.ogg` file. Inside a part it is a 3D sound. All properties ar
 
 2D elements in the **GUI** service, drawn on top of the game. All properties are on the [GUI](gui.md#properties) page.
 
+## Effect
+
+Shoots particles (fire, smoke, sparks…). Shown as a small cube in the editor only. All properties are on the [VFX maker](vfx.md#settings) page.
+
 ## GUI (service)
 
 Holds the GUI elements. Selecting it shows buttons to add elements. See [GUI](gui.md).
@@ -1435,7 +1637,7 @@ end
 
 ## Structure
 
-1. The first line is the header `SLC_SCENE <version>`. The current version is **3** (0.7: sounds, GUI and `frozen`).
+1. The first line is the header `SLC_SCENE <version>`. The current version is **3** (0.7: sounds, GUI and `frozen`; 0.9 adds the `effect` class with new keys).
 2. `workspace` and `lighting` lines hold service properties.
 3. Each object is a block from `entity` to `end`.
 
@@ -1462,7 +1664,7 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | Key | Classes | Value |
 |---|---|---|
 | `id` | all | Positive integer, unique in the file |
-| `class` | all | `part`, `meshpart`, `light`, `model`, `folder`, `script`, `sound`, `frame`, `textlabel`, `textbutton`, `imagelabel` (missing = `part`) |
+| `class` | all | `part`, `meshpart`, `light`, `model`, `folder`, `script`, `sound`, `frame`, `textlabel`, `textbutton`, `imagelabel`, `effect` (missing = `part`) |
 | `parent` | all | `-1` Workspace, `-3` GameStorage, `-4` GUI, or the `id` of another object |
 | `name` | all | The rest of the line (may contain spaces) |
 | `pos` | part, meshpart, light | x y z |
@@ -1492,6 +1694,10 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | `border`, `bordercolor` | GUI elements | Pixels; r g b |
 | `text`, `textcolor`, `textsize`, `align` | textlabel, textbutton | The rest of the line; r g b; 1–16; 0 left, 1 center, 2 right |
 | `texture` | imagelabel | The image |
+| `rate`, `burst`, `limit`, `spread`, `drag`, `fxgravity`, `look` | effect | Numbers (look: 0 soft, 1 square, 2 spark) |
+| `life`, `speed`, `size`, `alpha` | effect | Two numbers: start and end (or min and max) |
+| `dir`, `area`, `colorend` | effect | x y z / r g b |
+| `pos`, `color`, `glow`, `visible` | effect | Position, start color, glow, enabled |
 
 Objects can appear in any order. A child may come before its parent.
 
@@ -1808,7 +2014,7 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 | `time()` | Seconds since play started |
 | `after(seconds, fn)` | Calls `fn` once, later. Returns a timer. |
 | `every(seconds, fn)` | Calls `fn` repeatedly. Returns a timer. |
-| `new(className, parent)` | Creates `"Part"`, `"Light"`, `"Model"`, `"Folder"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"` or `"ImageLabel"`. `parent` is optional. |
+| `new(className, parent)` | Creates `"Part"`, `"Light"`, `"Model"`, `"Folder"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"` or `"Effect"`. `parent` is optional. |
 | `Vector(x, y, z)` | A vector |
 | `Color(r, g, b)` | A color, 0–1 |
 | `rgb(r, g, b)` | A color, 0–255 |
@@ -1848,6 +2054,8 @@ part.Position = Vector(p.X, 5, p.Z)
 | `game` | The root of everything |
 | `workspace` | Same as `game.Workspace` |
 | `gui` | Same as `game.GUI` |
+| `Controls` | Keyboard and mouse. See [Controls](controls.md). |
+| `DataSave` | What the game remembers between plays. See [DataSave](datasave.md). |
 | `script` | The Script object that is running (e.g. `script.Parent`) |
 
 ### game
@@ -1855,6 +2063,7 @@ part.Position = Vector(p.X, 5, p.Z)
 | Property | |
 |---|---|
 | `game.Workspace`, `game.Lighting`, `game.GameStorage`, `game.GUI` | The services |
+| `game.Controls`, `game.DataSave` | Same as `Controls` and `DataSave` |
 | `game.Player` | The player |
 | `game.Update` | Event fired every frame with the frame time `dt` |
 | `game.Time` | Seconds since play started |
@@ -1879,12 +2088,12 @@ if door then door.Visible = false end
 
 | Method | Does |
 |---|---|
-| `obj:FindFirstChild(name)` | The child with that name, or `nil`. `obj:FindFirstChild(name, true)` also searches deeper. |
+)SLCDOC";
+        t += R"SLCDOC(| `obj:FindFirstChild(name)` | The child with that name, or `nil`. `obj:FindFirstChild(name, true)` also searches deeper. |
 | `obj:GetChildren()` | List of children |
 | `obj:GetDescendants()` | List of everything inside, at any depth |
 | `obj:IsA(className)` | `true` if the class matches. `"BasePart"` matches Part and MeshPart. |
-)SLCDOC";
-        t += R"SLCDOC(| `obj:Clone()` | A copy with everything inside. Its `Parent` is `nil` until you set it. |
+| `obj:Clone()` | A copy with everything inside. Its `Parent` is `nil` until you set it. |
 | `obj:Destroy()` | Removes the object with everything inside |
 | `obj:GetPivot()` | Its position (for a Model: the center of everything inside) |
 | `obj:PivotTo(vector)` | Moves it (a Model moves all its children) |
@@ -1898,7 +2107,7 @@ Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChi
 |---|---|---|
 | `Name` | text | Readable and writable |
 | `Parent` | object / `nil` | Setting it moves the object. `nil` takes it out of the tree. |
-| `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"`, `"Workspace"`, … Read-only. |
+| `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"`, `"Effect"`, `"Workspace"`, … Read-only. |
 
 Moving objects between **GameStorage** and **Workspace** is how you spawn and hide things:
 
@@ -1953,6 +2162,24 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 ```lua
 workspace.Music.Volume = 0.3
 workspace.Explosion:Play()
+```
+
+### Effect
+
+`Enabled`, `Rate`, `Burst`, `Limit`, `Area`, `LifeMin`, `LifeMax`, `SpeedMin`, `SpeedMax`, `Direction`, `Spread`, `Gravity`, `Drag`, `Look`, `Glow`, `StartSize`, `EndSize`, `StartOpacity`, `EndOpacity`, `StartColor`, `EndColor`, `Position`, `Count` (read-only), `Preset` (set only). Methods `:Emit(count)` and `:Clear()`. Details: [VFX maker](vfx.md).
+
+```lua
+workspace.Torch.Fire.Enabled = false
+workspace.Boom:Emit(60)
+```
+
+### Controls and DataSave
+
+Keyboard and mouse: [Controls](controls.md). Saving progress: [DataSave](datasave.md).
+
+```lua
+Controls.KeyPress:Connect(function(key) print(key) end)
+DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 ```
 
 ### GUI elements
@@ -2032,6 +2259,9 @@ connection:Disconnect()   -- stop listening
 | `game.Update` | Every frame | `dt`, the frame time in seconds |
 | `button.Clicked` | When a TextButton is clicked | nothing |
 | `sound.Ended` | When a Sound plays to its end | nothing |
+| `Controls.KeyPress`, `Controls.KeyRelease` | A key is pressed / let go | the key's name |
+| `Controls.MousePress`, `Controls.MouseRelease` | A mouse button is pressed / let go | `"Left"`, `"Right"` or `"Middle"` |
+| `Controls.Scroll` | The mouse wheel turns | the amount |
 
 `Touched` also works on parts that aren't Solid (pickups, invisible trigger zones).
 
@@ -2280,6 +2510,103 @@ The whole file is loaded into memory. A 3-minute stereo song takes about 60 MB, 
 - Very loud combinations are softly limited instead of crackling.
 )SLCDOC";
         list.push_back({"sound", t});
+    }
+    {
+        std::string t;
+        t += R"SLCDOC(# VFX maker: effects
+
+An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, explosions, fountains, dust. You design it in the **VFX MAKER** in the Properties panel and see it live in the editor while you change it.
+
+## Making an effect
+
+1. Click **EFFECT** in the Insert panel. With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
+2. Pick a **preset**: SPARKLE, FIRE, SMOKE, SPARKS, MAGIC, SNOW, RAIN, EXPLOSION, FOUNTAIN, DUST.
+3. Change anything you like. The editor shows the result right away. **> EMIT NOW** shoots a burst to try it.
+4. Press Play. Particles also fly in the game, of course.
+
+In the editor an effect is shown as a small cube (like a light), only in the editor.
+
+## Settings
+
+Values with two numbers are **at the start and the end** of a particle's life (left = when it appears, right = when it disappears). Particles change smoothly from one to the other.
+
+| Property (script) | Panel | File key | Default | What it does |
+|---|---|---|---|---|
+| `Enabled` | ENABLED | `visible` | on | Shoots particles. Particles already flying finish their life. |
+| `Rate` | RATE | `rate` | 20 | Particles per second |
+| `Burst` | BURST | `burst` | 0 | Particles shot at once when the game starts (an explosion uses only this) |
+| `Limit` | LIMIT | `limit` | 500 | The most particles of this effect alive at once (up to 5000) |
+| `Area` | AREA | `area` | 0, 0, 0 | A box the particles start in. 0 = one point. Snow and rain use a large flat area. |
+| `LifeMin`, `LifeMax` | LIFE | `life` | 1, 1.5 | How long a particle lives (seconds, random between the two) |
+| `SpeedMin`, `SpeedMax` | SPEED | `speed` | 1, 2 | Speed at the start (m/s) |
+| `Direction` | DIR | `dir` | 0, 1, 0 | Where particles fly (up by default) |
+| `Spread` | SPREAD | `spread` | 25 | Degrees around the direction: 0 = a thin line, 180 = every way |
+| `Gravity` | GRAVITY | `fxgravity` | 0 | 1 = particles fall like everything else, negative = they rise (fire, smoke) |
+| `Drag` | DRAG | `drag` | 0 | Slows them down (air) |
+| `Look` | SHAPE | `look` | Soft | `"Soft"` round dot, `"Square"`, `"Spark"` a streak along the movement |
+| `Glow` | GLOW | `glow` | on | Light adds up and shines (fire, magic). Off = normal see-through particles (smoke, snow). |
+| `StartSize`, `EndSize` | SIZE | `size` | 0.3, 0.1 | Size in meters |
+| `StartOpacity`, `EndOpacity` | OPACITY | `alpha` | 1, 0 | 1 = solid, 0 = invisible. Ending at 0 makes particles fade out. |
+| `StartColor`, `EndColor` | START C, END C | `color`, `colorend` | | Colors at birth and at the end |
+| `Position` | POSITION | `pos` | | Where the particles come from |
+| `Count` | (shown under ENABLED) | – | | Scripts, read-only: particles alive now |
+
+Scripts can also set `effect.Preset = "Fire"` (any preset name).
+
+## Scripts
+
+| | |
+|---|---|
+| `effect:Emit(count)` | Shoots `count` particles at once (without a number: as many as `Burst`) |
+| `effect:Clear()` | Removes every particle of the effect |
+| `effect.Enabled = false` | Stops shooting new particles |
+
+```lua
+-- an explosion where the player clicks
+local boom = workspace.Boom      -- an Effect with the EXPLOSION preset, Rate 0
+Controls.MousePress:Connect(function()
+    if Controls.TargetPoint then
+        boom.Position = Controls.TargetPoint
+        boom:Emit(80)
+    end
+end)
+```
+
+```lua
+-- a campfire you can put out with E
+local fire = workspace.Campfire.Fire
+local smoke = workspace.Campfire.Smoke
+smoke.Enabled = false
+Controls.KeyPress:Connect(function(key)
+    if key == "E" and Controls.Target == workspace.Campfire then
+        fire.Enabled = false
+        smoke.Enabled = true
+        after(4, function() smoke.Enabled = false end)
+    end
+end)
+```
+
+```lua
+-- a pickup that bursts into sparkles
+local coin = workspace.Coin
+local sparkle = new("Effect", workspace)
+sparkle.Preset = "Sparkle"
+sparkle.Rate = 0
+coin.Touched:Connect(function()
+    sparkle.Position = coin.Position
+    sparkle:Emit(40)
+    coin.Parent = game.GameStorage
+end)
+```
+
+## Good to know
+
+- Particles don't collide with anything and don't light up the scene (put a Light next to a fire for that).
+- Many particles cost speed. A few thousand in total are fine on any PC.
+- Snow and rain look best with a large **Area** placed high above the player.
+- Particles are never saved: every time the game starts, effects start fresh.
+)SLCDOC";
+        list.push_back({"vfx", t});
     }
     return list;
 }

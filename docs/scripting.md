@@ -283,7 +283,7 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 | `time()` | Seconds since play started |
 | `after(seconds, fn)` | Calls `fn` once, later. Returns a timer. |
 | `every(seconds, fn)` | Calls `fn` repeatedly. Returns a timer. |
-| `new(className, parent)` | Creates `"Part"`, `"Light"`, `"Model"`, `"Folder"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"` or `"ImageLabel"`. `parent` is optional. |
+| `new(className, parent)` | Creates `"Part"`, `"Light"`, `"Model"`, `"Folder"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"` or `"Effect"`. `parent` is optional. |
 | `Vector(x, y, z)` | A vector |
 | `Color(r, g, b)` | A color, 0–1 |
 | `rgb(r, g, b)` | A color, 0–255 |
@@ -323,6 +323,8 @@ part.Position = Vector(p.X, 5, p.Z)
 | `game` | The root of everything |
 | `workspace` | Same as `game.Workspace` |
 | `gui` | Same as `game.GUI` |
+| `Controls` | Keyboard and mouse. See [Controls](controls.md). |
+| `DataSave` | What the game remembers between plays. See [DataSave](datasave.md). |
 | `script` | The Script object that is running (e.g. `script.Parent`) |
 
 ### game
@@ -330,6 +332,7 @@ part.Position = Vector(p.X, 5, p.Z)
 | Property | |
 |---|---|
 | `game.Workspace`, `game.Lighting`, `game.GameStorage`, `game.GUI` | The services |
+| `game.Controls`, `game.DataSave` | Same as `Controls` and `DataSave` |
 | `game.Player` | The player |
 | `game.Update` | Event fired every frame with the frame time `dt` |
 | `game.Time` | Seconds since play started |
@@ -372,7 +375,7 @@ Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChi
 |---|---|---|
 | `Name` | text | Readable and writable |
 | `Parent` | object / `nil` | Setting it moves the object. `nil` takes it out of the tree. |
-| `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"`, `"Workspace"`, … Read-only. |
+| `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"`, `"Effect"`, `"Workspace"`, … Read-only. |
 
 Moving objects between **GameStorage** and **Workspace** is how you spawn and hide things:
 
@@ -427,6 +430,24 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 ```lua
 workspace.Music.Volume = 0.3
 workspace.Explosion:Play()
+```
+
+### Effect
+
+`Enabled`, `Rate`, `Burst`, `Limit`, `Area`, `LifeMin`, `LifeMax`, `SpeedMin`, `SpeedMax`, `Direction`, `Spread`, `Gravity`, `Drag`, `Look`, `Glow`, `StartSize`, `EndSize`, `StartOpacity`, `EndOpacity`, `StartColor`, `EndColor`, `Position`, `Count` (read-only), `Preset` (set only). Methods `:Emit(count)` and `:Clear()`. Details: [VFX maker](vfx.md).
+
+```lua
+workspace.Torch.Fire.Enabled = false
+workspace.Boom:Emit(60)
+```
+
+### Controls and DataSave
+
+Keyboard and mouse: [Controls](controls.md). Saving progress: [DataSave](datasave.md).
+
+```lua
+Controls.KeyPress:Connect(function(key) print(key) end)
+DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 ```
 
 ### GUI elements
@@ -506,6 +527,9 @@ connection:Disconnect()   -- stop listening
 | `game.Update` | Every frame | `dt`, the frame time in seconds |
 | `button.Clicked` | When a TextButton is clicked | nothing |
 | `sound.Ended` | When a Sound plays to its end | nothing |
+| `Controls.KeyPress`, `Controls.KeyRelease` | A key is pressed / let go | the key's name |
+| `Controls.MousePress`, `Controls.MouseRelease` | A mouse button is pressed / let go | `"Left"`, `"Right"` or `"Middle"` |
+| `Controls.Scroll` | The mouse wheel turns | the amount |
 
 `Touched` also works on parts that aren't Solid (pickups, invisible trigger zones).
 

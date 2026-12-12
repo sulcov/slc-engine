@@ -95,6 +95,7 @@ The **Insert** panel adds:
 | SCRIPT | A `Script`, opened in the code editor |
 | SOUND | A `Sound`. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |
 | FRAME, LABEL, BUTTON, IMAGE | GUI elements, in **GUI** or inside the selected Frame. See [GUI](gui.md). |
+| EFFECT | An `Effect` (particles), designed in the VFX MAKER. With a part selected it sits on the part. See [VFX maker](vfx.md). |
 
 New objects are placed where the camera is looking. **Where they go in the tree** depends on the selection:
 

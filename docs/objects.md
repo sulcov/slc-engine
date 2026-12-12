@@ -16,7 +16,7 @@ Positions and sizes are in meters (1 unit = 1 m). Rotations are in degrees. Colo
 |---|---|---|---|---|
 | `Name` | NAME | `name` | text | Display name. Doesn't have to be unique. |
 | `Parent` | PARENT | `parent` | object / service | What the object is inside. See [Explorer](explorer.md). |
-| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, `Frame`, `TextLabel`, `TextButton` or `ImageLabel`. Read-only. |
+| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model`, `Folder`, `Script`, `Sound`, `Frame`, `TextLabel`, `TextButton`, `ImageLabel` or `Effect`. Read-only. |
 
 Every object also has a numeric **id** (file key `id`) that is unique within the scene. It identifies the object in the file and never changes.
 
@@ -163,6 +163,10 @@ Plays a `.wav` or `.ogg` file. Inside a part it is a 3D sound. All properties ar
 ## Frame, TextLabel, TextButton, ImageLabel
 
 2D elements in the **GUI** service, drawn on top of the game. All properties are on the [GUI](gui.md#properties) page.
+
+## Effect
+
+Shoots particles (fire, smoke, sparks…). Shown as a small cube in the editor only. All properties are on the [VFX maker](vfx.md#settings) page.
 
 ## GUI (service)
 

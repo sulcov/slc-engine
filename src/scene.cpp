@@ -33,6 +33,7 @@ const char* kindName(Kind k) {
         case Kind::TextLabel:  return "TEXTLABEL";
         case Kind::TextButton: return "TEXTBUTTON";
         case Kind::ImageLabel: return "IMAGELABEL";
+        case Kind::Effect:   return "EFFECT";
         default:             return "?";
     }
 }
@@ -49,6 +50,7 @@ static const char* kindKey(Kind k) {
         case Kind::TextLabel:  return "textlabel";
         case Kind::TextButton: return "textbutton";
         case Kind::ImageLabel: return "imagelabel";
+        case Kind::Effect:   return "effect";
         default:             return "part";
     }
 }
@@ -211,6 +213,68 @@ std::string Scene::uniqueName(const std::string& base) const {
     }
 }
 
+const char* effectPresetName(int p) {
+    static const char* n[EFFECT_PRESETS] = {"SPARKLE", "FIRE", "SMOKE", "SPARKS", "MAGIC", "SNOW", "RAIN", "EXPLOSION", "FOUNTAIN", "DUST"};
+    return p >= 0 && p < EFFECT_PRESETS ? n[p] : "?";
+}
+
+void applyEffectPreset(Entity& e, int p) {
+    // everything back to a neutral start, then the preset's values
+    e.rate = 20; e.burst = 0; e.lifeMin = 1; e.lifeMax = 1.5f; e.speedMin = 1; e.speedMax = 2; e.spread = 25;
+    e.dir = {0, 1, 0}; e.fxGravity = 0; e.drag = 0; e.sizeStart = 0.3f; e.sizeEnd = 0.1f; e.alphaStart = 1; e.alphaEnd = 0;
+    e.look = 0; e.glow = true; e.area = {}; e.limit = 500;
+    switch (p) {
+        case 0:  // sparkle: little stars around
+            e.color = {1, 0.95f, 0.6f}; e.colorEnd = {1, 0.7f, 0.3f}; e.rate = 15; e.spread = 180; e.speedMin = 0.2f; e.speedMax = 0.6f;
+            e.sizeStart = 0.18f; e.sizeEnd = 0; e.area = {1, 1, 1};
+            break;
+        case 1:  // fire
+            e.color = {1, 0.75f, 0.2f}; e.colorEnd = {0.9f, 0.15f, 0.05f}; e.rate = 60; e.lifeMin = 0.5f; e.lifeMax = 1.0f;
+            e.speedMin = 1.2f; e.speedMax = 2.2f; e.spread = 15; e.fxGravity = -0.15f; e.sizeStart = 0.6f; e.sizeEnd = 0.1f;
+            e.alphaStart = 0.55f; e.area = {0.5f, 0, 0.5f};
+            break;
+        case 2:  // smoke
+            e.color = {0.3f, 0.3f, 0.32f}; e.colorEnd = {0.55f, 0.55f, 0.58f}; e.rate = 12; e.lifeMin = 2.5f; e.lifeMax = 4;
+            e.speedMin = 0.6f; e.speedMax = 1.1f; e.spread = 20; e.drag = 0.4f; e.sizeStart = 0.5f; e.sizeEnd = 2.2f;
+            e.alphaStart = 0.35f; e.glow = false; e.area = {0.4f, 0, 0.4f};
+            break;
+        case 3:  // sparks
+            e.color = {1, 0.9f, 0.5f}; e.colorEnd = {1, 0.4f, 0.1f}; e.rate = 40; e.lifeMin = 0.4f; e.lifeMax = 0.9f;
+            e.speedMin = 4; e.speedMax = 8; e.spread = 50; e.fxGravity = 1; e.sizeStart = 0.12f; e.sizeEnd = 0.05f; e.look = 2;
+            break;
+        case 4:  // magic
+            e.color = {0.6f, 0.4f, 1}; e.colorEnd = {0.2f, 0.9f, 1}; e.rate = 35; e.lifeMin = 1; e.lifeMax = 2;
+            e.speedMin = 0.3f; e.speedMax = 1; e.spread = 180; e.fxGravity = -0.1f; e.sizeStart = 0.25f; e.sizeEnd = 0;
+            e.area = {1.2f, 0.2f, 1.2f};
+            break;
+        case 5:  // snow
+            e.color = {1, 1, 1}; e.colorEnd = {0.9f, 0.95f, 1}; e.rate = 80; e.lifeMin = 5; e.lifeMax = 7; e.dir = {0, -1, 0};
+            e.speedMin = 0.8f; e.speedMax = 1.4f; e.spread = 10; e.sizeStart = 0.12f; e.sizeEnd = 0.12f; e.alphaStart = 0.9f;
+            e.alphaEnd = 0.6f; e.glow = false; e.area = {30, 0, 30}; e.limit = 1500;
+            break;
+        case 6:  // rain
+            e.color = {0.7f, 0.8f, 1}; e.colorEnd = {0.7f, 0.8f, 1}; e.rate = 400; e.lifeMin = 1.2f; e.lifeMax = 1.4f; e.dir = {0, -1, 0};
+            e.speedMin = 14; e.speedMax = 16; e.spread = 2; e.sizeStart = 0.05f; e.sizeEnd = 0.05f; e.alphaStart = 0.6f;
+            e.alphaEnd = 0.5f; e.look = 2; e.glow = false; e.area = {30, 0, 30}; e.limit = 3000;
+            break;
+        case 7:  // explosion: one big burst
+            e.color = {1, 0.85f, 0.3f}; e.colorEnd = {0.5f, 0.1f, 0.05f}; e.rate = 0; e.burst = 80; e.lifeMin = 0.5f; e.lifeMax = 1.2f;
+            e.speedMin = 3; e.speedMax = 9; e.spread = 180; e.drag = 2; e.sizeStart = 0.8f; e.sizeEnd = 0.2f;
+            break;
+        case 8:  // fountain
+            e.color = {0.5f, 0.75f, 1}; e.colorEnd = {0.8f, 0.9f, 1}; e.rate = 120; e.lifeMin = 1.2f; e.lifeMax = 1.6f;
+            e.speedMin = 6; e.speedMax = 7; e.spread = 8; e.fxGravity = 1; e.sizeStart = 0.15f; e.sizeEnd = 0.1f; e.alphaStart = 0.8f;
+            e.glow = false;
+            break;
+        case 9:  // dust
+            e.color = {0.75f, 0.65f, 0.5f}; e.colorEnd = {0.8f, 0.72f, 0.6f}; e.rate = 10; e.lifeMin = 3; e.lifeMax = 5;
+            e.speedMin = 0.05f; e.speedMax = 0.2f; e.spread = 180; e.sizeStart = 0.06f; e.sizeEnd = 0.06f; e.alphaStart = 0.6f;
+            e.alphaEnd = 0; e.glow = false; e.area = {6, 2, 6};
+            break;
+        default: break;
+    }
+}
+
 Entity& Scene::add(Kind kind, Shape shape, int parent) {
     Entity e;
     e.id = nextId++;
@@ -283,6 +347,11 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
             e.gsize = {0, 180, 0, 44};
             e.textSize = 3;
             break;
+        case Kind::Effect:
+            base = "EFFECT";
+            e.scale = {0.4f, 0.4f, 0.4f};
+            applyEffectPreset(e, 0);
+            break;
         case Kind::ImageLabel:
             base = "IMAGELABEL";
             e.color = {1, 1, 1};
@@ -291,7 +360,7 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
             break;
         default: break;
     }
-    if (kind == Kind::Sound || e.isGui()) {
+    if (kind == Kind::Sound || kind == Kind::Effect || e.isGui()) {
         e.solid = false;
         e.castShadow = false;
     }
@@ -395,7 +464,7 @@ bool Scene::canParent(int id, int newParent) const {
         if (guiTarget && !(e->isGui() || e->kind == Kind::Script || e->kind == Kind::Sound)) return false;
         if (e->isGui() && !(guiTarget || newParent == GAMESTORAGE || (np && np->kind == Kind::Folder && rootService(newParent) != WORKSPACE)))
             return false;
-        if (np && (np->kind == Kind::Script || np->kind == Kind::Sound)) return false;  // they hold nothing
+        if (np && (np->kind == Kind::Script || np->kind == Kind::Sound || np->kind == Kind::Effect)) return false;  // they hold nothing
     }
     if (!isService(newParent) && !find(newParent)) return false;
     if (!isService(newParent) && isAncestor(id, newParent)) return false;  // can't go inside itself
@@ -575,6 +644,28 @@ std::string Scene::serialize() const {
         o << "parent " << e.parent << "\n";
         o << "name " << e.name << "\n";
         if (e.isGroup()) { o << "end\n"; continue; }
+        if (e.kind == Kind::Effect) {
+            putVec(o, "pos", e.pos);
+            putVec(o, "color", e.color);
+            putVec(o, "colorend", e.colorEnd);
+            o << "visible " << (e.visible ? 1 : 0) << "\n";
+            o << "rate " << e.rate << "\n";
+            o << "burst " << e.burst << "\n";
+            o << "life " << e.lifeMin << " " << e.lifeMax << "\n";
+            o << "speed " << e.speedMin << " " << e.speedMax << "\n";
+            o << "spread " << e.spread << "\n";
+            putVec(o, "dir", e.dir);
+            o << "fxgravity " << e.fxGravity << "\n";
+            o << "drag " << e.drag << "\n";
+            o << "size " << e.sizeStart << " " << e.sizeEnd << "\n";
+            o << "alpha " << e.alphaStart << " " << e.alphaEnd << "\n";
+            o << "look " << e.look << "\n";
+            o << "glow " << (e.glow ? 1 : 0) << "\n";
+            putVec(o, "area", e.area);
+            o << "limit " << e.limit << "\n";
+            o << "end\n";
+            continue;
+        }
         if (e.kind == Kind::Sound) {
             if (!e.audio.empty()) o << "audio " << e.audio << "\n";
             o << "volume " << e.volume << "\n";
@@ -720,6 +811,20 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "brightness") cur.brightness = (float)std::atof(r);
         else if (key == "range") cur.range = (float)std::atof(r);
         else if (key == "frozen") cur.frozen = std::atoi(r) != 0;
+        else if (key == "colorend") cur.colorEnd = readVec(r);
+        else if (key == "rate") cur.rate = (float)std::atof(r);
+        else if (key == "burst") cur.burst = std::atoi(r);
+        else if (key == "life") std::sscanf(r, "%f %f", &cur.lifeMin, &cur.lifeMax);
+        else if (key == "speed") std::sscanf(r, "%f %f", &cur.speedMin, &cur.speedMax);
+        else if (key == "spread") cur.spread = (float)std::atof(r);
+        else if (key == "dir") cur.dir = readVec(r);
+        else if (key == "fxgravity") cur.fxGravity = (float)std::atof(r);
+        else if (key == "drag") cur.drag = (float)std::atof(r);
+        else if (key == "size") std::sscanf(r, "%f %f", &cur.sizeStart, &cur.sizeEnd);
+        else if (key == "alpha") std::sscanf(r, "%f %f", &cur.alphaStart, &cur.alphaEnd);
+        else if (key == "look") cur.look = std::max(0, std::min(2, std::atoi(r)));
+        else if (key == "area") cur.area = readVec(r);
+        else if (key == "limit") cur.limit = std::max(1, std::min(5000, std::atoi(r)));
         else if (key == "audio") cur.audio = rest;
         else if (key == "volume") cur.volume = (float)std::atof(r);
         else if (key == "pitch") cur.pitch = (float)std::atof(r);
@@ -743,6 +848,7 @@ bool Scene::deserialize(const std::string& text) {
             if (cur.kind == Kind::Light) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
             if (cur.kind == Kind::Part && cur.shape == Shape::Spawn) cur.castShadow = false;
             if (cur.kind == Kind::Script || cur.kind == Kind::Sound || cur.isGui()) { cur.solid = false; cur.castShadow = false; }
+            if (cur.kind == Kind::Effect) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
             if (cur.id <= 0 || s.indexOf(cur.id) >= 0) cur.id = 0;  // missing or duplicate id -> new one
             s.entities.push_back(cur);
             inEntity = false;
@@ -833,7 +939,7 @@ int Scene::pick(const vec3& origin, const vec3& dir, bool includeLights, float* 
     float bestT = 1e30f;
     for (size_t i = 0; i < entities.size(); ++i) {
         const Entity& e = entities[i];
-        if (!e.live || !(e.isGeometry() || (includeLights && e.kind == Kind::Light))) continue;
+        if (!e.live || !(e.isGeometry() || (includeLights && e.isMarker()))) continue;
         // transform the ray into object space, where the object fits its local box
         mat4 inv = e.model().inverse();
         vec3 lo = inv.transformPoint(origin);

@@ -381,6 +381,35 @@ void meshFree(Mesh& m) {
     m = Mesh{};
 }
 
+static const char* PARTICLE_VS = R"(#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec4 aColor;
+layout(location = 2) in vec3 aUV;
+uniform mat4 uViewProj;
+out vec4 vColor;
+out vec3 vUV;
+void main() {
+    vColor = aColor;
+    vUV = aUV;
+    gl_Position = uViewProj * vec4(aPos, 1.0);
+}
+)";
+
+static const char* PARTICLE_FS = R"(#version 330 core
+in vec4 vColor;
+in vec3 vUV;
+out vec4 fragColor;
+void main() {
+    vec2 p = vUV.xy * 2.0 - 1.0;
+    float a = 1.0;
+    if (vUV.z < 0.5) a = clamp(1.0 - dot(p, p), 0.0, 1.0);          // soft round dot
+    else if (vUV.z > 1.5) a = clamp(1.0 - abs(p.x), 0.0, 1.0) * clamp(1.0 - p.y * p.y, 0.0, 1.0);  // spark
+    a *= vColor.a;
+    if (a < 0.003) discard;
+    fragColor = vec4(vColor.rgb, a);
+}
+)";
+
 // ---------------------------------------------------------------- renderer
 
 bool Renderer::init() {
@@ -389,7 +418,9 @@ bool Renderer::init() {
     uiProg   = program(UI_VS, UI_FS);
     lineProg = program(LINE_VS, LINE_FS);
     shadowProg = program(SHADOW_VS, SHADOW_FS);
-    if (!meshProg || !skyProg || !uiProg || !lineProg || !shadowProg) return false;
+    particleProg = program(PARTICLE_VS, PARTICLE_FS);
+    if (!meshProg || !skyProg || !uiProg || !lineProg || !shadowProg || !particleProg) return false;
+    uParticleVP = glGetUniformLocation(particleProg, "uViewProj");
 
     uModel      = glGetUniformLocation(meshProg, "uModel");
     uNormalMat  = glGetUniformLocation(meshProg, "uNormalMat");
@@ -475,7 +506,38 @@ bool Renderer::init() {
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(LineVert), (void*)offsetof(LineVert, color));
     glBindVertexArray(0);
+
+    glGenVertexArrays(1, &particleVao);
+    glBindVertexArray(particleVao);
+    glGenBuffers(1, &particleVbo);
+    glBindBuffer(GL_ARRAY_BUFFER, particleVbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ParticleVert), (void*)offsetof(ParticleVert, pos));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(ParticleVert), (void*)offsetof(ParticleVert, r));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(ParticleVert), (void*)offsetof(ParticleVert, u));
+    glBindVertexArray(0);
     return true;
+}
+
+void Renderer::drawParticles(const std::vector<ParticleVert>& v, bool additive) {
+    if (v.empty()) return;
+    glUseProgram(particleProg);
+    glUniformMatrix4fv(uParticleVP, 1, GL_FALSE, viewProj.m);
+    glBindVertexArray(particleVao);
+    glBindBuffer(GL_ARRAY_BUFFER, particleVbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(v.size() * sizeof(ParticleVert)), v.data(), GL_DYNAMIC_DRAW);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)v.size());
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glBindVertexArray(0);
+    glUseProgram(meshProg);
 }
 
 void Renderer::shutdown() {
@@ -485,6 +547,8 @@ void Renderer::shutdown() {
     if (emptyVao) glDeleteVertexArrays(1, &emptyVao);
     if (lineVao) glDeleteVertexArrays(1, &lineVao);
     if (lineVbo) glDeleteBuffers(1, &lineVbo);
+    if (particleVao) glDeleteVertexArrays(1, &particleVao);
+    if (particleVbo) glDeleteBuffers(1, &particleVbo);
 }
 
 void Renderer::clear(int winW, int winH, const vec3& c) {

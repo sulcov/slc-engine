@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.9.0] - 2026-12-12
+
+Effects, keyboard and mouse in scripts, and games that remember. ✨
+
+### ✨ Added
+- **VFX maker** and the new **Effect** class: particles for fire, smoke, sparks, magic, snow, rain, explosions, fountains, dust and sparkles.
+  - **10 presets** in one click, then every setting by hand: rate, burst, limit, start area, life, speed, direction, spread, gravity, drag, size, opacity and color from start to end, soft / square / spark shapes, glow.
+  - A **live preview** in the editor while you change it, and **> EMIT NOW**.
+  - An effect placed on a part moves with the part in the game.
+  - Scripts: every setting, `effect:Emit(count)`, `effect:Clear()`, `effect.Preset = "Fire"`.
+- **Controls**: keyboard and mouse in scripts.
+  - Events `Controls.KeyPress`, `KeyRelease`, `MousePress`, `MouseRelease`, `Scroll`.
+  - `Controls:IsDown("E")`, `Controls:IsMouseDown("Left")`, `MousePosition`, `MouseMove`.
+  - `Controls.Target`, `TargetPoint` and `TargetDistance`: what the crosshair (or the free mouse) points at.
+  - `Controls.DefaultKeys = false` gives F and R to the game.
+- **DataSave**: the game remembers values between plays (`Set`, `Get`, `Has`, `Remove`, `Add`, `Keys`, `Clear`), including lists, maps, vectors and colors. One file per game in the settings folder; Workspace in the editor shows what is saved and can clear it.
+- MCP: Claude can build effects, press mouse buttons in play-tests, and its play-tests use a temporary DataSave. Screenshots let effects run for a moment first.
+- New documentation pages: [VFX maker](docs/vfx.md), [Controls](docs/controls.md) and [DataSave](docs/datasave.md).
+
+### 🔄 Changed
+- New engine features get their own names (Controls, DataSave, Effect…) instead of copying other engines.
+- The automatic test covers effects, Controls and DataSave (130 checks).
+
 ## [0.8.0] - 2026-12-12
 
 Claude can build in the engine: a built-in MCP server. 🤖
@@ -201,7 +224,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.9.0
 [0.8.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.8.0
 [0.7.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.7.0
 [0.6.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.6.0

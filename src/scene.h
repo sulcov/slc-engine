@@ -21,7 +21,7 @@ constexpr int GUI_SERVICE = -4;
 const char* serviceName(int id);   // "Workspace", "Lighting", "GameStorage", "GUI"
 inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id == GAMESTORAGE || id == GUI_SERVICE; }
 
-enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Count };
+enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect, Count };
 
 // a 2D position or size: a fraction of the parent (scale) plus pixels (offset), like Roblox's UDim2
 struct UDim2 {
@@ -33,6 +33,10 @@ enum class Behavior { None, Rotate, Bob, Collect, Lava, Goal, Count };
 const char* kindName(Kind k);          // "PART", "MODEL", ...
 const char* shapeName(Shape s);        // display name for the UI
 const char* behaviorName(Behavior b);
+
+constexpr int EFFECT_PRESETS = 10;
+const char* effectPresetName(int p);       // "FIRE", "SMOKE", ...
+void applyEffectPreset(struct Entity& e, int p);
 
 struct AABB {
     vec3 min, max;
@@ -98,6 +102,22 @@ struct Entity {
     float       border = 0;           // border width in pixels
     vec3        borderColor{0.1f, 0.1f, 0.1f};
 
+    // effects (particles): color = start color, glow = added light, visible = enabled
+    float       rate = 20;            // particles per second
+    int         burst = 0;            // particles shot out at once when the game starts
+    float       lifeMin = 1, lifeMax = 1.5f;
+    float       speedMin = 1, speedMax = 2;
+    float       spread = 25;          // degrees around Direction (180 = every way)
+    vec3        dir{0, 1, 0};
+    float       fxGravity = 0;        // 1 = falls like everything else, negative = rises
+    float       drag = 0;             // slows particles down
+    float       sizeStart = 0.3f, sizeEnd = 0.1f;
+    vec3        colorEnd{1, 1, 1};
+    float       alphaStart = 1, alphaEnd = 0;
+    int         look = 0;             // 0 soft, 1 square, 2 spark
+    vec3        area;                 // particles start anywhere in this box (0 = one point)
+    int         limit = 500;          // most particles alive at once
+
     // computed / play-mode state (not saved)
     bool  live = true;                // is in Workspace (directly or nested)
     vec3  basePos;
@@ -112,6 +132,7 @@ struct Entity {
     bool isGui() const { return kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel; }
     bool hasTransform() const { return !isGroup() && kind != Kind::Script && kind != Kind::Sound && !isGui(); }
     bool isGeometry() const { return kind == Kind::Part || kind == Kind::MeshPart; }
+    bool isMarker() const { return kind == Kind::Light || kind == Kind::Effect; }   // small cubes, editor only
     void localBounds(vec3& mn, vec3& mx) const;  // object space
     mat4 model() const;
     AABB bounds() const;   // axis-aligned world bounds, also for rotated objects
