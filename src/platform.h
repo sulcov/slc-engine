@@ -45,6 +45,10 @@ void   setTitle(const char* title);
 void   toggleFullscreen();
 void   setVsync(bool on);
 
+// text clipboard (ASCII / UTF-8)
+void        setClipboard(const std::string& text);
+std::string getClipboard();
+
 enum Cursor { CURSOR_ARROW, CURSOR_RESIZE_H, CURSOR_RESIZE_V };
 void   setCursor(Cursor c);   // mouse pointer shape (e.g. while hovering a panel border)
 

@@ -396,6 +396,40 @@ bool openFileDialog(std::vector<std::string>& files) {
     return !files.empty();
 }
 
+void setClipboard(const std::string& text) {
+    // \n -> \r\n, UTF-8 -> UTF-16
+    std::string t;
+    for (char c : text) { if (c == '\n') t += '\r'; t += c; }
+    int n = MultiByteToWideChar(CP_UTF8, 0, t.c_str(), -1, nullptr, 0);
+    if (n <= 0 || !OpenClipboard(g_hwnd)) return;
+    EmptyClipboard();
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)n * sizeof(wchar_t));
+    if (mem) {
+        wchar_t* w = (wchar_t*)GlobalLock(mem);
+        MultiByteToWideChar(CP_UTF8, 0, t.c_str(), -1, w, n);
+        GlobalUnlock(mem);
+        if (!SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);
+    }
+    CloseClipboard();
+}
+
+std::string getClipboard() {
+    std::string out;
+    if (!OpenClipboard(g_hwnd)) return out;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (h) {
+        const wchar_t* w = (const wchar_t*)GlobalLock(h);
+        if (w) {
+            out = toUtf8(w);
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+    std::string clean;
+    for (char c : out) if (c != '\r') clean += c;
+    return clean;
+}
+
 void setCursor(Cursor c) {
     if (g_cursor == (int)c) return;
     g_cursor = (int)c;

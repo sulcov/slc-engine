@@ -4,7 +4,7 @@ This page is for people working on the engine itself.
 
 ## Overview
 
-SLC Engine is C++17 with OpenGL 3.3 Core. It doesn't use a windowing library, a GL loader or a UI library: those parts are written in the engine. The only third-party code is [stb_image](https://github.com/nothings/stb) (public domain) for decoding PNG, JPG, BMP and TGA images.
+SLC Engine is C++17 with OpenGL 3.3 Core. It doesn't use a windowing library, a GL loader, a UI library or a scripting library: those parts are written in the engine, including its own language, SLC. The only third-party code is [stb_image](https://github.com/nothings/stb) (public domain) for decoding PNG, JPG, BMP and TGA images.
 
 ```
 main.cpp ──► Editor ──► Scene (objects, services, save/load)
@@ -31,6 +31,9 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
 | `player.*` | First-person physics: axis-separated movement, step-up, ramps |
 | `ui.*` | Immediate-mode UI: buttons, drag fields, sliders, text fields, checkboxes, clipping, blocking for menus |
+| `script.*` | The SLC language: lexer, parser (syntax tree), tree-walking interpreter, values, built-in functions. Knows nothing about scenes. |
+| `scriptapi.*` | `ScriptRuntime`: runs Scripts in play mode and implements `slc::Host`: object properties and methods, events (`Touched`, `game.Update`), timers, the player |
+| `codeedit.*` | The built-in code editor: highlighting, selection, clipboard, undo, auto-indent, live syntax check |
 | `editor.*` | Editor and play mode: layout, Explorer, Properties, gizmos, selection, undo, context menu, import, HUD |
 | `main.cpp` | Entry point, main loop, `--play` and the `--test` automatic test |
 | `version.h` | `SLC_VERSION`. Bumping it publishes a release. |
@@ -61,6 +64,15 @@ Textures use mode 1 (mesh UVs, for MeshParts) or mode 2 (box mapping in object s
 - **Gizmo targets**: `transformTargets()` returns the live, transformable entities affected (a single object, or every descendant of the selected roots) and the pivot.
 - **Panels**: `layout()` computes the Insert, viewport, Explorer and Properties rectangles from sizes in UI units (`leftUnits`, `rightUnits`, `explorerFrac`). `handleSplitters()` runs before the rest of the editor input, so a press on a panel border is consumed by the resize. The sizes are stored in `slc_editor.ini`.
 - **UI blocking**: an open context menu registers its rectangle with `UI::setBlock`, so widgets underneath ignore the mouse.
+
+## Scripting internals
+
+- `slc::parse` turns source into a tree of `slc::Node`. Errors are `slc::ScriptError` with a line number.
+- `slc::Interp` walks the tree. Each Script gets its own interpreter and globals. Environments are chained maps, and closures keep theirs alive through `shared_ptr`.
+- Every statement and loop round counts a step. Past 5 million steps in one run or callback, the script stops with an "endless loop" error, so a bad script can't freeze the engine.
+- Objects are referenced by id (`Value::Object`). Every property access goes through `ScriptRuntime::getProp` / `setProp`, so destroyed objects give a clear error instead of a crash.
+- `ScriptRuntime::update` runs `game.Update` handlers and due timers each frame. The editor detects new player contacts and calls `touched(id)`.
+- Objects created during play have `parent = NO_PARENT (0)` until a script sets their Parent. The whole scene is restored from a copy when play stops.
 
 ## Automatic test
 

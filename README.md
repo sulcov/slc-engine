@@ -1,6 +1,6 @@
 # SLC Engine
 
-A 3D game engine with a Roblox Studio–style editor, written from scratch in C++17 and OpenGL 3.3.
+A 3D game engine with a Roblox Studio–style editor and its own scripting language, **SLC**, all written from scratch in C++17 and OpenGL 3.3.
 
 Build worlds in the editor, organize them in the Explorer, light them, import your own models and textures, then press **Play** and walk through them in first person.
 
@@ -23,7 +23,7 @@ The full documentation is in [`docs/`](docs/README.md):
 [Assets](docs/assets.md) ·
 [Gameplay](docs/gameplay.md) ·
 [Scene format](docs/scene-format.md) ·
-[Scripting (planned)](docs/scripting.md) ·
+[Scripting with SLC](docs/scripting.md) ·
 [Architecture](docs/architecture.md)
 
 ## Features
@@ -40,6 +40,13 @@ The full documentation is in [`docs/`](docs/README.md):
 - **Move / rotate / scale gizmos** with snapping.
 - **Import** `.obj` models and PNG/JPG/BMP/TGA textures with a button or by dragging files into the window.
 - **Undo / redo**, duplicate, group, rename. Scenes are saved as readable `.slc` text files.
+
+### Scripting
+- **SLC**, the engine's own language (Lua-like): variables, functions, closures, lists, maps, loops
+- **Built-in code editor** with syntax highlighting, auto-indent, clipboard, undo and a live syntax check
+- **Output** window for `print()` and errors. Click an error to jump to the line.
+- Game API in the style of Roblox: `workspace.Door`, `part.Touched:Connect(...)`, `obj:Clone()`, `obj.Parent = workspace`, `game.Update`, `after()`, `every()`
+- See [Scripting with SLC](docs/scripting.md)
 
 ### Graphics
 - **Sun shadows** (shadow mapping with soft edges)

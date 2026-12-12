@@ -153,7 +153,7 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     std::remove("test_scene.slc");
     ed.fileName = "test_scene";
     ed.loadOrDefault();
-    t.check(ed.scene.entities.size() == 13, "demo scene has 13 objects");
+    t.check(ed.scene.entities.size() == 14, "demo scene has 14 objects");
     t.frame(3);
     t.shot("01_editor");
 
@@ -320,7 +320,145 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     int spare = findName("Spare Crate");
     t.check(check.find(spare) && check.find(spare)->parent == GAMESTORAGE, "GameStorage is saved");
 
+    // ---- scripting: open the Welcome script by double-clicking it in the Explorer
+    ed.setLayout(118, 170, 0.6f);
+    t.frame(2);
+    {
+        int welcome = findName("Welcome");
+        UI::Rect r;
+        if (rect(rowId(welcome), r)) {
+            t.click(r.x + r.w * 0.6f, r.y + r.h * 0.5f);
+            t.click(r.x + r.w * 0.6f, r.y + r.h * 0.5f);
+        }
+        t.check(ed.codeOpen() && ed.editingScript() == welcome, "double-click opens the script in the code editor");
+        t.frame(20);
+        t.check(ed.codeEditor().errorLine() == 0, "the demo script has no syntax errors");
+        t.shot("13_code_editor");
+    }
+
+    // a new script, typed in the editor
+    clickId("ins:SCRIPT");
+    int myScript = ed.editingScript();
+    t.check(myScript && ed.scene.find(myScript)->kind == Kind::Script && ed.codeOpen(), "INSERT SCRIPT opens a new script");
+    {
+        UI::Rect c;
+        rect("code", c);
+        t.click(c.x + c.w * 0.5f, c.y + c.h * 0.6f);
+        t.key(plat::KEY_A, true);
+        t.type("\b");
+        const char* lines[] = {
+            "local hits = 0",
+            "game.Update:Connect(function(dt)",
+            "hits += 1",
+            "if hits == 30 then",
+            "print(\"updates: \" .. hits)",
+            "end",
+            "end)",
+            "after(0.2, function() print(\"timer fired\") end)",
+            "after(0.4, function() print(nothing.Name) end)",
+            "local list = [3, 1, 2]",
+            "list:sort()",
+            "print(\"sorted\", list:join(\",\"))",
+            "local box = new(\"Part\")",
+            "box.Name = \"Scripted Box\"",
+            "box.Position = Vector(-6, 3, 2)",
+            "box.Color = rgb(255, 60, 60)",
+            "box.Parent = workspace",
+        };
+        for (const char* l : lines) {
+            t.type(l);
+            t.key(plat::KEY_ENTER);  // the editor indents the next line by itself
+        }
+        t.frame(20);
+        const std::string& src = ed.scene.find(myScript)->source;
+        t.check(src.find("list:sort()") != std::string::npos && src.find("Scripted Box") != std::string::npos, "typed code is stored in the Script");
+        t.check(ed.codeEditor().errorLine() == 0, "typed code has no syntax errors");
+        // a syntax error, then fix it
+        t.type("if true then");
+        t.frame(20);
+        t.check(ed.codeEditor().errorLine() > 0, "a missing 'end' is reported while typing");
+        t.shot("14_syntax_error");
+        for (int i = 0; i < 12; ++i) t.type("\b");
+        t.frame(20);
+        t.check(ed.codeEditor().errorLine() == 0, "the error goes away when fixed");
+    }
+    clickId("tab:scene");
+    t.check(!ed.codeOpen(), "the SCENE tab shows the 3D view again");
+
+    // a script that exercises the rest of the API (added directly, not typed)
+    {
+        Entity& api = ed.scene.add(Kind::Script);
+        api.name = "ApiTest";
+        api.source =
+            "local c1 = workspace.Crates[\"Crate 1\"]\n"
+            "print(\"api crate\", c1.ClassName, c1:IsA(\"BasePart\"), c1.Parent.Name)\n"
+            "local n = 0\n"
+            "for child in workspace:GetChildren() do n += 1 end\n"
+            "print(\"api children\", n > 5)\n"
+            "game.Lighting.Preset = \"Night\"\n"
+            "print(\"api lighting\", game.Lighting.Preset)\n"
+            "workspace.Crates:PivotTo(Vector(0, 5, 0))\n"
+            "print(\"api pivot\", math.round(workspace.Crates:GetPivot().Y))\n"
+            "local lamp = workspace.Lamp\n"
+            "lamp.Brightness = 7\n"
+            "print(\"api light\", lamp.Brightness, lamp.Enabled)\n"
+            "local conn = game.Update:Connect(function(dt) error(\"should be disconnected\") end)\n"
+            "conn:Disconnect()\n"
+            "local ticks = 0\n"
+            "local tm = every(0.05, function() ticks += 1 end)\n"
+            "after(0.3, function() tm:Stop() print(\"api ticks\", ticks >= 4 and ticks <= 7) end)\n"
+            "local tmp = new(\"Folder\", workspace)\n"
+            "tmp:Destroy()\n"
+            "print(\"api destroyed\", workspace:FindFirstChild(\"Folder\") == nil)\n"
+            "game.Player.WalkSpeed = 9\n"
+            "print(\"api player\", game.Player.WalkSpeed, type(game.Player.Position))\n"
+            "print(\"api script\", script.Name, script.Parent == workspace)\n";
+    }
+
+    // play mode with scripts
+    t.key(plat::KEY_F5);
+    t.check(ed.playing && ed.runningScripts() == 3, "all three scripts run in play mode");
+    t.frame(60);
+    auto outHas = [&](const std::string& x) {
+        for (const auto& o : ed.outputLines()) if (o.text.find(x) != std::string::npos) return true;
+        return false;
+    };
+    auto outErr = [&](const std::string& x) {
+        for (const auto& o : ed.outputLines()) if (o.error && o.text.find(x) != std::string::npos) return true;
+        return false;
+    };
+    t.check(outHas("Welcome to SLC Engine!"), "print() writes to the Output");
+    t.check(outHas("sorted 1,2,3"), "lists and methods work");
+    t.check(outHas("timer fired"), "after() timers fire");
+    t.check(outHas("updates: 30"), "game.Update runs every frame");
+    t.check(outErr("'nothing' is not defined"), "runtime errors are reported with the line");
+    t.check(outHas("api crate Part true Crates"), "API: children by name, ClassName, IsA, Parent");
+    t.check(outHas("api children true"), "API: GetChildren");
+    t.check(outHas("api lighting Night") && ed.scene.lighting.preset == 2, "API: Lighting.Preset");
+    t.check(outHas("api pivot 5"), "API: PivotTo / GetPivot on a Model");
+    t.check(outHas("api light 7 true"), "API: Light properties");
+    t.check(!outErr("should be disconnected"), "API: Disconnect");
+    t.check(outHas("api ticks true"), "API: every() and Stop()");
+    t.check(outHas("api destroyed true"), "API: new() and Destroy()");
+    t.check(outHas("api player 9 vector") && ed.playerState().walkSpeed == 9, "API: Player properties");
+    t.check(outHas("api script ApiTest true"), "API: script and script.Parent");
+    int box = findName("Scripted Box");
+    t.check(box && ed.scene.find(box)->live, "new() creates a part in Workspace");
+    int spares = 0;
+    for (const Entity& e : ed.scene.entities) if (e.name == "Spare Crate") ++spares;
+    ed.teleportPlayer({4, 2.05f, -6});
+    t.frame(10);
+    int spares2 = 0, liveCrates = 0;
+    for (const Entity& e : ed.scene.entities) if (e.name == "Spare Crate") { ++spares2; if (e.live) ++liveCrates; }
+    t.check(spares2 == spares + 1 && liveCrates == 1, "Touched + Clone() brought a crate from GameStorage");
+    t.shot("15_play_scripts");
+    t.key(plat::KEY_ESC);
+    t.check(!findName("Scripted Box"), "objects made by scripts disappear after play");
+    t.frame(2);
+    t.shot("16_output");
+
     // play mode
+    size_t beforePlay = ed.scene.entities.size();
     t.key(plat::KEY_F5);
     t.check(ed.playing, "F5 started the game");
     t.frame(30);
@@ -333,9 +471,8 @@ static int runTest(Editor& ed, const std::string& dir, int w, int h) {
     std::printf("  player: %.2f %.2f %.2f\n", p.pos.x, p.pos.y, p.pos.z);
     t.check(p.pos.z < 4.0f, "player walked forward");
     t.shot("12_play_walk");
-    size_t n3 = ed.scene.entities.size();
     t.key(plat::KEY_ESC);
-    t.check(!ed.playing && ed.scene.entities.size() == n3, "Esc returned to the editor and the scene is intact");
+    t.check(!ed.playing && ed.scene.entities.size() == beforePlay, "Esc returned to the editor and the scene is intact");
 
     std::remove("test_scene.slc");
     std::printf("Test finished: %d failures\n", t.fails);

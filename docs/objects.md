@@ -4,7 +4,7 @@ Every object in a scene is an instance of one **class**. This page lists each cl
 
 For each property you'll find:
 
-- **Property**: the name used in these docs and by the planned [scripting API](scripting.md)
+- **Property**: the name used in these docs and in [scripts](scripting.md)
 - **Panel**: the label in the Properties panel
 - **File key**: the key in the [`.slc` file](scene-format.md)
 
@@ -16,7 +16,7 @@ Positions and sizes are in meters (1 unit = 1 m). Rotations are in degrees. Colo
 |---|---|---|---|---|
 | `Name` | NAME | `name` | text | Display name. Doesn't have to be unique. |
 | `Parent` | PARENT | `parent` | object / service | What the object is inside. See [Explorer](explorer.md). |
-| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model` or `Folder`. Read-only. |
+| `ClassName` | (panel title) | `class` | text | `Part`, `MeshPart`, `Light`, `Model`, `Folder` or `Script`. Read-only. |
 
 Every object also has a numeric **id** (file key `id`) that is unique within the scene. It identifies the object in the file and never changes.
 
@@ -103,6 +103,19 @@ Clicking any part of a Model in the viewport selects the whole Model.
 ## Folder
 
 Like a Model, but only for organizing: clicking a child in the viewport selects the child itself. Folders have no PIVOT field.
+
+---
+
+## Script
+
+A piece of SLC code. See [Scripting with SLC](scripting.md).
+
+| Property | Panel | File key | Type | Default | Description |
+|---|---|---|---|---|---|
+| `Enabled` | ENABLED | `visible` | bool | true | Off = the script doesn't run |
+| `Source` | (code editor) | `line` | text | a hello-world example | The code. Edited in the code editor. |
+
+Properties also shows the number of lines, whether the code has a syntax error, and an **EDIT SCRIPT** button. A Script runs when you press Play, but only if it is inside Workspace.
 
 ---
 

@@ -53,6 +53,8 @@ Every Part and MeshPart has a **Behavior** that runs in play mode:
 
 Behaviors only run for objects in Workspace.
 
+For anything beyond these behaviors (doors, jump pads, timers, spawning), use a **Script**. See [Scripting with SLC](scripting.md).
+
 ## Standalone game
 
 To run a scene as a game without the editor:

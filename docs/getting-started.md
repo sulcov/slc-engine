@@ -22,7 +22,8 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 |            |                                          | PROPERTIES     |
 |            |                                          |  Part  Crate 1 |
 |            |                                          |  DATA          |
-|            |                                          |  TRANSFORM ... |
+|            +------------------------------------------+  TRANSFORM ... |
+|            | OUTPUT  print() and script errors        |                |
 +------------+------------------------------------------+----------------+
 | status messages                          scene.slc | OBJECTS | FPS     |  status bar
 +------------------------------------------------------------------------+
@@ -30,7 +31,8 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 
 - **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo and **Play**.
 - **Insert** (left): buttons that add objects to the scene.
-- **Viewport** (middle): the 3D view of Workspace.
+- **Viewport** (middle): the 3D view of Workspace. When a script is open, tabs above it switch between the scene and the code.
+- **Output** (middle, bottom): what scripts print, and their errors.
 - **Explorer** (right, top): the tree of everything in the scene. See [Explorer](explorer.md).
 - **Properties** (right, bottom): the properties of whatever is selected, grouped into sections. See [Object reference](objects.md).
 - **Status bar**: what just happened (on the left), the file name (`*` = unsaved changes), object count and FPS.
@@ -46,5 +48,6 @@ Every panel can be **resized**: drag the border between two panels. See [Editor 
 5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Click **LIGHT** in Insert to add lamps, and set their **Color** and **Brightness**.
 6. **Play.** Press `F5` or the green **PLAY** button. Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
 7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
+8. **Script it.** Click **SCRIPT**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).
 
 Next: [Editor](editor.md).

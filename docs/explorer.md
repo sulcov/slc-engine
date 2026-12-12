@@ -26,7 +26,7 @@ Services are the three fixed top-level entries. They can't be deleted, renamed o
 |---|---|---|
 | **Workspace** | The 3D world. Everything inside it (at any depth) is drawn, lit, collides and runs its behavior in play mode. | Any objects |
 | **Lighting** | Global lighting: sun, sky, fog and shadows. Select it to edit its properties. | None |
-| **GameStorage** | Storage outside the world. Objects here are saved with the scene but are not drawn, don't collide and don't emit light. Scripts will be able to move them into Workspace. | Any objects |
+| **GameStorage** | Storage outside the world. Objects here are saved with the scene but are not drawn, don't collide, don't emit light and their scripts don't run. Scripts can move them into Workspace. | Any objects |
 
 An object is **in the world** when Workspace is somewhere above it. Objects in GameStorage are shown dimmed in the Explorer.
 
@@ -54,6 +54,7 @@ Create groups with **MODEL** / **FOLDER** in Insert, or select objects and press
 | Expand / collapse | Click the small triangle |
 | Select | Click a row (`Ctrl` = add, `Shift` = range) |
 | Rename | Double-click a row, press `F2`, or edit **Name** in Properties |
+| Edit a script | Double-click a Script row |
 | Move into another object | **Drag** rows onto the new parent (a service, Model, Folder or any object) |
 | Context menu | **Right-click** a row |
 
@@ -61,7 +62,8 @@ Create groups with **MODEL** / **FOLDER** in Insert, or select objects and press
 
 | Item | Action |
 |---|---|
-| INSERT PART / LIGHT / MODEL / FOLDER | Adds a new object inside (or next to) the clicked row |
+| INSERT PART / LIGHT / MODEL / FOLDER / SCRIPT | Adds a new object inside (or next to) the clicked row |
+| EDIT SCRIPT | Opens a Script in the code editor |
 | DUPLICATE | Copies the object with everything inside it |
 | RENAME | Starts editing the name |
 | GROUP | Groups the selection into a Model |
@@ -89,4 +91,11 @@ GameStorage is for things that exist in the game but shouldn't be in the world y
 
 Moving an object to GameStorage removes it from the world immediately (and from play mode). Moving it back to Workspace restores it exactly where it was.
 
-Scripts are not part of the engine yet. When they are, moving an object between GameStorage and Workspace will be done by changing its `Parent`. See [Scripting (planned)](scripting.md).
+In a script, an object is moved by setting its `Parent`:
+
+```lua
+local enemy = game.GameStorage.Enemy:Clone()
+enemy.Parent = workspace
+```
+
+See [Scripting with SLC](scripting.md).

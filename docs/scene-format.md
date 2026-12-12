@@ -83,14 +83,15 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | Key | Classes | Value |
 |---|---|---|
 | `id` | all | Positive integer, unique in the file |
-| `class` | all | `part`, `meshpart`, `light`, `model`, `folder` (missing = `part`) |
+| `class` | all | `part`, `meshpart`, `light`, `model`, `folder`, `script` (missing = `part`) |
 | `parent` | all | `-1` Workspace, `-3` GameStorage, or the `id` of another object |
 | `name` | all | The rest of the line (may contain spaces) |
 | `pos` | part, meshpart, light | x y z |
 | `rot` | part, meshpart | Degrees x y z |
 | `scale` | part, meshpart | x y z |
 | `color` | part, meshpart, light | r g b (0–1) |
-| `visible` | part, meshpart, light | 0/1 (for lights: enabled) |
+| `visible` | part, meshpart, light, script | 0/1 (for lights and scripts: enabled) |
+| `line` | script | One line of the script's code. Repeated for every line, in order. |
 | `shape` | part | `cube`, `sphere`, `cylinder`, `pyramid`, `ramp`, `spawn` |
 | `mesh` | meshpart | Project-relative path of the `.obj` |
 | `texture` | part, meshpart | Project-relative image path (line omitted = none) |
@@ -104,6 +105,20 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | `range` | light | Meters |
 
 Objects can appear in any order. A child may come before its parent.
+
+A script looks like this:
+
+```
+entity
+id 15
+class script
+parent -1
+name Welcome
+visible 1
+line print("Hello!")
+line message("Welcome", 3)
+end
+```
 
 ## Loading rules
 

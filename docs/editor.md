@@ -5,7 +5,8 @@
 | Panel | Where | Content |
 |---|---|---|
 | Insert | Left | Buttons that add objects |
-| Viewport | Middle | The 3D view |
+| Viewport | Middle | The 3D view, or the code editor when a script tab is active |
+| Output | Middle, bottom | `print()` output and script errors ([Scripting](scripting.md#the-output-window)) |
 | Explorer | Right, top | The scene tree ([Explorer](explorer.md)) |
 | Properties | Right, bottom | Properties of the selection, in sections (Data, Shape, Transform, Appearance, Physics, Behavior…). Scroll with the mouse wheel. |
 
@@ -13,7 +14,8 @@
 
 - the border between **Insert** and the viewport changes the Insert width (narrow = one column of buttons),
 - the border between the viewport and the **right column** changes the width of Explorer and Properties,
-- the border between **Explorer** and **Properties** changes how the column is shared.
+- the border between **Explorer** and **Properties** changes how the column is shared,
+- the border above **Output** changes its height. Click the OUTPUT title to fold it.
 
 The layout is saved to `slc_editor.ini` in the project folder and restored on the next start. Delete that file to go back to the default layout.
 
@@ -90,12 +92,17 @@ The **Insert** panel adds:
 | GOAL | A flat glowing cylinder that wins the game |
 | LIGHT | A point `Light` |
 | MODEL, FOLDER | An empty group |
+| SCRIPT | A `Script`, opened in the code editor |
 
 New objects are placed where the camera is looking. **Where they go in the tree** depends on the selection:
 
 - a Model, Folder, Workspace or GameStorage is selected → inside it
 - another object is selected → next to it (same parent)
 - nothing is selected → Workspace
+
+## Scripts and the code editor
+
+Double-click a Script in the Explorer to open it in a tab above the viewport. **SCENE** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S` and `F5`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
 
 ## Saving and opening
 

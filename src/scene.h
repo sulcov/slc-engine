@@ -12,13 +12,14 @@
 #include <vector>
 
 // services: fixed ids of the top-level containers
+constexpr int NO_PARENT   = 0;    // not in the tree (only while playing, e.g. a fresh Clone() in a script)
 constexpr int WORKSPACE   = -1;
 constexpr int LIGHTING    = -2;
 constexpr int GAMESTORAGE = -3;
 const char* serviceName(int id);   // "Workspace", "Lighting", "GameStorage"
 inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id == GAMESTORAGE; }
 
-enum class Kind { Part, Model, Folder, Light, MeshPart, Count };
+enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Count };
 enum class Shape { Cube, Sphere, Cylinder, Pyramid, Ramp, Spawn, Count };
 enum class Behavior { None, Rotate, Bob, Collect, Lava, Goal, Count };
 
@@ -65,6 +66,9 @@ struct Entity {
     float       brightness = 2.0f;
     float       range = 14.0f;
 
+    // scripts
+    std::string source;               // SLC code
+
     // computed / play-mode state (not saved)
     bool  live = true;                // is in Workspace (directly or nested)
     vec3  basePos;
@@ -73,7 +77,7 @@ struct Entity {
     bool  collected = false;
 
     bool isGroup() const { return kind == Kind::Model || kind == Kind::Folder; }
-    bool hasTransform() const { return !isGroup(); }
+    bool hasTransform() const { return !isGroup() && kind != Kind::Script; }
     bool isGeometry() const { return kind == Kind::Part || kind == Kind::MeshPart; }
     void localBounds(vec3& mn, vec3& mx) const;  // object space
     mat4 model() const;

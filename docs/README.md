@@ -2,7 +2,7 @@
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Play** to walk through it in first person.
 
-This documentation describes **version 0.4.0**.
+This documentation describes **version 0.5.0**.
 
 ## Contents
 
@@ -16,7 +16,7 @@ This documentation describes **version 0.4.0**.
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
 | [Play mode and gameplay](gameplay.md) | Player controls, physics, behaviors |
 | [Scene file format](scene-format.md) | The `.slc` text format, line by line |
-| [Scripting (planned)](scripting.md) | Design draft of the scripting API built on the object model |
+| [Scripting with SLC](scripting.md) | The SLC language, the code editor and the full game API |
 | [Engine architecture](architecture.md) | How the source code is organized, for engine developers |
 
 ## Core ideas in one minute
@@ -25,7 +25,8 @@ This documentation describes **version 0.4.0**.
 - At the top are three **services**:
   - **Workspace** is the 3D world. Everything inside it is drawn and takes part in the game.
   - **Lighting** holds the global light settings: sun, sky, fog and shadows.
-  - **GameStorage** holds objects that are kept *out* of the world. They are not drawn and don't collide, but they still exist, so scripts will be able to move them into Workspace later (for example to spawn an enemy).
-- Objects are instances of a **class**: `Part`, `MeshPart`, `Light`, `Model` or `Folder`.
+  - **GameStorage** holds objects that are kept *out* of the world. They are not drawn and don't collide, but they still exist, so scripts can move them into Workspace (for example to spawn an enemy).
+- Objects are instances of a **class**: `Part`, `MeshPart`, `Light`, `Model`, `Folder` or `Script`.
+- **Scripts** are written in **SLC**, the engine's own language, in the built-in code editor. They run when you press Play.
 - Every object has a **Name**, a **Parent** and a set of **properties** that you edit in the Properties panel.
 - A scene is saved as a readable text file with the `.slc` extension.

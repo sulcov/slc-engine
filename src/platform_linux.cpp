@@ -295,6 +295,11 @@ void setVsync(bool on) {
 bool openFileDialog(std::vector<std::string>& files) { files.clear(); return false; }
 bool takeDroppedFiles(std::vector<std::string>& files) { files.clear(); return false; }
 
+// clipboard inside the program only (the X11 clipboard protocol is not implemented)
+static std::string g_clip;
+void setClipboard(const std::string& text) { g_clip = text; }
+std::string getClipboard() { return g_clip; }
+
 void setCursor(Cursor c) {
     static int current = -1;
     static ::Cursor shapes[3] = {0, 0, 0};

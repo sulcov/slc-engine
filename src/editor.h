@@ -5,6 +5,8 @@
 #include "renderer.h"
 #include "ui.h"
 #include "platform.h"
+#include "scriptapi.h"
+#include "codeedit.h"
 #include <set>
 #include <string>
 #include <vector>
@@ -24,6 +26,9 @@ public:
     void startPlay();
     void stopPlay();
     void importFiles(const std::vector<std::string>& paths);
+    void openScript(int id, int line = 0);
+    void closeScript();
+    void addOutput(const std::string& text, bool error);
 
     bool standalone = false;     // game only, no editor (--play)
     std::string fileName = "scene";
@@ -52,8 +57,15 @@ public:
     // for the automatic test
     bool gizmoScreen(int axis, float& cx, float& cy, float& tx, float& ty);
     const Player& playerState() const { return player; }
+    void teleportPlayer(const vec3& p) { player.pos = p; player.vel = {}; }
     const UI& uiState() const { return ui; }
     bool menuOpen() const { return menu.open; }
+    bool codeOpen() const { return code.isOpen() && showCode; }
+    int  editingScript() const { return code.scriptId; }
+    const CodeEditor& codeEditor() const { return code; }
+    struct OutLine { std::string text; bool error; double time; };
+    const std::vector<OutLine>& outputLines() const { return output; }
+    int  runningScripts() const { return scripts.scriptCount(); }
     float explorerFraction() const { return explorerFrac; }
     float propertiesTop() const { return propY; }
     void setLayout(float leftUnits_, float rightUnits_, float explorerFrac_);
@@ -66,6 +78,19 @@ private:
     int   splitDrag = 0, splitHover = 0;   // 1 = Insert | view, 2 = view | right column, 3 = Explorer / Properties
     float splitGrab = 0;
     float propScroll = 0, propContentH = 0;
+    float outputUnits = 58;          // height of the Output panel
+    bool  outputOpen = true;
+    float outY = 0, outH = 0, tabH = 0;
+    float outputScroll = 0;
+    bool  outputFollow = true;       // keep showing the newest lines
+
+    // scripting
+    ScriptRuntime scripts;
+    CodeEditor code;
+    bool showCode = false;           // the code tab is active (otherwise the 3D scene)
+    std::vector<OutLine> output;
+    std::vector<int> touching;       // parts the player touched last frame
+    vec3 lookDir;
     int   vx = 0, vy = 0, vw = 1, vh = 1;     // viewport
     int   winW = 1, winH = 1;
 
@@ -155,6 +180,8 @@ private:
     void drawEntityProperties(Entity& e, float x, float& y, float iw);
     void drawLightingProperties(float x, float& y, float iw);
     void drawStatusBar();
+    void drawTabs();
+    void drawOutput(const plat::Input& in);
     void drawMenu(const plat::Input& in);
     void openMenu(int target, float x, float y);
     void runMenuItem(const std::string& item);

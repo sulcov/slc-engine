@@ -8,6 +8,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.5.0] - 2026-12-12
+
+The scripting update: **SLC**, a programming language made for the engine, with a code editor built in. 📜
+
+### ✨ Added
+- **The SLC language**, written from scratch: numbers, text, booleans, lists `[1, 2]`, maps `{a = 1}`, functions and closures, `if` / `elseif` / `else`, `while`, numeric and `for ... in` loops, `break`, `continue`, `+=`-style operators, methods on text, lists and maps, `math`, vectors and colors.
+- **Script** objects. Insert them like any other object. Every enabled Script in Workspace runs when you press Play.
+- **Game API** in the style of Roblox Studio:
+  - `game.Workspace`, `game.Lighting`, `game.GameStorage`, `game.Player`, and `workspace` / `script` shortcuts
+  - children by name (`workspace.Crates["Crate 1"]`), `FindFirstChild`, `GetChildren`, `GetDescendants`, `IsA`
+  - `Clone()`, `Destroy()`, setting `Parent` (spawn things from GameStorage), `new("Part")`, `PivotTo` / `GetPivot`, `LookAt`
+  - every property from the Properties panel: Position, Rotation, Size, Color, Visible, Solid, Texture, Behavior, Brightness, Range, Gravity, Lighting values…
+  - events `part.Touched` and `game.Update` with `:Connect` / `:Disconnect`
+  - timers `after(seconds, fn)` and `every(seconds, fn)` with `:Stop()`
+  - `print()`, `message()` (big text on screen), `time()`
+  - the player: Position (teleport), Velocity (launch), WalkSpeed, SprintSpeed, JumpPower, LookDirection, `Respawn()`
+- **Built-in code editor** that opens in a tab above the viewport (double-click a Script): syntax highlighting, line numbers, auto-indent (in after `then` / `do` / `function`, out when you type `end` / `else`), mouse and keyboard selection, `Ctrl+C` / `X` / `V`, undo / redo, `Tab` / `Shift+Tab` indenting, word jumps, line duplication.
+- **Live syntax check** while typing, with the error line highlighted. Properties shows it too.
+- **Output** window under the viewport for `print()` and errors (`Script:line: message`). Click an error to jump to the line. Resizable and foldable. In play mode the newest lines also appear on screen.
+- Friendly error messages, e.g. *"'scroe' is not defined (a typo…?)"*, *"use '..' to join text"*, *"expected 'end' to close 'if' at line 4"*.
+- Protection against endless loops and runaway recursion: the script stops with an error instead of freezing the engine.
+- **Lowercase letters** and more symbols (`{ } ^ ~ \ @ $`) in the engine font. Names now show as you typed them.
+- The demo scene has a **Welcome** script: the sphere changes color, and stepping on the platform brings a crate out of GameStorage.
+- Full language and API reference in [`docs/scripting.md`](docs/scripting.md).
+
+### 🔄 Changed
+- Names in the Explorer, Properties and Output are no longer forced to uppercase.
+- Speeds set by scripts are kept when the player respawns.
+
 ## [0.4.0] - 2026-12-12
 
 A Roblox Studio–style layout with resizable panels. 🪟
@@ -94,7 +123,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.5.0
 [0.4.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.3.0
 [0.2.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.2.0

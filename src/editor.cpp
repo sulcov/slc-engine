@@ -1,5 +1,6 @@
 #include "editor.h"
 #include "assets.h"
+#include "script.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -35,12 +36,15 @@ void Editor::loadLayout() {
         if (key == "insertWidth") leftUnits = v;
         else if (key == "rightWidth") rightUnits = v;
         else if (key == "explorerHeight") explorerFrac = v;
+        else if (key == "outputHeight") outputUnits = v;
+        else if (key == "outputOpen") outputOpen = v != 0;
     }
 }
 
 void Editor::saveLayout() const {
     std::ofstream f("slc_editor.ini");
-    f << "insertWidth " << leftUnits << "\nrightWidth " << rightUnits << "\nexplorerHeight " << explorerFrac << "\n";
+    f << "insertWidth " << leftUnits << "\nrightWidth " << rightUnits << "\nexplorerHeight " << explorerFrac
+      << "\noutputHeight " << outputUnits << "\noutputOpen " << (outputOpen ? 1 : 0) << "\n";
 }
 
 void Editor::setLayout(float l, float r, float frac) {
@@ -61,10 +65,11 @@ void Editor::handleSplitters(plat::Input& in) {
         if (inBody && std::fabs(mx - leftW) <= grab) splitHover = 1;
         else if (inBody && std::fabs(mx - rightX) <= grab) splitHover = 2;
         else if (mx > rightX && std::fabs(my - propY) <= grab) splitHover = 3;
+        else if (outputOpen && mx > leftW && mx < rightX && std::fabs(my - outY) <= grab) splitHover = 4;
     }
     if (in.mousePressed[plat::MOUSE_LEFT] && splitHover && !ui.busy()) {
         splitDrag = splitHover;
-        splitGrab = splitDrag == 3 ? my - propY : (splitDrag == 1 ? mx - leftW : mx - rightX);
+        splitGrab = splitDrag == 3 ? my - propY : (splitDrag == 4 ? my - outY : (splitDrag == 1 ? mx - leftW : mx - rightX));
         in.mousePressed[plat::MOUSE_LEFT] = false;  // the press belongs to the splitter
     }
     if (splitDrag) {
@@ -75,12 +80,13 @@ void Editor::handleSplitters(plat::Input& in) {
             if (splitDrag == 1) leftUnits = (mx - splitGrab) / s;
             if (splitDrag == 2) rightUnits = (winW - (mx - splitGrab)) / s;
             if (splitDrag == 3) explorerFrac = (my - splitGrab - topH) / (winH - topH - statusH);
+            if (splitDrag == 4) outputUnits = (winH - statusH - (my - splitGrab)) / s;
             layout();
         }
         in.mousePressed[plat::MOUSE_LEFT] = in.mouseReleased[plat::MOUSE_LEFT] = false;
     }
     int cur = splitDrag ? splitDrag : splitHover;
-    plat::setCursor(cur == 3 ? plat::CURSOR_RESIZE_V : (cur ? plat::CURSOR_RESIZE_H : plat::CURSOR_ARROW));
+    plat::setCursor(cur >= 3 ? plat::CURSOR_RESIZE_V : (cur ? plat::CURSOR_RESIZE_H : plat::CURSOR_ARROW));
 }
 
 void Editor::shutdown() {
@@ -143,24 +149,29 @@ void Editor::layout() {
     explorerFrac = clampf(explorerFrac, 0.08f, 0.92f);
     leftW = leftUnits * s;
     rightW = rightUnits * s;
+    float colH = winH - topH - statusH;
     float minView = 160 * s;
     if (winW - leftW - rightW < minView) {
         float over = minView - (winW - leftW - rightW);
         rightW = std::fmax(110 * s, rightW - over);
         leftW = std::fmax(60 * s, winW - rightW - minView);
     }
-    float colH = winH - topH - statusH;
     expH = std::round(clampf(colH * explorerFrac, 3 * ui.rowH(), colH - 4 * ui.rowH()));
     propY = topH + expH;
     propH = colH - expH;
+    // central column: tabs (when a script is open), the viewport or code editor, then Output
+    tabH = code.isOpen() ? ui.rowH() + 2 * s : 0;
+    float rowH = ui.rowH();
+    outH = outputOpen ? std::round(clampf(outputUnits * s, 3 * rowH, std::fmax(3 * rowH, (colH - tabH) * 0.75f))) : rowH;
     if (playing) {
         vx = 0; vy = 0; vw = winW; vh = winH;
     } else {
         vx = (int)leftW;
-        vy = (int)topH;
+        vy = (int)(topH + tabH);
         vw = winW - (int)(leftW + rightW);
-        vh = winH - (int)(topH + statusH);
+        vh = (int)(colH - tabH - outH);
     }
+    outY = vy + vh;
     if (vw < 1) vw = 1;
     if (vh < 1) vh = 1;
 }
@@ -286,6 +297,13 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     else editorUpdate(in, dt);
     scene.refresh();
 
+    // the open script must still exist; outside changes (undo) update the editor
+    if (code.isOpen() && !playing) {
+        const Entity* se = scene.find(code.scriptId);
+        if (!se || se->kind != Kind::Script) closeScript();
+        else if (!code.focused && se->source != code.text()) code.setText(se->source);
+    }
+
     renderer.clear(winW, winH, theme::bgDark);
     Light light = makeLight(scene.lighting);
     light.points = scene.pointLights();
@@ -294,7 +312,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         drawScene(playCam, light, false);
         drawPlayHud(in);
     } else {
-        drawScene(edCam, light, true);
+        if (!(showCode && code.isOpen())) drawScene(edCam, light, true);
         drawUI(in);
         updateHistory(in);
     }
@@ -308,7 +326,7 @@ static GizmoMode effectiveMode(GizmoMode m, bool single, const Entity* e) {
 }
 
 void Editor::editorUpdate(const plat::Input& in, float dt) {
-    bool mouseInView = inViewport(in.mouseX, in.mouseY) && !menu.open;
+    bool mouseInView = inViewport(in.mouseX, in.mouseY) && !menu.open && !(showCode && code.isOpen());
 
     // fly camera: hold right mouse + WASD (like Unity and Roblox Studio)
     if (in.mousePressed[plat::MOUSE_RIGHT] && mouseInView && !ui.busy()) {
@@ -477,8 +495,14 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
 }
 
 void Editor::handleShortcuts(const plat::Input& in) {
-    if (ui.wantsKeyboard() || flying) return;
     bool ctrl = in.down[plat::KEY_CTRL];
+    if (code.focused && showCode && code.isOpen()) {
+        // the code editor has the keyboard: only save and play stay global
+        if (ctrl && in.pressed[plat::KEY_S]) saveScene();
+        if (in.pressed[plat::KEY_F5]) startPlay();
+        return;
+    }
+    if (ui.wantsKeyboard() || flying) return;
     if (ctrl) {
         if (in.pressed[plat::KEY_Z]) undo();
         if (in.pressed[plat::KEY_Y]) redo();
@@ -505,6 +529,7 @@ void Editor::handleShortcuts(const plat::Input& in) {
 // History: when the user finishes a change (releases the mouse, finishes typing), the previous state is stored.
 void Editor::updateHistory(const plat::Input& in) {
     if (in.mouseDown[plat::MOUSE_LEFT] || ui.busy() || gizmoDrag >= 0) return;
+    if (code.focused && showCode && code.isOpen()) return;  // typing: one undo step when you leave the editor
     std::string now = scene.serialize();
     if (now != committed) {
         undoStack.push_back(committed);
@@ -600,6 +625,7 @@ void Editor::addObject(Kind kind, Shape shape, int preset) {
     if (!isService(parent)) collapsed.erase(parent);
     select(id);
     status("ADDED: " + scene.find(id)->name);
+    if (kind == Kind::Script) openScript(id);
 }
 
 void Editor::importFiles(const std::vector<std::string>& paths) {
@@ -784,6 +810,7 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
             items.push_back(it);
             continue;
         }
+        if (!e.isGeometry()) continue;  // scripts have nothing to draw
         bool spawn = e.kind == Kind::Part && e.shape == Shape::Spawn;
         if (spawn && !editorView) continue;
         if (!e.visible && !editorView) continue;
@@ -995,6 +1022,13 @@ void Editor::drawUI(const plat::Input& in) {
     drawExplorer(in, winW - rightW, topH, rightW, expH);
     drawProperties(in);
     drawStatusBar();
+    drawTabs();
+    if (showCode && code.isOpen()) {
+        if (code.frame(ui, in, (float)vx, (float)vy, (float)vw, (float)vh, clock)) {
+            if (Entity* se = scene.find(code.scriptId)) se->source = code.text();
+        }
+    }
+    drawOutput(in);
 
     // splitters: a thin line that lights up when it can be dragged
     {
@@ -1005,10 +1039,17 @@ void Editor::drawUI(const plat::Input& in) {
         if (sp == 1) ui.rect(leftW - s, topH, 2 * s, colH, hl);
         if (sp == 2) ui.rect(winW - rightW - s, topH, 2 * s, colH, hl);
         if (sp == 3) ui.rect(winW - rightW, propY - s, rightW, 2 * s, hl);
+        if (sp == 4) ui.rect(leftW, outY - s, winW - leftW - rightW, 2 * s, hl);
     }
 
     // hint in the viewport corner
     float s = ui.s;
+    if (showCode && code.isOpen()) {
+        ui.clearBlock();
+        if (menu.open) drawMenu(in);
+        ui.end();
+        return;
+    }
     const char* modeName = gizmo == GizmoMode::Move ? "MOVE" : (gizmo == GizmoMode::Rotate ? "ROTATE" : "SCALE");
     char buf[96];
     std::snprintf(buf, sizeof(buf), "TOOL: %s%s", modeName, snap ? "  |  SNAP ON" : "");
@@ -1098,6 +1139,7 @@ void Editor::drawLeftPanel(const plat::Input& in) {
         {"CRYSTAL", Kind::Part, Shape::Pyramid, 1}, {"LAVA", Kind::Part, Shape::Cube, 2},
         {"GOAL", Kind::Part, Shape::Cylinder, 3},  {"LIGHT", Kind::Light, Shape::Cube, 0},
         {"MODEL", Kind::Model, Shape::Cube, 0},    {"FOLDER", Kind::Folder, Shape::Cube, 0},
+        {"SCRIPT", Kind::Script, Shape::Cube, 0},
     };
     const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
     // one column when the panel is narrow, two when there is room for the labels
@@ -1175,7 +1217,9 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
             bool dbl = r.id == lastClickRow && clock - lastClickTime < 0.35 && !isService(r.id);
             if (dbl) {
                 select(r.id);
-                ui.requestFocus("name");
+                const Entity* de = scene.find(r.id);
+                if (de && de->kind == Kind::Script) openScript(r.id);  // like Roblox Studio: double-click opens the code
+                else ui.requestFocus("name");
             } else if (ctrl && !isService(r.id)) {
                 select(r.id, true);
                 anchorRow = r.id;
@@ -1261,12 +1305,13 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
                 case Kind::Folder:   ic = {0.80f, 0.68f, 0.45f}; letter = "F"; break;
                 case Kind::Light:    ic = {1.00f, 0.90f, 0.45f}; letter = "*"; break;
                 case Kind::MeshPart: ic = {0.55f, 0.45f, 0.95f}; letter = "3"; break;
+                case Kind::Script:   ic = {0.35f, 0.85f, 0.70f}; letter = ">"; break;
                 default:
                     ic = e->color;
                     if (e->shape == Shape::Spawn) letter = "P";
                     break;
             }
-            if (e->kind == Kind::Light && !e->visible) name += " (OFF)";
+            if ((e->kind == Kind::Light || e->kind == Kind::Script) && !e->visible) name += " (OFF)";
             else if (!e->visible && e->hasTransform()) name += " (HIDDEN)";
         }
         float isz = 9 * s;
@@ -1298,10 +1343,11 @@ void Editor::openMenu(int target, float x, float y) {
     if (target == LIGHTING) {
         menu.items = {"PRESET: DAY", "PRESET: SUNSET", "PRESET: NIGHT", "PRESET: FOG"};
     } else {
-        menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER"};
+        menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT"};
         if (!isService(target)) {
             const Entity* e = scene.find(target);
             menu.items.push_back("-");
+            if (e && e->kind == Kind::Script) menu.items.push_back("EDIT SCRIPT");
             menu.items.push_back("DUPLICATE      CTRL+D");
             menu.items.push_back("RENAME         F2");
             menu.items.push_back("GROUP          CTRL+G");
@@ -1365,6 +1411,8 @@ void Editor::runMenuItem(const std::string& item) {
     else if (item == "INSERT LIGHT") addObject(Kind::Light);
     else if (item == "INSERT MODEL") addObject(Kind::Model);
     else if (item == "INSERT FOLDER") addObject(Kind::Folder);
+    else if (item == "INSERT SCRIPT") addObject(Kind::Script);
+    else if (item == "EDIT SCRIPT") openScript(menu.target);
     else if (item == "DUPLICATE") duplicateSelected();
     else if (item == "RENAME") ui.requestFocus("name");
     else if (item == "GROUP") groupSelected(Kind::Model);
@@ -1590,7 +1638,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         const char* ch[3] = {"R", "G", "B"};
         for (int k = 0; k < 3; ++k) {
             ui.label(x + 2 * s, y + (rh * 0.8f - ui.textH()) * 0.5f, ch[k], axisCol[k]);
-            char sid[8];
+            char sid[16];
             std::snprintf(sid, sizeof(sid), "col%d", k);
             ui.slider(sid, fx, y, fw, rh * 0.8f, (&c.x)[k], 0, 1, axisCol[k]);
             y += rh * 0.8f + s * 1.5f;
@@ -1601,7 +1649,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
             {0.70f, 0.50f, 0.32f}, {0.55f, 0.58f, 0.62f}};
         float sw = (fw - 9 * s) / 10;
         for (int i = 0; i < 10; ++i) {
-            char pid[8];
+            char pid[16];
             std::snprintf(pid, sizeof(pid), "pal%d", i);
             if (ui.button(pid, fx + i * (sw + s), y, sw, sw, "", false, &palette[i])) c = palette[i];
         }
@@ -1616,6 +1664,33 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         if (ui.button(r.c_str(), fx + fw - rh, y, rh, rh, ">")) dir = 1;
         y += rh + p;
     };
+
+    // --- scripts
+    if (e0.kind == Kind::Script) {
+        sectionRow(ui, x, y, iw, "SCRIPT");
+        ui.checkbox("vis", x, y, iw, "ENABLED", e0.visible);
+        y += rh + p;
+        int lines = 0;
+        for (char c : e0.source) if (c == '\n') ++lines;
+        std::string err;
+        try { slc::parse(e0.source); } catch (const slc::ScriptError& ex) { err = "LINE " + std::to_string(ex.line) + ": " + ex.msg; }
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, (std::to_string(lines) + " LINES").c_str(), theme::text);
+        y += rh;
+        if (err.empty()) ui.label(x, y + (rh - ui.textH()) * 0.5f, "NO SYNTAX ERRORS", theme::play);
+        else y += wrapText(ui, x, y + 3 * s, iw, err, theme::danger * 1.2f) - rh;
+        y += rh + p;
+        if (ui.button("edit", x, y, iw, rh, "EDIT SCRIPT", false, &theme::accent)) openScript(id);
+        y += rh + 2 * p;
+        bool live = scene.rootService(id) == WORKSPACE;
+        y += wrapText(ui, x, y, iw, live ? "RUNS WHEN YOU PRESS PLAY. DOUBLE-CLICK IT IN THE EXPLORER TO EDIT."
+                                         : "NOT IN WORKSPACE, SO IT WON'T RUN. MOVE IT INTO WORKSPACE TO RUN IT.",
+                      live ? theme::dim : theme::danger) + p;
+        float bw = (iw - p) / 2;
+        if (ui.button("dup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
+        if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) deleteSelected();
+        y += rh;
+        return;
+    }
 
     // --- groups
     if (e0.isGroup()) {
@@ -1822,6 +1897,122 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     y += wrapText(ui, x, y, iw, "A PRESET RESETS ALL VALUES. THEN TUNE THEM HERE - THE VIEW UPDATES LIVE.", theme::dim);
 }
 
+// ---------------------------------------------------------------- scripts: tabs, Output
+
+void Editor::openScript(int id, int line) {
+    Entity* e = scene.find(id);
+    if (!e || e->kind != Kind::Script) return;
+    if (code.scriptId != id) code.open(id, e->source);
+    showCode = true;
+    code.focused = true;
+    if (line > 0) code.goToLine(line);
+    select(id);
+}
+
+void Editor::closeScript() {
+    code.close();
+    showCode = false;
+}
+
+void Editor::addOutput(const std::string& t, bool error) {
+    output.push_back({t, error, clock});
+    if (output.size() > 500) output.erase(output.begin());
+    outputFollow = true;
+    // a runtime error in the open script: mark the line
+    if (error && code.isOpen()) {
+        const Entity* se = scene.find(code.scriptId);
+        if (se) {
+            std::string pre = se->name + ":";
+            if (t.compare(0, pre.size(), pre) == 0) {
+                int ln = std::atoi(t.c_str() + pre.size());
+                size_t msgAt = t.find(": ", pre.size());
+                if (ln > 0) code.markRuntimeError(ln, msgAt == std::string::npos ? t : t.substr(msgAt + 2));
+            }
+        }
+    }
+}
+
+void Editor::drawTabs() {
+    if (!code.isOpen()) return;
+    float s = ui.s;
+    float x = (float)vx, y = topH, h = tabH;
+    ui.rect(x, y, (float)vw, h, theme::bgDark);
+    const Entity* se = scene.find(code.scriptId);
+    std::string name = se ? se->name : "script";
+    auto tab = [&](const char* id, const std::string& label, bool active, float w) {
+        bool over = ui.mouseIn(x, y + s, w, h - s);
+        ui.rect(x, y + s, w, h - s, active ? theme::bg : (over ? theme::hover : theme::header));
+        if (active) ui.rect(x, y + s, w, s, theme::accent);
+        ui.label(x + 6 * s, y + (h - ui.textH()) * 0.5f + s * 0.5f, label.c_str(), active ? theme::text : theme::dim);
+        ui.record(id, x, y, w, h);
+        bool clicked = over && ui.in->mousePressed[plat::MOUSE_LEFT];
+        x += w + s;
+        return clicked;
+    };
+    if (tab("tab:scene", "SCENE", !showCode, ui.textW("SCENE") + 12 * s)) showCode = false;
+    float cw = ui.textW(name.c_str()) + 26 * s;
+    float cx = x;
+    if (tab("tab:code", name, showCode, cw)) { showCode = true; code.focused = true; }
+    // close button on the script tab
+    float bx = cx + cw - 10 * s, by = y + (h - 8 * s) * 0.5f + s * 0.5f;
+    bool overX = ui.mouseIn(bx, by, 8 * s, 8 * s);
+    if (overX) ui.rect(bx, by, 8 * s, 8 * s, theme::danger);
+    ui.labelCentered(bx, by, 8 * s, 8 * s, "x", theme::text);
+    ui.record("tab:close", bx, by, 8 * s, 8 * s);
+    if (overX && ui.in->mousePressed[plat::MOUSE_LEFT]) closeScript();
+}
+
+void Editor::drawOutput(const plat::Input& in) {
+    float s = ui.s;
+    float x0 = (float)vx, y0 = outY, w = (float)vw, h = outH;
+    float rh = ui.rowH(), p = ui.pad();
+    ui.rect(x0, y0, w, h, {0.09f, 0.095f, 0.105f});
+    ui.rect(x0, y0, w, rh, theme::header);
+    // header: click to open / close
+    bool overHead = ui.mouseIn(x0, y0, w - 50 * s, rh);
+    arrowIcon(ui, x0 + p, y0 + 3.5f * s, outputOpen, theme::dim);
+    int errors = 0;
+    for (const OutLine& o : output) if (o.error) ++errors;
+    std::string title = "OUTPUT";
+    if (errors) title += "  (" + std::to_string(errors) + (errors == 1 ? " ERROR)" : " ERRORS)");
+    ui.label(x0 + p + 8 * s, y0 + (rh - ui.textH()) * 0.5f, title.c_str(), errors ? theme::danger * 1.2f : theme::text);
+    ui.record("output:head", x0, y0, w, rh);
+    if (overHead && in.mousePressed[plat::MOUSE_LEFT]) { outputOpen = !outputOpen; saveLayout(); }
+    if (ui.button("output:clear", x0 + w - 44 * s, y0 + s, 40 * s, rh - 2 * s, "CLEAR")) output.clear();
+    if (!outputOpen) return;
+
+    float ly0 = y0 + rh + s, lh = ui.textH() + 4 * s, listH = h - rh - 2 * s;
+    float total = output.size() * lh;
+    bool over = ui.mouseIn(x0, ly0, w, listH);
+    if (over && in.wheel != 0) { outputScroll -= in.wheel * lh * 3; outputFollow = false; }
+    float maxScroll = std::fmax(0.0f, total - listH);
+    if (outputFollow) outputScroll = maxScroll;
+    outputScroll = clampf(outputScroll, 0, maxScroll);
+    if (outputScroll >= maxScroll - 1) outputFollow = true;
+    ui.setClip(x0, ly0, w, listH);
+    if (output.empty())
+        ui.label(x0 + p, ly0 + 2 * s, "print() OUTPUT AND SCRIPT ERRORS APPEAR HERE", theme::dim * 0.8f);
+    for (size_t i = 0; i < output.size(); ++i) {
+        float y = ly0 + i * lh - outputScroll;
+        if (y + lh < ly0 || y > ly0 + listH) continue;
+        const OutLine& o = output[i];
+        bool hover = ui.mouseIn(x0, y, w, lh);
+        if (hover && o.error) ui.rect(x0, y, w, lh, theme::hover, 0.5f);
+        ui.label(x0 + p, y + 2 * s, o.text.c_str(), o.error ? vec3(1.0f, 0.45f, 0.42f) : theme::text);
+        // clicking an error opens the script at that line ("Name:12: message")
+        if (hover && o.error && in.mousePressed[plat::MOUSE_LEFT]) {
+            size_t c1 = o.text.find(':');
+            if (c1 != std::string::npos) {
+                std::string name = o.text.substr(0, c1);
+                int line = std::atoi(o.text.c_str() + c1 + 1);
+                for (const Entity& e : scene.entities)
+                    if (e.kind == Kind::Script && e.name == name) { openScript(e.id, line); break; }
+            }
+        }
+    }
+    ui.clearClip();
+}
+
 void Editor::drawStatusBar() {
     float s = ui.s;
     float y = winH - statusH;
@@ -1861,10 +2052,27 @@ void Editor::startPlay() {
     plat::setMouseLocked(true);
     gizmoDrag = -1;
     flying = false;
+    touching.clear();
+    code.focused = false;
+
+    // run the scripts
+    ScriptContext ctx;
+    ctx.scene = &scene;
+    ctx.player = &player;
+    ctx.lookDir = &lookDir;
+    ctx.message = [this](const std::string& t, float secs) { playMsg = t; msgTime = secs; won = false; };
+    ctx.output = [this](const std::string& t, bool err) { addOutput(t, err); };
+    ctx.respawn = [this]() { respawn(); };
+    int n = 0;
+    for (const Entity& e : scene.entities) if (e.kind == Kind::Script && e.live && e.visible) ++n;
+    if (n) addOutput("--- play started, running " + std::to_string(n) + (n == 1 ? " script ---" : " scripts ---"), false);
+    scripts.start(ctx);
+    scene.refresh();
 }
 
 void Editor::stopPlay() {
     if (!playing) return;
+    scripts.stop();
     playing = false;
     scene = playBackup;  // everything goes back to the state before playing
     plat::setMouseLocked(false);
@@ -1872,7 +2080,11 @@ void Editor::stopPlay() {
 }
 
 void Editor::respawn() {
+    // speeds set by scripts survive a respawn
+    float walk = player.walkSpeed, sprint = player.sprintSpeed, jump = player.jumpSpeed;
+    bool keep = playing && scripts.running();
     player = Player();
+    if (keep) { player.walkSpeed = walk; player.sprintSpeed = sprint; player.jumpSpeed = jump; }
     player.gravity = scene.gravity;
     const Entity* sp = scene.spawn();
     if (sp) {
@@ -1957,6 +2169,19 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         playMsg = "YOU FELL OFF THE MAP";
         msgTime = 2;
     }
+
+    // scripts: Touched events for parts the player just started touching, then timers and game.Update
+    lookDir = playCam.forward();
+    std::vector<int> now;
+    for (const Entity& e : scene.entities)
+        if (e.live && e.isGeometry() && !e.collected && e.bounds().overlaps(grow)) now.push_back(e.id);
+    std::vector<int> fresh;
+    for (int id : now)
+        if (std::find(touching.begin(), touching.end(), id) == touching.end()) fresh.push_back(id);
+    touching = now;
+    for (int id : fresh) scripts.touched(id);
+    scripts.update(dt);
+    scene.refresh();
     if (msgTime > 0) msgTime -= dt;
 }
 
@@ -1981,6 +2206,21 @@ void Editor::drawPlayHud(const plat::Input& in) {
     const char* t = standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART"
                                : "ESC = BACK TO EDITOR   F = FLASHLIGHT   R = RESTART";
     ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
+    // recent script output (fades after a few seconds)
+    {
+        int shown = 0;
+        float y = winH - 30 * s;
+        for (int i = (int)output.size() - 1; i >= 0 && shown < 6; --i) {
+            const OutLine& o = output[i];
+            float age = (float)(clock - o.time);
+            if (age > 8.0f) break;
+            float a = clampf(8.0f - age, 0, 1);
+            ui.rect(8 * s, y - 2 * s, ui.textW(o.text.c_str()) + 8 * s, ui.textH() + 4 * s, {0, 0, 0}, 0.45f * a);
+            ui.label(12 * s, y, o.text.c_str(), (o.error ? vec3(1.0f, 0.45f, 0.42f) : vec3(1, 1, 1)) * a);
+            y -= ui.textH() + 6 * s;
+            ++shown;
+        }
+    }
     if (msgTime > 0 && !playMsg.empty()) {
         float big = s * 3;
         float a = clampf(msgTime, 0, 1);

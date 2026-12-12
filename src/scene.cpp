@@ -25,6 +25,7 @@ const char* kindName(Kind k) {
         case Kind::Folder:   return "FOLDER";
         case Kind::Light:    return "LIGHT";
         case Kind::MeshPart: return "MESHPART";
+        case Kind::Script:   return "SCRIPT";
         default:             return "?";
     }
 }
@@ -35,6 +36,7 @@ static const char* kindKey(Kind k) {
         case Kind::Folder:   return "folder";
         case Kind::Light:    return "light";
         case Kind::MeshPart: return "meshpart";
+        case Kind::Script:   return "script";
         default:             return "part";
     }
 }
@@ -235,6 +237,12 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
             base = "MESH";
             e.color = {1, 1, 1};
             break;
+        case Kind::Script:
+            base = "SCRIPT";
+            e.solid = false;
+            e.castShadow = false;
+            e.source = "-- " + std::string("New script\n") + "print(\"Hello from \" .. script.Name)\n";
+            break;
         default: break;
     }
     // "CUBE" -> "Cube"
@@ -327,6 +335,7 @@ bool Scene::isAncestor(int ancestor, int id) const {
 
 bool Scene::canParent(int id, int newParent) const {
     if (id == newParent || isService(id)) return false;
+    if (newParent == NO_PARENT) return find(id) != nullptr;
     if (newParent == LIGHTING) return false;              // Lighting only holds settings
     if (!isService(newParent) && !find(newParent)) return false;
     if (!isService(newParent) && isAncestor(id, newParent)) return false;  // can't go inside itself
@@ -350,9 +359,10 @@ int Scene::rootService(int id) const {
     int guard = 0;
     while (e && guard++ < 10000) {
         if (isService(e->parent)) return e->parent;
+        if (e->parent == NO_PARENT) return NO_PARENT;
         e = find(e->parent);
     }
-    return WORKSPACE;
+    return NO_PARENT;
 }
 
 void Scene::refresh() {
@@ -423,6 +433,37 @@ void Scene::makeDefault() {
     spare.name = "Spare Crate";
     spare.color = {0.75f, 0.52f, 0.32f};
     spare.pos = {0, 0.5f, 0};
+
+    Entity& sc = add(Kind::Script);
+    sc.name = "Welcome";
+    sc.source =
+        "-- This script runs when you press Play (F5).\n"
+        "-- Double-click a script in the Explorer to edit it.\n"
+        "\n"
+        "print(\"Welcome to SLC Engine!\")\n"
+        "message(\"Collect the crystals!\", 3)\n"
+        "\n"
+        "-- the sphere changes color every second\n"
+        "local sphere = workspace:FindFirstChild(\"Sphere 1\")\n"
+        "every(1, function()\n"
+        "    if sphere then\n"
+        "        sphere.Color = Color(math.random(), math.random(), math.random())\n"
+        "    end\n"
+        "end)\n"
+        "\n"
+        "-- stepping on the platform brings a crate out of GameStorage\n"
+        "local platform = workspace.Platform\n"
+        "local spare = game.GameStorage:FindFirstChild(\"Spare Crate\")\n"
+        "local spawned = false\n"
+        "\n"
+        "platform.Touched:Connect(function(player)\n"
+        "    if spawned then return end\n"
+        "    spawned = true\n"
+        "    local crate = spare:Clone()\n"
+        "    crate.Position = platform.Position + Vector(1.5, 0.75, 0)\n"
+        "    crate.Parent = workspace\n"
+        "    message(\"A crate appeared!\", 2)\n"
+        "end)\n";
     refresh();
 }
 
@@ -456,6 +497,22 @@ std::string Scene::serialize() const {
         o << "parent " << e.parent << "\n";
         o << "name " << e.name << "\n";
         if (e.isGroup()) { o << "end\n"; continue; }
+        if (e.kind == Kind::Script) {
+            o << "visible " << (e.visible ? 1 : 0) << "\n";
+            // the code, one "line" entry per line of source
+            size_t st = 0;
+            while (st <= e.source.size()) {
+                size_t nl = e.source.find('\n', st);
+                std::string ln = e.source.substr(st, nl == std::string::npos ? std::string::npos : nl - st);
+                if (nl == std::string::npos && ln.empty()) break;
+                if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+                o << "line " << ln << "\n";
+                if (nl == std::string::npos) break;
+                st = nl + 1;
+            }
+            o << "end\n";
+            continue;
+        }
         putVec(o, "pos", e.pos);
         if (e.kind != Kind::Light) {
             putVec(o, "rot", e.rot);
@@ -541,6 +598,7 @@ bool Scene::deserialize(const std::string& text) {
                 if (rest == shapeKey((Shape)i)) cur.shape = (Shape)i;
         }
         else if (key == "mesh") cur.mesh = rest;
+        else if (key == "line") cur.source += rest + "\n";
         else if (key == "texture") cur.texture = rest;
         else if (key == "texscale") cur.texScale = (float)std::atof(r);
         else if (key == "pos") cur.pos = readVec(r);
@@ -561,6 +619,7 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "end") {
             if (cur.kind == Kind::Light) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
             if (cur.kind == Kind::Part && cur.shape == Shape::Spawn) cur.castShadow = false;
+            if (cur.kind == Kind::Script) { cur.solid = false; cur.castShadow = false; }
             if (cur.id <= 0 || s.indexOf(cur.id) >= 0) cur.id = 0;  // missing or duplicate id -> new one
             s.entities.push_back(cur);
             inEntity = false;
@@ -572,7 +631,7 @@ bool Scene::deserialize(const std::string& text) {
     for (Entity& e : s.entities) if (e.id == 0) e.id = s.nextId++;
     // repair the tree: unknown parents and loops go back to Workspace
     for (Entity& e : s.entities) {
-        if (e.parent == LIGHTING || (!isService(e.parent) && (s.indexOf(e.parent) < 0 || e.parent == e.id)))
+        if (e.parent == LIGHTING || e.parent == NO_PARENT || (!isService(e.parent) && (s.indexOf(e.parent) < 0 || e.parent == e.id)))
             e.parent = WORKSPACE;
     }
     for (Entity& e : s.entities)
