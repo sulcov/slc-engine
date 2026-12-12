@@ -21,7 +21,22 @@ constexpr int GUI_SERVICE = -4;
 const char* serviceName(int id);   // "Workspace", "Lighting", "GameStorage", "GUI"
 inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id == GAMESTORAGE || id == GUI_SERVICE; }
 
-enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect, Count };
+enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect, Animation, Count };
+
+// Animations: an Animation object moves the object it is in and the objects inside that.
+// A key says how far an object is from where it was placed (its rest pose) at one moment.
+struct AnimKey {
+    float t = 0;                       // seconds
+    vec3  dpos;                        // move, in world directions
+    float q[4] = {0, 0, 0, 1};         // turn (quaternion x, y, z, w), on top of the object's own rotation
+    vec3  dscale{1, 1, 1};             // size multiplier
+    int   ease = 1;                    // how it goes to the next key: 0 linear, 1 smooth, 2 jump
+};
+struct AnimTrack {
+    std::string target;                // name of the object ("" = the object the Animation is in)
+    std::vector<AnimKey> keys;         // sorted by time
+};
+struct AnimRest { int id; vec3 pos, rot, scale; };
 
 // a 2D position or size: a fraction of the parent (scale) plus pixels (offset)
 struct UDim2 {
@@ -118,6 +133,11 @@ struct Entity {
     vec3        area;                 // particles start anywhere in this box (0 = one point)
     int         limit = 500;          // most particles alive at once
 
+    // animations (looped and autoplay are shared with sounds)
+    std::vector<AnimTrack> tracks;
+    float       length = 2.0f;        // seconds
+    float       animSpeed = 1.0f;
+
     // computed / play-mode state (not saved)
     bool  live = true;                // is in Workspace (directly or nested)
     vec3  basePos;
@@ -127,10 +147,13 @@ struct Entity {
     vec3  vel;                        // unfrozen parts
     bool  asleep = false;             // resting: not simulated until something touches it
     int   voice = 0;                  // the playing sound
+    bool  animPlaying = false;        // animations
+    float animTime = 0;
+    std::vector<AnimRest> animRest;   // where the animated objects were when it first played
 
     bool isGroup() const { return kind == Kind::Model || kind == Kind::Folder; }
     bool isGui() const { return kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel; }
-    bool hasTransform() const { return !isGroup() && kind != Kind::Script && kind != Kind::Sound && !isGui(); }
+    bool hasTransform() const { return !isGroup() && kind != Kind::Script && kind != Kind::Sound && kind != Kind::Animation && !isGui(); }
     bool isGeometry() const { return kind == Kind::Part || kind == Kind::MeshPart; }
     bool isMarker() const { return kind == Kind::Light || kind == Kind::Effect; }   // small cubes, editor only
     void localBounds(vec3& mn, vec3& mx) const;  // object space

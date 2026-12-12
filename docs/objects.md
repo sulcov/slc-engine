@@ -168,6 +168,10 @@ Plays a `.wav` or `.ogg` file. Inside a part it is a 3D sound. All properties ar
 
 Shoots particles (fire, smoke, sparks…). Shown as a small cube in the editor only. All properties are on the [VFX maker](vfx.md#settings) page.
 
+## Animation
+
+Moves the part or Model it is in, and the parts inside that, along keys made in the animator or imported from Blender. All properties are on the [Animation](animation.md#the-animation-object) page.
+
 ## GUI (service)
 
 Holds the GUI elements. Selecting it shows buttons to add elements. See [GUI](gui.md).

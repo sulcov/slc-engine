@@ -33,6 +33,7 @@ The full documentation is in [`docs/`](docs/README.md):
 [Controls](docs/controls.md) ·
 [DataSave](docs/datasave.md) ·
 [VFX maker](docs/vfx.md) ·
+[Animation](docs/animation.md) ·
 [Scene format](docs/scene-format.md) ·
 [Scripting with SLC](docs/scripting.md) ·
 [Architecture](docs/architecture.md)

@@ -8,6 +8,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.12.0] - 2026-12-12
+
+Things move now: an animator in the editor, and animations straight from Blender. 🎬
+
+### ✨ Added
+- **Animation** object: put it in a part or a Model and it moves it and everything inside it. It has **Length**, **Speed** (negative = backwards), **Looped** and **Autoplay**.
+- **Animator** under the view:
+  - a timeline with a row per moved object;
+  - move, turn or scale objects and each change becomes a **key** at the playhead;
+  - **+ KEY** / **- KEY**, and **EASE** per key (**SMOOTH**, **LINEAR** or **JUMP**);
+  - **> PLAY** preview, scrubbing that snaps to keys, and `Ctrl+Z` for keys.
+- **glTF import** (`.glb` / `.gltf`), the format Blender exports:
+  - every object becomes a MeshPart in a new Model, keeping its origin, size, material color and texture;
+  - every animation becomes an Animation, with parents and children worked out;
+  - a steady movement is stored as just a few keys.
+- Scripting: `anim:Play()`, `:Pause()`, `:Resume()`, `:Stop()`, `anim.Time`, `anim.Playing`, `anim.Speed` and the `anim.Finished` event.
+- Claude (MCP) sees Animations in the scene with their length and keys.
+- New documentation page: [Animation](docs/animation.md).
+
+### 🔄 Changed
+- After a test, objects moved by animations are not offered by **KEEP CHANGES**.
+
+### Known limits
+- Bone (armature) animation and shape keys from Blender are not supported yet. The mesh comes in at its rest pose and the Output says so.
+
 ## [0.11.0] - 2026-12-12
 
 Make the engine yours: themes and a theme designer. 🎨
@@ -274,7 +299,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/sulcov/slc-engine/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/sulcov/slc-engine/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.1
 [0.10.0]: https://github.com/sulcov/slc-engine/releases/tag/v0.10.0

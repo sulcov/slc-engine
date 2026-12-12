@@ -70,6 +70,7 @@ const char* className(Kind k) {
         case Kind::TextButton: return "TextButton";
         case Kind::ImageLabel: return "ImageLabel";
         case Kind::Effect: return "Effect";
+        case Kind::Animation: return "Animation";
         default: return "?";
     }
 }
@@ -369,6 +370,7 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
         case Kind::Script: add({"Enabled"}); break;
         case Kind::Sound: add({"SoundFile", "Volume", "Pitch", "Looped", "Autoplay", "Range", "TimeLength"}); break;
         case Kind::Model: add({"Pivot"}); break;
+        case Kind::Animation: add({"Length", "Speed", "Looped", "Autoplay"}); break;
         case Kind::Effect:
             add({"Position", "Enabled", "Rate", "Burst", "Limit", "Area", "LifeMin", "LifeMax", "SpeedMin", "SpeedMax",
                  "Direction", "Spread", "Gravity", "Drag", "Look", "Glow", "StartSize", "EndSize", "StartOpacity", "EndOpacity",
@@ -460,6 +462,12 @@ std::string Server::sceneOutline(bool details) {
                         int lines = 0;
                         for (char c : e.source) if (c == '\n') ++lines;
                         o << " (" << lines << " lines)";
+                        break;
+                    }
+                    case Kind::Animation: {
+                        int keys = 0;
+                        for (const AnimTrack& tr : e.tracks) keys += (int)tr.keys.size();
+                        o << " length=" << fmt(e.length) << " tracks=" << e.tracks.size() << " keys=" << keys << (e.autoplay ? " autoplay" : "") << (e.looped ? " looped" : "");
                         break;
                     }
                     case Kind::Sound: o << " file=" << (e.audio.empty() ? "none" : e.audio) << (e.autoplay ? " autoplay" : "") << (e.looped ? " looped" : ""); break;

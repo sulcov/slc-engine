@@ -32,6 +32,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
 | `player.*` | First-person physics: axis-separated movement, step-up, ramps |
 | `ui.*` | Immediate-mode UI: buttons, drag fields, sliders, text fields, checkboxes, clipping, blocking for menus |
+| `anim.*` | Animations: keys, sampling, rest poses, playing; quaternion math |
+| `gltf.*` | glTF 2.0 import (.glb / .gltf): meshes to .obj, animations baked into keys |
 | `theme.*` | The UI colors in use, the ready-made themes, the custom theme, `settings.json` |
 | `settingsui.*` | The theme picker and theme designer, shared by the launcher and the editor |
 | `script.*` | The SLC language: lexer, parser (syntax tree), tree-walking interpreter, values, built-in functions. Knows nothing about scenes. |

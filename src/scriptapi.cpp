@@ -1,3 +1,4 @@
+#include "anim.h"
 #include "scriptapi.h"
 #include "vfx.h"
 #include "json.h"
@@ -51,6 +52,7 @@ static const char* classOf(Kind k) {
         case Kind::TextButton: return "TextButton";
         case Kind::ImageLabel: return "ImageLabel";
         case Kind::Effect:   return "Effect";
+        case Kind::Animation: return "Animation";
         default:             return "?";
     }
 }
@@ -242,6 +244,7 @@ void ScriptRuntime::fire(int owner, const char* event, const std::vector<Value>&
 void ScriptRuntime::touched(int partId) { fire(partId, "Touched", {Value::object(PLAYER_ID)}); }
 void ScriptRuntime::clicked(int buttonId) { fire(buttonId, "Clicked", {}); }
 void ScriptRuntime::soundEnded(int soundId) { fire(soundId, "Ended", {}); }
+void ScriptRuntime::animationFinished(int animId) { fire(animId, "Finished", {}); }
 void ScriptRuntime::controlEvent(const char* event, const Value& arg) { fire(CONTROLS_ID, event, {arg}); }
 
 // ---------------------------------------------------------------- DataSave values
@@ -536,6 +539,15 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Velocity") return Value::vector(e.vel);
         if (n == "Mass") return Value::number(physics::mass(e));
     }
+    if (e.kind == Kind::Animation) {
+        if (n == "Length") return Value::number(e.length);
+        if (n == "Speed") return Value::number(e.animSpeed);
+        if (n == "Looped") return Value::boolean(e.looped);
+        if (n == "Autoplay") return Value::boolean(e.autoplay);
+        if (n == "Playing") return Value::boolean(e.animPlaying);
+        if (n == "Time") return Value::number(e.animTime);
+        if (n == "Finished") return Value::event(id, "Finished");
+    }
     if (e.kind == Kind::Sound) {
         if (n == "SoundFile") return Value::string(e.audio);
         if (n == "Volume") return Value::number(e.volume);
@@ -715,6 +727,14 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
     }
     if (e.kind == Kind::Script && n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
+    if (e.kind == Kind::Animation) {
+        if (n == "Length") { e.length = std::max(0.05f, (float)num(in, v, n, line)); return; }
+        if (n == "Speed") { e.animSpeed = (float)num(in, v, n, line); return; }
+        if (n == "Looped") { e.looped = boolean(in, v, n, line); return; }
+        if (n == "Autoplay") { e.autoplay = boolean(in, v, n, line); return; }
+        if (n == "Playing") { if (boolean(in, v, n, line)) anim::play(*ctx.scene, e); else anim::pause(e); return; }
+        if (n == "Time") { anim::setTime(*ctx.scene, e, (float)num(in, v, n, line)); return; }
+    }
     if (e.kind == Kind::Sound) {
         if (n == "SoundFile") { e.audio = text(in, v, n, line); return; }
         if (n == "Volume") { e.volume = std::max(0.0f, (float)num(in, v, n, line)); return; }
@@ -913,6 +933,12 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
             return Value();
         }
         if (m == "Clear") { vfx::clear(id); return Value(); }
+    }
+    if (e.kind == Kind::Animation) {
+        if (m == "Play") { anim::play(*ctx.scene, e); return Value(); }
+        if (m == "Stop") { anim::stop(*ctx.scene, e); return Value(); }
+        if (m == "Pause") { anim::pause(e); return Value(); }
+        if (m == "Resume") { if (!e.animRest.empty() || e.animTime > 0) e.animPlaying = true; else anim::play(*ctx.scene, e); return Value(); }
     }
     if (e.kind == Kind::Sound) {
         if (m == "Play") { sounds::play(e); return Value(); }

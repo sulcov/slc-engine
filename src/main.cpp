@@ -1052,6 +1052,183 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.clearSelection();
     }
 
+    // ---------------- 0.12: animations, the animator, glTF import
+    std::printf("animations\n");
+    {
+        ed.scene.makeDefault();
+        ed.markSaved();
+        ed.clearSelection();
+        t.frame(2);
+        clickId("ins:ANIMATION");
+        t.check(ed.animatorOpen() == 0, "ANIMATION needs something selected to animate");
+        int plat = findName("Platform");
+        ed.select(plat);
+        clickId("ins:ANIMATION");
+        int an = ed.animatorOpen();
+        const Entity* ae = ed.scene.find(an);
+        t.check(an && ae && ae->kind == Kind::Animation && ae->parent == plat, "ANIMATION goes into the selected part and opens the animator");
+        vec3 rest = ed.scene.find(plat)->pos;
+        // at 1 s, move the platform up and turn it: a key appears by itself
+        ed.select(plat);
+        ed.setAnimatorTime(1.0f);
+        t.frame(1);
+        ed.scene.find(plat)->pos.y += 3;
+        ed.scene.find(plat)->rot.y += 90;
+        t.frame(2);
+        ae = ed.scene.find(an);
+        t.check(ae->tracks.size() == 1 && ae->tracks[0].target.empty() && ae->tracks[0].keys.size() == 2,
+                "moving an object makes a key at the playhead (and one at 0 for its rest pose)");
+        ed.setAnimatorTime(0.5f);
+        t.frame(1);
+        const Entity* pe = ed.scene.find(plat);
+        std::printf("  at 0.5 s: y=%.3f rotY=%.2f\n", pe->pos.y, pe->rot.y);
+        t.check(std::fabs(pe->pos.y - (rest.y + 1.5f)) < 0.01f && std::fabs(pe->rot.y - 45) < 0.5f, "between keys it moves smoothly");
+        {
+            Scene c;
+            c.deserialize(ed.sceneText());
+            const Entity* cp = c.find(plat);
+            const Entity* ca = c.find(an);
+            t.check(cp && std::fabs(cp->pos.y - rest.y) < 0.001f, "the scene saves objects at their rest pose while animating");
+            t.check(ca && ca->tracks.size() == 1 && ca->tracks[0].keys.size() == 2 && std::fabs(ca->tracks[0].keys[1].t - 1) < 0.001f &&
+                    std::fabs(ca->tracks[0].keys[1].dpos.y - 3) < 0.001f, "keys are saved and loaded");
+        }
+        ed.setAnimatorTime(1.0f);
+        ed.select(plat);
+        t.key(plat::KEY_F);
+        t.frame(2);
+        t.shot("41_animator");
+        // ease: JUMP at 0 s
+        ed.setAnimatorTime(0);
+        t.frame(1);
+        clickId("an_ease");   // SMOOTH -> JUMP
+        ed.setAnimatorTime(0.9f);
+        t.frame(1);
+        t.check(std::fabs(ed.scene.find(plat)->pos.y - rest.y) < 0.01f, "EASE: JUMP stays until the next key");
+        ed.setAnimatorTime(0);
+        t.frame(1);
+        clickId("an_ease");   // JUMP -> LINEAR
+        clickId("an_ease");   // LINEAR -> SMOOTH
+        // Ctrl+Z undoes a key
+        size_t before = ed.scene.find(an)->tracks[0].keys.size();
+        ed.setAnimatorTime(2.0f);
+        t.frame(1);
+        clickId("an_key");
+        t.frame(2);
+        t.check(ed.scene.find(an)->tracks[0].keys.size() == before + 1 && ed.scene.find(an)->length >= 2.0f - 0.001f, "+ KEY adds a key");
+        ed.undo();
+        t.frame(2);
+        t.check(ed.scene.find(an)->tracks[0].keys.size() == before && ed.animatorOpen() == an, "Ctrl+Z removes it, the animator stays open");
+        // preview
+        ed.setAnimatorTime(0);
+        clickId("an_play");
+        t.frame(30);
+        float yPrev = ed.scene.find(plat)->pos.y;
+        t.check(yPrev > rest.y + 0.3f, "> PLAY previews the animation in the editor");
+        clickId("an_play");
+        clickId("an_close");
+        t.check(ed.animatorOpen() == 0 && std::fabs(ed.scene.find(plat)->pos.y - rest.y) < 0.001f, "closing the animator puts the objects back");
+
+        // in a test: Autoplay, a script with Finished, and nothing is offered to keep
+        ed.scene.find(an)->autoplay = true;
+        ed.scene.find(an)->looped = false;
+        ed.scene.find(an)->length = 1.0f;
+        ed.scene.find(an)->name = "Lift";
+        Entity& sc = ed.scene.add(Kind::Script, Shape::Cube, plat);
+        sc.source = "local lift = script.Parent.Lift\nlift.Finished:Connect(function()\n  print(\"lift done at \" .. math.floor(lift.Time))\n  lift.Speed = 2\nend)\n";
+        t.key(plat::KEY_F5);
+        t.frame(30);
+        float yMid = ed.scene.find(plat)->pos.y;
+        t.frame(50);
+        std::printf("  test: y=%.2f after 0.5 s, %.2f after 1.3 s\n", yMid, ed.scene.find(plat)->pos.y);
+        t.check(yMid > rest.y + 0.5f && yMid < rest.y + 3 && std::fabs(ed.scene.find(plat)->pos.y - (rest.y + 3)) < 0.01f,
+                "Autoplay plays it in a test");
+        bool done = false;
+        for (const auto& o : ed.outputLines()) { if (o.text.find("lift done at 1") != std::string::npos) done = true; }
+        t.check(done, "anim.Finished fires at the end");
+        t.key(plat::KEY_ESC);
+        t.frame(2);
+        t.check(!ed.playing && std::fabs(ed.scene.find(plat)->pos.y - rest.y) < 0.001f && !ed.keepOffered(),
+                "after the test the platform is back; its movement is not offered to keep");
+
+        // glTF from Blender: a Base with a Door inside it, the Base turns 90 degrees in 2 s
+        {
+            std::vector<float> P = {-0.5f,-0.5f,-0.5f, 0.5f,-0.5f,-0.5f, 0.5f,0.5f,-0.5f, -0.5f,0.5f,-0.5f,
+                                    -0.5f,-0.5f,0.5f, 0.5f,-0.5f,0.5f, 0.5f,0.5f,0.5f, -0.5f,0.5f,0.5f};
+            std::vector<unsigned short> I = {0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4, 3,7,6, 3,6,2, 0,4,7, 0,7,3, 1,2,6, 1,6,5};
+            std::vector<float> T = {0, 2};
+            float h = 0.70710678f;
+            std::vector<float> R = {0, 0, 0, 1, 0, h, 0, h};
+            std::string bin;
+            auto put = [&](const void* d, size_t n) { bin.append((const char*)d, n); while (bin.size() % 4) bin.push_back(0); };
+            size_t oP = bin.size(); put(P.data(), P.size() * 4);
+            size_t oI = bin.size(); put(I.data(), I.size() * 2);
+            size_t oT = bin.size(); put(T.data(), T.size() * 4);
+            size_t oR = bin.size(); put(R.data(), R.size() * 4);
+            char js[3000];
+            std::snprintf(js, sizeof(js),
+                "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+                "\"nodes\":[{\"name\":\"Base\",\"mesh\":0,\"translation\":[0,0.5,0],\"children\":[1]},{\"name\":\"Door\",\"mesh\":0,\"translation\":[1.5,0,0],\"scale\":[1,2,0.2]}],"
+                "\"meshes\":[{\"name\":\"Cube\",\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1,\"material\":0}]}],"
+                "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[0.9,0.4,0.2,1]}}],"
+                "\"buffers\":[{\"byteLength\":%zu}],"
+                "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":96},{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":72},"
+                "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":8},{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":32}],"
+                "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":8,\"type\":\"VEC3\",\"min\":[-0.5,-0.5,-0.5],\"max\":[0.5,0.5,0.5]},"
+                "{\"bufferView\":1,\"componentType\":5123,\"count\":36,\"type\":\"SCALAR\"},"
+                "{\"bufferView\":2,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[2]},"
+                "{\"bufferView\":3,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"}],"
+                "\"animations\":[{\"name\":\"Open\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
+                "\"samplers\":[{\"input\":2,\"output\":3,\"interpolation\":\"LINEAR\"}]}]}",
+                bin.size(), oP, oI, oT, oR);
+            std::string j = js;
+            while (j.size() % 4) j.push_back(' ');
+            std::string glb = "glTF";
+            auto u32 = [&](std::string& o, unsigned v) { o.append((const char*)&v, 4); };
+            u32(glb, 2);
+            u32(glb, (unsigned)(12 + 8 + j.size() + 8 + bin.size()));
+            u32(glb, (unsigned)j.size()); u32(glb, 0x4E4F534A); glb += j;
+            u32(glb, (unsigned)bin.size()); u32(glb, 0x004E4942); glb += bin;
+            std::ofstream(dir + "/gate.glb", std::ios::binary) << glb;
+        }
+        ed.clearSelection();
+        ed.importFiles({dir + "/gate.glb"});
+        int gate = findName("gate");
+        int base = findName("Base"), door = findName("Door"), open = findName("Open");
+        const Entity* de = ed.scene.find(door);
+        const Entity* oe = ed.scene.find(open);
+        std::printf("  gate=%d base=%d door=%d open=%d\n", gate, base, door, open);
+        if (oe) std::printf("  anim parent=%d auto=%d loop=%d len=%.2f tracks=%zu\n", oe->parent, oe->autoplay, oe->looped, oe->length, oe->tracks.size());
+        t.check(gate && ed.scene.find(gate)->kind == Kind::Model && base && door && ed.scene.find(door)->parent == gate &&
+                ed.scene.find(base)->kind == Kind::MeshPart, ".glb import: a Model with a MeshPart per object");
+        t.check(oe && oe->kind == Kind::Animation && oe->parent == gate && oe->autoplay && oe->looped && std::fabs(oe->length - 2) < 0.01f &&
+                oe->tracks.size() == 2, ".glb import: the animation becomes an Animation object");
+        t.check(de && std::fabs(de->scale.y - 2) < 0.001f && std::fabs(ed.scene.find(base)->color.x - 1) < 0.01f &&
+                assets::model(de->mesh)->ok && std::fabs(assets::model(de->mesh)->parts[0].color.x - 0.9f) < 0.01f,
+                ".glb import: sizes and material colors");
+        vec3 doorRest = de->pos;
+        ed.openAnimator(open);
+        ed.setAnimatorTime(2.0f);
+        t.frame(2);
+        de = ed.scene.find(door);
+        vec3 moved = de->pos - doorRest;
+        std::printf("  door moved (%.2f %.2f %.2f), rot y %.1f\n", moved.x, moved.y, moved.z, de->rot.y);
+        // +90 degrees about Y turns +X to -Z; the engine's Rotation Y turns the other way round
+        t.check(std::fabs(moved.x + 1.5f) < 0.02f && std::fabs(moved.z + 1.5f) < 0.02f && std::fabs(std::fabs(de->rot.y) - 90) < 0.5f,
+                "children of an animated object move with it (baked from the hierarchy)");
+        t.check(oe->tracks[0].keys.size() == 2, "a steady turn is stored as just two keys");
+        ed.setAnimatorTime(1.0f);
+        ed.select(gate);
+        t.key(plat::KEY_F);
+        ed.select(door);
+        t.frame(2);
+        t.shot("42_gltf_animator");
+        ed.closeAnimator();
+        ed.scene.makeDefault();
+        ed.markSaved();
+        ed.clearSelection();
+        t.frame(2);
+    }
+
     // ---------------- 0.6: launcher, projects, updates
     std::printf("launcher\n");
     namespace fs = std::filesystem;

@@ -1,5 +1,7 @@
 #include "editor.h"
 #include "settingsui.h"
+#include "anim.h"
+#include "gltf.h"
 #include "assets.h"
 #include "script.h"
 #include "version.h"
@@ -106,6 +108,7 @@ void Editor::shutdown() {
 }
 
 void Editor::loadOrDefault() {
+    closeAnimator();
     if (!scene.load(fileName + ".slc")) {
         scene.makeDefault();
         status("NEW SCENE - SAVE IT WITH SAVE OR CTRL+S");
@@ -123,9 +126,14 @@ void Editor::loadOrDefault() {
 
 bool Editor::saveScene() {
     if (fileName.empty()) fileName = "scene";
-    bool ok = scene.save(fileName + ".slc");
+    std::string text = sceneText();
+    bool ok = false;
+    {
+        std::ofstream f(fileName + ".slc", std::ios::binary);
+        if (f) { f << text; ok = (bool)f; }
+    }
     if (ok) {
-        savedState = scene.serialize();
+        savedState = text;
         rememberDiskTime();
         if (hasProject) {
             project.engine = SLC_VERSION;
@@ -144,6 +152,7 @@ bool Editor::loadScene() {
         status("FILE " + fileName + ".slc DOES NOT EXIST");
         return false;
     }
+    closeAnimator();
     undoStack.push_back(scene.serialize());
     redoStack.clear();
     scene = s;
@@ -215,13 +224,14 @@ void Editor::checkDiskChanges() {
     Scene s;
     if (!s.load(sceneFile())) return;  // maybe still being written: try again later
     std::string text = s.serialize();
-    if (text == scene.serialize()) { diskTime = t; return; }
+    if (text == sceneText()) { diskTime = t; return; }
     if (dirty()) {
         if (!diskWarned) status("THE SCENE FILE WAS CHANGED BY ANOTHER PROGRAM - SAVE TO KEEP YOURS, OR OPEN TO LOAD IT");
         diskWarned = true;
         return;
     }
     // no unsaved work here: take the new version (Ctrl+Z brings the old one back)
+    closeAnimator();
     undoStack.push_back(scene.serialize());
     redoStack.clear();
     scene = s;
@@ -241,7 +251,7 @@ void Editor::checkDiskChanges() {
 }
 
 void Editor::pushUndo() {
-    undoStack.push_back(scene.serialize());
+    undoStack.push_back(sceneText());
     redoStack.clear();
 }
 
@@ -392,7 +402,7 @@ bool Editor::openProject(const ProjectInfo& p) {
 
 bool Editor::dirty() const {
     if (playing) return playBackup.serialize() != savedState;
-    return scene.serialize() != savedState;
+    return sceneText() != savedState;
 }
 
 void Editor::requestExit(Exit e) {
@@ -432,7 +442,7 @@ void Editor::drawSavePrompt() {
     if (save) {
         if (saveScene()) { doneExit = askExit; askExit = Exit::None; }
     } else if (drop) {
-        savedState = scene.serialize();  // nothing to ask about any more
+        savedState = sceneText();  // nothing to ask about any more
         doneExit = askExit;
         askExit = Exit::None;
     } else if (cancel) {
@@ -486,6 +496,7 @@ void Editor::layout() {
     tabH = code.isOpen() ? ui.rowH() + 2 * s : 0;
     float rowH = ui.rowH();
     outH = outputOpen ? std::round(clampf(outputUnits * s, 3 * rowH, std::fmax(3 * rowH, (colH - tabH) * 0.75f))) : rowH;
+    if (animEdit) outH = std::round(clampf(std::fmax(outputUnits * s, 120 * s), 3 * rowH, std::fmax(3 * rowH, (colH - tabH) * 0.75f)));
     if (playing) {
         vx = 0; vy = 0; vw = winW; vh = winH;
     } else {
@@ -626,6 +637,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     if (playing && rewinding) rewindUpdate(in, dt);
     else if (playing) playUpdate(in, dt);
     else if (!modal) editorUpdate(in, dt);
+    if (!playing && animEdit) animatorUpdate(dt);
     scene.refresh();
     if (!playing) vfx::update(scene, dt, false);   // live preview of effects in the editor
     if (!playing && !modal) {
@@ -922,7 +934,7 @@ void Editor::handleShortcuts(const plat::Input& in) {
 void Editor::updateHistory(const plat::Input& in) {
     if (in.mouseDown[plat::MOUSE_LEFT] || ui.busy() || gizmoDrag >= 0) return;
     if (code.focused && showCode && code.isOpen()) return;  // typing: one undo step when you leave the editor
-    std::string now = scene.serialize();
+    std::string now = sceneText();
     if (now != committed) {
         undoStack.push_back(committed);
         if (undoStack.size() > 200) undoStack.erase(undoStack.begin());
@@ -933,20 +945,22 @@ void Editor::updateHistory(const plat::Input& in) {
 
 void Editor::undo() {
     if (undoStack.empty()) { status("NOTHING TO UNDO"); return; }
-    redoStack.push_back(scene.serialize());
+    redoStack.push_back(sceneText());
     scene.deserialize(undoStack.back());
     undoStack.pop_back();
     committed = scene.serialize();
+    animatorResync();
     pruneSelection();
     status("UNDONE (CTRL+Z)");
 }
 
 void Editor::redo() {
     if (redoStack.empty()) { status("NOTHING TO REDO"); return; }
-    undoStack.push_back(scene.serialize());
+    undoStack.push_back(sceneText());
     scene.deserialize(redoStack.back());
     redoStack.pop_back();
     committed = scene.serialize();
+    animatorResync();
     pruneSelection();
     status("REDONE (CTRL+Y)");
 }
@@ -1005,6 +1019,22 @@ void Editor::addObject(Kind kind, Shape shape, int preset) {
         }
     }
     int parent = insertParentFor(kind);
+    if (kind == Kind::Animation) {
+        // an Animation goes into what it moves: the selected Model, or the Model the selected part is in, or the part
+        const Entity* sel = scene.find(primary());
+        if (sel && !sel->hasTransform() && !sel->isGroup()) sel = scene.find(sel->parent);
+        if (sel && sel->hasTransform() && !sel->isGui()) {
+            const Entity* top = sel;
+            for (const Entity* q = scene.find(sel->parent); q; q = scene.find(q->parent))
+                if (q->kind == Kind::Model) top = q;
+            sel = top;
+        }
+        if (!sel || sel->isGui() || isService(sel->id) || (!sel->hasTransform() && !sel->isGroup())) {
+            status("SELECT A MODEL OR A PART TO ANIMATE FIRST");
+            return;
+        }
+        parent = sel->id;
+    }
     Entity& e = scene.add(kind, shape, parent);
     if (preset == 1) {        // crystal
         e.scale = {0.5f, 0.5f, 0.5f};
@@ -1039,12 +1069,30 @@ void Editor::addObject(Kind kind, Shape shape, int preset) {
     select(id);
     status("ADDED: " + scene.find(id)->name);
     if (kind == Kind::Script) openScript(id);
+    if (kind == Kind::Animation) openAnimator(id);
     if (kind == Kind::Sound && soundList.empty()) status("ADDED: " + scene.find(id)->name + " - IMPORT A .WAV, .OGG OR .MP3 FILE TO USE IT");
 }
 
 void Editor::importFiles(const std::vector<std::string>& paths) {
     for (const std::string& p : paths) {
         std::string rel, err;
+        if (gltf::isGltfFile(p)) {
+            closeAnimator();
+            gltf::Result r;
+            vec3 at = placeInFront(0);
+            if (!gltf::importInto(p, scene, insertParent() == GUI_SERVICE ? WORKSPACE : insertParent(), at, r, err)) {
+                status("IMPORT FAILED: " + err);
+                continue;
+            }
+            collapsed.erase(r.model);
+            select(r.model);
+            char buf[200];
+            std::snprintf(buf, sizeof(buf), "IMPORTED: %s (%d MESH%s, %d TRIANGLES, %d ANIMATION%s)", scene.find(r.model)->name.c_str(),
+                          r.meshes, r.meshes == 1 ? "" : "ES", r.triangles, r.animations, r.animations == 1 ? "" : "S");
+            status(buf);
+            for (const std::string& n : r.notes) addOutput("Import: " + n, false);
+            continue;
+        }
         if (!assets::importFile(p, rel, err)) { status("IMPORT FAILED: " + err); continue; }
         if (audio::isSoundFile(rel)) {
             soundList = assets::listSounds();
@@ -1669,7 +1717,7 @@ void Editor::drawLeftPanel(const plat::Input& in) {
         {"SCRIPT", Kind::Script, Shape::Cube, 0},  {"SOUND", Kind::Sound, Shape::Cube, 0},
         {"FRAME", Kind::Frame, Shape::Cube, 0},    {"LABEL", Kind::TextLabel, Shape::Cube, 0},
         {"BUTTON", Kind::TextButton, Shape::Cube, 0}, {"IMAGE", Kind::ImageLabel, Shape::Cube, 0},
-        {"EFFECT", Kind::Effect, Shape::Cube, 0},
+        {"EFFECT", Kind::Effect, Shape::Cube, 0},  {"ANIMATION", Kind::Animation, Shape::Cube, 0},
     };
     const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
     // one column when the panel is narrow, two when there is room for the labels
@@ -1843,6 +1891,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
                 case Kind::TextLabel:  ic = {0.80f, 0.82f, 0.88f}; letter = "T"; break;
                 case Kind::TextButton: ic = {0.45f, 0.70f, 1.00f}; letter = "B"; break;
                 case Kind::ImageLabel: ic = {0.80f, 0.82f, 0.88f}; letter = "I"; break;
+                case Kind::Animation: ic = {0.98f, 0.62f, 0.25f}; letter = "A"; break;
                 default:
                     ic = e->color;
                     if (e->shape == Shape::Spawn) letter = "P";
@@ -1884,11 +1933,12 @@ void Editor::openMenu(int target, float x, float y) {
         menu.items = {"PRESET: DAY", "PRESET: SUNSET", "PRESET: NIGHT", "PRESET: FOG"};
     } else {
         if (inGui) menu.items = {"INSERT FRAME", "INSERT TEXTLABEL", "INSERT TEXTBUTTON", "INSERT IMAGELABEL", "INSERT SOUND"};
-        else menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT", "INSERT SOUND", "INSERT EFFECT"};
+        else menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT", "INSERT SOUND", "INSERT EFFECT", "INSERT ANIMATION"};
         if (!isService(target)) {
             const Entity* e = scene.find(target);
             menu.items.push_back("-");
             if (e && e->kind == Kind::Script) menu.items.push_back("EDIT SCRIPT");
+            if (e && e->kind == Kind::Animation) menu.items.push_back("EDIT ANIMATION");
             menu.items.push_back("DUPLICATE      CTRL+D");
             menu.items.push_back("RENAME         F2");
             if (e && e->kind == Kind::Sound) menu.items.push_back(e->voice ? "STOP SOUND" : "PLAY SOUND");
@@ -1968,6 +2018,8 @@ void Editor::runMenuItem(const std::string& item) {
     else if (item == "TEST") startPlay(false);
     else if (item == "TEST HERE") startPlay(true);
     else if (item == "EDIT SCRIPT") openScript(menu.target);
+    else if (item == "EDIT ANIMATION") openAnimator(menu.target);
+    else if (item == "INSERT ANIMATION") addObject(Kind::Animation);
     else if (item == "DUPLICATE") duplicateSelected();
     else if (item == "RENAME") ui.requestFocus("name");
     else if (item == "GROUP") groupSelected(Kind::Model);
@@ -2369,6 +2421,35 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     }
 
     // --- sounds
+    if (e0.kind == Kind::Animation) {
+        Entity& e = e0;
+        sectionRow(ui, x, y, iw, "ANIMATION");
+        bool open = animEdit == e.id;
+        if (ui.button("animedit", x, y, iw, rh, open ? "CLOSE THE ANIMATOR" : "EDIT IN ANIMATOR", !open, open ? nullptr : &theme::accent)) {
+            if (open) closeAnimator(); else openAnimator(e.id);
+        }
+        y += rh + p;
+        rowLabel("LENGTH");
+        if (ui.dragFloat("alen", fx, y, fw, rh, e.length, 0.02f, 2)) e.length = clampf(e.length, 0.05f, 600);
+        y += rh + p;
+        rowLabel("SPEED");
+        ui.dragFloat("aspeed", fx, y, fw, rh, e.animSpeed, 0.01f, 2);
+        y += rh + p;
+        float half = iw / 2;
+        ui.checkbox("aloop", x, y, half, "LOOPED", e.looped);
+        ui.checkbox("aauto", x + half, y, half, "AUTOPLAY", e.autoplay);
+        y += rh + p;
+        int keys = 0;
+        for (const AnimTrack& tr : e.tracks) keys += (int)tr.keys.size();
+        char buf[96];
+        const Entity* root = scene.find(e.parent);
+        std::snprintf(buf, sizeof(buf), "MOVES %d OBJECT%s, %d KEYS", (int)e.tracks.size(), e.tracks.size() == 1 ? "" : "S", keys);
+        ui.label(x, y, buf, theme::dim);
+        y += rh;
+        if (root) { y += wrapText(ui, x, y, iw, "IN " + root->name + ": IT CAN MOVE " + root->name + " AND EVERYTHING INSIDE IT.", theme::dim) + p; }
+        y += wrapText(ui, x, y, iw, "AUTOPLAY STARTS IT WITH THE GAME. SCRIPTS: anim:Play(), :Stop(), :Pause(), anim.Finished", theme::dim) + p;
+        buttons();        return;
+    }
     if (e0.kind == Kind::Sound) {
         Entity& e = e0;
         sectionRow(ui, x, y, iw, "SOUND");
@@ -2809,6 +2890,7 @@ void Editor::drawTabs() {
 }
 
 void Editor::drawOutput(const plat::Input& in) {
+    if (animEdit && scene.find(animEdit)) { drawAnimator(in); return; }
     float s = ui.s;
     float x0 = (float)vx, y0 = outY, w = (float)vw, h = outH;
     float rh = ui.rowH(), p = ui.pad();
@@ -2869,7 +2951,7 @@ void Editor::drawStatusBar() {
         ui.label(6 * s, ty, statusMsg.c_str(), theme::text * a + theme::bgDark * (1 - a));
     }
     char buf[96];
-    bool dirty = scene.serialize() != savedState;
+    bool dirty = sceneText() != savedState;
     std::snprintf(buf, sizeof(buf), "%s%s.SLC  |  OBJECTS: %d  |  %d FPS", dirty ? "* " : "", fileName.c_str(),
                   (int)scene.entities.size(), fps);
     ui.label(winW - ui.textW(buf) - 6 * s, ty, buf, theme::dim);
@@ -2883,6 +2965,7 @@ std::string Editor::gameName() const {
 
 void Editor::startPlay(bool here) {
     if (playing) return;
+    closeAnimator();
     keepOffer = false;
     rewinding = false;
     liveCode = false;
@@ -2959,6 +3042,7 @@ void Editor::startPlay(bool here) {
     // sounds that start with the game (before the scripts, so scripts can stop them)
     for (Entity& e : scene.entities)
         if (e.kind == Kind::Sound && e.live && e.autoplay) sounds::play(e);
+    anim::startAll(scene);
     scripts.start(ctx);
     scene.refresh();
 }
@@ -3074,6 +3158,13 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         pi.crouch  = in.down[plat::KEY_CTRL] || in.down[plat::KEY_C];
         if (in.pressed[plat::KEY_F] && controls.defaultKeys) flashlight = !flashlight;
         if (in.pressed[plat::KEY_R] && controls.defaultKeys) { respawn(); for (Entity& e : scene.entities) e.collected = false; gemsTaken = 0; won = false; }
+    }
+
+    // animations
+    {
+        std::vector<int> done;
+        anim::update(scene, dt, done);
+        for (int id : done) scripts.animationFinished(id);
     }
 
     // object behavior
@@ -3417,17 +3508,22 @@ void Editor::cleanAfterTest(Scene& s, const Scene& editorVersion) const {
         e.voice = 0;
         e.collected = false;
         e.time = 0;
-        if (e.behavior == Behavior::Rotate || e.behavior == Behavior::Bob || e.behavior == Behavior::Collect) {
-            if (const Entity* o = editorVersion.find(e.id)) { e.pos = o->pos; e.rot = o->rot; }
+        e.animPlaying = false;
+        e.animTime = 0;
+        e.animRest.clear();
+        if (e.behavior == Behavior::Rotate || e.behavior == Behavior::Bob || e.behavior == Behavior::Collect ||
+            anim::animates(editorVersion, e.id)) {
+            if (const Entity* o = editorVersion.find(e.id)) { e.pos = o->pos; e.rot = o->rot; e.scale = o->scale; }
         }
     }
     s.refresh();
 }
 
-static bool differs(const Entity& a, const Entity& b) {
+static bool differs(const Entity& a, const Entity& b, bool animated) {
     auto far = [](const vec3& p, const vec3& q) { return length(p - q) > 0.001f; };
     if (a.behavior == Behavior::Rotate || a.behavior == Behavior::Bob || a.behavior == Behavior::Collect) return false;
-    return a.parent != b.parent || far(a.pos, b.pos) || far(a.rot, b.rot) || far(a.scale, b.scale) || far(a.color, b.color) ||
+    bool moved = !animated && (far(a.pos, b.pos) || far(a.rot, b.rot) || far(a.scale, b.scale));   // animations move by themselves
+    return a.parent != b.parent || moved || far(a.color, b.color) ||
            a.visible != b.visible || a.text != b.text || a.name != b.name || a.solid != b.solid || a.frozen != b.frozen ||
            a.gpos.ox != b.gpos.ox || a.gpos.oy != b.gpos.oy || a.gpos.sx != b.gpos.sx || a.gpos.sy != b.gpos.sy ||
            a.gsize.ox != b.gsize.ox || a.gsize.oy != b.gsize.oy || a.gsize.sx != b.gsize.sx || a.gsize.sy != b.gsize.sy ||
@@ -3439,7 +3535,7 @@ int Editor::countTestChanges(const Scene& before, const Scene& after) const {
     for (const Entity& e : after.entities) {
         if (e.parent == NO_PARENT) continue;
         const Entity* o = before.find(e.id);
-        if (!o || differs(e, *o)) ++n;
+        if (!o || differs(e, *o, anim::animates(before, e.id))) ++n;
     }
     for (const Entity& o : before.entities)
         if (!after.find(o.id)) ++n;
@@ -3602,4 +3698,258 @@ void Editor::drawLiveCode(const plat::Input& in) {
     const char* head = "LIVE CODE - YOUR CHANGES RUN WHILE THE GAME GOES ON";
     ui.rect(6 * s, 4 * s, ui.textW(head) + 12 * s, 14 * s, {0.06f, 0.07f, 0.10f}, 0.8f);
     ui.label(12 * s, 7.5f * s, head, {0.55f, 0.75f, 1.0f});
+}
+
+// ================================================================ animator
+
+std::string Editor::sceneText() const {
+    if (!animEdit || animRestPose.empty()) return scene.serialize();
+    Scene c = scene;   // the posed objects are saved where they rest
+    anim::restore(c, animRestPose);
+    return c.serialize();
+}
+
+void Editor::openAnimator(int id) {
+    Entity* a = scene.find(id);
+    if (!a || a->kind != Kind::Animation || playing) return;
+    if (animEdit == id) return;
+    closeAnimator();
+    if (!scene.find(a->parent) || isService(a->parent)) { status("PUT THE ANIMATION INSIDE A MODEL OR A PART FIRST"); return; }
+    animEdit = id;
+    animT = 0;
+    animPreview = animScrub = false;
+    animScroll = 0;
+    showCode = false;
+    anim::captureRest(scene, *a, animRestPose);
+    anim::pose(scene, *a, animRestPose, animT);
+    anim::captureRest(scene, *a, animApplied);
+    status("ANIMATOR: MOVE, TURN OR SCALE OBJECTS - EACH CHANGE IS A KEY AT THE PLAYHEAD");
+}
+
+void Editor::closeAnimator() {
+    if (!animEdit) return;
+    anim::restore(scene, animRestPose);
+    animEdit = 0;
+    animPreview = animScrub = false;
+    animRestPose.clear();
+    animApplied.clear();
+}
+
+void Editor::setAnimatorTime(float t) {
+    Entity* a = scene.find(animEdit);
+    if (!a) return;
+    animT = clampf(t, 0, a->length);
+    anim::pose(scene, *a, animRestPose, animT);
+    animApplied.clear();
+    for (const AnimRest& r : animRestPose)
+        if (const Entity* e = scene.find(r.id)) animApplied.push_back({r.id, e->pos, e->rot, e->scale});
+}
+
+void Editor::animatorResync() {
+    if (!animEdit) return;
+    Entity* a = scene.find(animEdit);
+    if (!a || a->kind != Kind::Animation) { animEdit = 0; animRestPose.clear(); animApplied.clear(); return; }
+    anim::captureRest(scene, *a, animRestPose);   // the scene from the history is at rest
+    setAnimatorTime(animT);
+}
+
+void Editor::animatorKey() {
+    Entity* a = scene.find(animEdit);
+    if (!a) return;
+    std::vector<int> ids;
+    for (const AnimRest& r : animRestPose)
+        if (std::find(selection.begin(), selection.end(), r.id) != selection.end()) ids.push_back(r.id);
+    if (ids.empty()) for (const AnimRest& r : animRestPose) ids.push_back(r.id);
+    for (int id : ids)
+        for (const AnimRest& r : animRestPose)
+            if (r.id == id) anim::setKey(scene, *a, r, animT);
+    char buf[80];
+    std::snprintf(buf, sizeof(buf), "KEY AT %.2f S: %d OBJECT%s", animT, (int)ids.size(), ids.size() == 1 ? "" : "S");
+    status(buf);
+}
+
+void Editor::animatorUpdate(float dt) {
+    Entity* a = scene.find(animEdit);
+    if (!a || a->kind != Kind::Animation || isService(a->parent) || !scene.find(a->parent)) {
+        animEdit = 0;
+        animRestPose.clear();
+        animApplied.clear();
+        return;
+    }
+    bool editing = gizmoDrag >= 0 || ui.busy();
+    if (!animPreview && !editing) {
+        // objects added to the model while animating rest where they were put
+        for (int id : anim::movable(scene, *a)) {
+            bool known = false;
+            for (const AnimRest& r : animRestPose) if (r.id == id) known = true;
+            if (!known) {
+                const Entity* e = scene.find(id);
+                animRestPose.push_back({id, e->pos, e->rot, e->scale});
+                animApplied.push_back(animRestPose.back());
+            }
+        }
+        // a moved object gets a key at the playhead
+        auto far = [](const vec3& p, const vec3& q) { return length(p - q) > 0.0005f; };
+        std::string keyed;
+        int count = 0;
+        for (const AnimRest& was : animApplied) {
+            const Entity* e = scene.find(was.id);
+            if (!e || !(far(e->pos, was.pos) || far(e->rot, was.rot) || far(e->scale, was.scale))) continue;
+            for (const AnimRest& r : animRestPose)
+                if (r.id == was.id) anim::setKey(scene, *a, r, animT);
+            keyed = e->name;
+            ++count;
+        }
+        if (count) {
+            char buf[120];
+            if (count == 1) std::snprintf(buf, sizeof(buf), "KEY AT %.2f S: %s", animT, keyed.c_str());
+            else std::snprintf(buf, sizeof(buf), "KEY AT %.2f S: %d OBJECTS", animT, count);
+            status(buf);
+        }
+    }
+    if (animPreview) {
+        animT += dt * a->animSpeed;
+        if (animT >= a->length || animT < 0) {
+            if (a->looped && a->length > 0) animT = animT < 0 ? a->length + std::fmod(animT, a->length) : std::fmod(animT, a->length);
+            else { animT = clampf(animT, 0, a->length); animPreview = false; }
+        }
+    }
+    if (animPreview || !editing) setAnimatorTime(animT);
+}
+
+void Editor::drawAnimator(const plat::Input& in) {
+    float s = ui.s;
+    float x0 = (float)vx, y0 = outY, w = (float)vw, h = outH;
+    float rh = ui.rowH(), p = ui.pad();
+    Entity* a = scene.find(animEdit);
+    if (!a) return;
+    ui.rect(x0, y0, w, h, theme::codeBg);
+    float hh = rh + 4 * s;
+    ui.rect(x0, y0, w, hh, theme::header);
+    float bx = x0 + p, by = y0 + 2 * s;
+    ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, "ANIMATOR", theme::accent);
+    bx += ui.textW("ANIMATOR") + 6 * s;
+    std::string nm = a->name;
+    if (nm.size() > 16) nm = nm.substr(0, 15) + ".";
+    ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, nm.c_str(), theme::text);
+    bx += ui.textW(nm.c_str()) + 8 * s;
+    auto hb = [&](const char* id, const char* t, bool hl = false, const vec3* c = nullptr) {
+        float bw = ui.textW(t) + 10 * s;
+        bool r = ui.button(id, bx, by, bw, rh, t, hl, c);
+        bx += bw + 2 * s;
+        return r;
+    };
+    if (hb("an_play", animPreview ? "|| STOP" : "> PLAY", animPreview, animPreview ? nullptr : &theme::play)) {
+        animPreview = !animPreview;
+        if (animPreview && animT >= a->length - 0.001f) animT = 0;
+    }
+    if (hb("an_start", "|<")) { animPreview = false; setAnimatorTime(0); }
+    bx += 4 * s;
+    if (hb("an_key", "+ KEY", false, &theme::accent)) animatorKey();
+    std::vector<float> times = anim::keyTimes(*a);
+    bool onKey = false;
+    for (float t : times) if (std::fabs(t - animT) < 0.0005f) onKey = true;
+    if (hb("an_del", "- KEY")) {
+        int n = anim::removeKeysAt(*a, animT);
+        status(n ? "REMOVED THE KEYS AT THE PLAYHEAD" : "NO KEY AT THE PLAYHEAD - CLICK A KEY FIRST");
+        setAnimatorTime(animT);
+    }
+    // ease of the keys at the playhead
+    int ease = -1;
+    for (const AnimTrack& tr : a->tracks)
+        for (const AnimKey& k : tr.keys) if (std::fabs(k.t - animT) < 0.0005f) ease = k.ease;
+    static const char* easeNames[3] = {"LINEAR", "SMOOTH", "JUMP"};
+    std::string et = std::string("EASE: ") + (ease < 0 ? "-" : easeNames[ease]);
+    if (hb("an_ease", et.c_str()) ) {
+        if (ease < 0) status("NO KEY AT THE PLAYHEAD - CLICK A KEY FIRST");
+        else {
+            for (AnimTrack& tr : a->tracks)
+                for (AnimKey& k : tr.keys) if (std::fabs(k.t - animT) < 0.0005f) k.ease = (ease + 1) % 3;
+            status(std::string("EASE: ") + easeNames[(ease + 1) % 3] + " (HOW IT GOES TO THE NEXT KEY)");
+        }
+    }
+    bx += 4 * s;
+    ui.checkbox("an_loop", bx, by, ui.textW("LOOP") + 16 * s, "LOOP", a->looped);
+    bx += ui.textW("LOOP") + 26 * s;
+    ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, "LENGTH", theme::dim);
+    bx += ui.textW("LENGTH") + 4 * s;
+    if (ui.dragFloat("an_len", bx, by, 44 * s, rh, a->length, 0.02f, 2)) a->length = clampf(a->length, 0.05f, 600);
+    bx += 48 * s;
+    char tb[48];
+    std::snprintf(tb, sizeof(tb), "%.2f S", animT);
+    if (bx + ui.textW(tb) < x0 + w - rh - 8 * s) ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, tb, onKey ? theme::accent : theme::text);
+    if (ui.button("an_close", x0 + w - rh - 4 * s, by, rh + 2 * s, rh, "X")) { closeAnimator(); return; }
+
+    // timeline
+    float nameW = 92 * s;
+    float ty = y0 + hh + 2 * s, rulerH = 11 * s;
+    float tx = x0 + nameW, tw = w - nameW - 10 * s;
+    float len = std::fmax(0.05f, a->length);
+    auto xOf = [&](float t) { return tx + tw * (t / len); };
+    ui.rect(tx, ty, tw, rulerH, theme::bgDark);
+    float step = len <= 2.5f ? 0.25f : len <= 6 ? 0.5f : len <= 20 ? 1.0f : len <= 60 ? 5.0f : 10.0f;
+    for (int i = 0; i * step <= len + 0.0001f; ++i) {
+        float t = i * step, xx = xOf(t);
+        bool major = std::fabs(std::fmod(t + 0.0001f, step * 4)) < 0.001f || step >= 1;
+        ui.rect(xx, ty + (major ? 0 : rulerH * 0.55f), s * 0.5f, major ? rulerH : rulerH * 0.45f, theme::dim);
+        if (major) {
+            char lb[16];
+            std::snprintf(lb, sizeof(lb), t == (int)t ? "%.0f" : "%.1f", t);
+            ui.label(xx + 2 * s, ty + 2 * s, lb, theme::dim, s * 0.75f);
+        }
+    }
+    // rows: all keys, then one per moved object
+    float rowH2 = 11 * s;
+    float ly = ty + rulerH + 2 * s, listH = y0 + h - ly - 2 * s;
+    int rows = 1 + (int)a->tracks.size();
+    if (ui.mouseIn(x0, ly, w, listH) && in.wheel != 0) animScroll -= in.wheel * rowH2 * 2;
+    animScroll = clampf(animScroll, 0, std::fmax(0.0f, rows * rowH2 - listH));
+    ui.setClip(x0, ly, w, listH);
+    auto diamond = [&](float cx, float cy, const vec3& c, bool big) {
+        float r = big ? 3.0f * s : 2.2f * s;
+        for (int k = 0; k < 3; ++k) {
+            float ww = r * 2 - k * r * 0.6f;
+            ui.rect(cx - ww * 0.5f, cy - (k + 0.5f) * s * 0.7f, ww, s * 0.7f, c);
+            ui.rect(cx - ww * 0.5f, cy + (k - 0.5f) * s * 0.7f, ww, s * 0.7f, c);
+        }
+    };
+    for (int r = 0; r < rows; ++r) {
+        float ry = ly + r * rowH2 - animScroll;
+        if (ry + rowH2 < ly || ry > ly + listH) continue;
+        if (r % 2 == 0) ui.rect(x0, ry, w, rowH2, theme::bg, 0.35f);
+        float cy = ry + rowH2 * 0.5f;
+        if (r == 0) {
+            ui.label(x0 + p, ry + (rowH2 - ui.textH()) * 0.5f, "ALL KEYS", theme::text);
+            for (float t : times) diamond(xOf(t), cy, std::fabs(t - animT) < 0.0005f ? theme::accent : theme::text, true);
+            continue;
+        }
+        const AnimTrack& tr = a->tracks[(size_t)(r - 1)];
+        int tid = anim::targetOf(scene, *a, tr.target);
+        std::string label = tr.target.empty() ? (scene.find(a->parent) ? scene.find(a->parent)->name : "?") : tr.target;
+        if (label.size() > 13) label = label.substr(0, 12) + ".";
+        bool sel = tid && std::find(selection.begin(), selection.end(), tid) != selection.end();
+        std::string rid = "an_row" + std::to_string(r);
+        ui.record(rid, x0, ry, nameW - 2 * s, rowH2);
+        if (ui.mouseIn(x0, ry, nameW - 2 * s, rowH2) && in.mousePressed[plat::MOUSE_LEFT] && tid) select(tid);
+        ui.label(x0 + p, ry + (rowH2 - ui.textH()) * 0.5f, label.c_str(), tid ? (sel ? theme::accent : theme::dim) : theme::danger);
+        for (const AnimKey& k : tr.keys) diamond(xOf(k.t), cy, std::fabs(k.t - animT) < 0.0005f ? theme::accent : theme::dim, false);
+    }
+    ui.clearClip();
+    if (a->tracks.empty())
+        ui.label(tx + 6 * s, ly + rowH2 + 3 * s, "MOVE, TURN OR SCALE AN OBJECT - IT BECOMES A KEY AT THE PLAYHEAD", theme::dim);
+    // the playhead
+    float px = xOf(animT);
+    ui.rect(px - s * 0.5f, ty, s, y0 + h - ty - 2 * s, theme::accent);
+    ui.rect(px - 3 * s, ty, 6 * s, 4 * s, theme::accent);
+    // scrubbing: click or drag on the ruler or the rows (snaps to keys and to 0.05 s)
+    ui.record("an_timeline", tx, ty, tw, y0 + h - ty);
+    bool overLine = ui.mouseIn(tx - 4 * s, ty, tw + 8 * s, y0 + h - ty);
+    if (overLine && in.mousePressed[plat::MOUSE_LEFT]) { animScrub = true; animPreview = false; }
+    if (animScrub && !in.mouseDown[plat::MOUSE_LEFT]) animScrub = false;
+    if (animScrub) {
+        float t = clampf((in.mouseX - tx) / tw * len, 0, len);
+        t = std::round(t * 20) / 20;
+        for (float k : times) if (std::fabs(xOf(k) - in.mouseX) < 4 * s) t = k;
+        if (std::fabs(t - animT) > 0.0001f) setAnimatorTime(t);
+    }
 }

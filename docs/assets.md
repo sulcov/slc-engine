@@ -14,6 +14,7 @@ What happens next depends on the file type:
 | File | Result |
 |---|---|
 | `.obj` model | A new **MeshPart** is added in front of the camera (inside the selected Model or Folder, if any) |
+| `.glb` / `.gltf` model | A new **Model** with a MeshPart per object and an **Animation** per animation: see [Animation](animation.md#from-blender) |
 | Image | If Parts or MeshParts are selected, the image becomes their **Texture**. Otherwise it is added to the project and you can pick it later. |
 | `.wav` / `.ogg` / `.mp3` | A new **Sound** that plays it (inside the selected part = 3D sound), or the selected Sound gets the file. See [Sound](sound.md). |
 
@@ -66,7 +67,7 @@ The part's **Color** multiplies the texture. Keep it white to see the image's or
 | Materials (`.mtl`) | Diffuse color (`Kd`) and diffuse texture (`map_Kd`) |
 | Several materials | Yes, each with its own color and texture |
 | Specular, normal maps, transparency | Not yet |
-| Animations | No (`.obj` doesn't store them) |
+| Animations | No (`.obj` doesn't store them) - use `.glb`, see [Animation](animation.md#from-blender) |
 
 When a model is imported, its `.mtl` files and the textures they reference are copied too. Texture paths that pointed outside the model's folder are rewritten.
 

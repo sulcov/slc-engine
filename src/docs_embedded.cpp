@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.11.0**.
+This documentation describes **version 0.12.0**.
 
 ## Contents
 
@@ -28,6 +28,7 @@ This documentation describes **version 0.11.0**.
 | [Lighting and shadows](lighting.md) | Sun, sky, fog, shadows and point lights |
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
 | [Testing: Test, Test here, rewind, live code](testing.md) | Testing your game, going back in time, changing scripts while it runs, keeping what a test changed |
+| [Animation](animation.md) | The animator, keys and easing, importing Blender animations (.glb), playing them from scripts |
 | [Gameplay](gameplay.md) | Player controls, collisions, behaviors |
 | [Physics](physics.md) | Frozen and unfrozen parts: falling, stacking, pushing |
 | [Sound](sound.md) | Sound objects, 2D and 3D sound, WAV and OGG |
@@ -54,6 +55,113 @@ This documentation describes **version 0.11.0**.
 - A scene is saved as a readable text file with the `.slc` extension.
 )SLCDOC";
         list.push_back({"README", t});
+    }
+    {
+        std::string t;
+        t += R"SLCDOC(# Animation
+
+Make things move on their own: doors that open, lifts that go up and down, spinning blades, a whole machine with moving parts. You make animations in the **animator** inside the editor, or bring them in from **Blender**.
+
+## The Animation object
+
+An **Animation** sits inside the thing it moves:
+
+- inside a **part**, it moves that part;
+- inside a **Model**, it can move the Model's parts, each in its own way.
+
+An Animation is a list of **keys**. A key says where an object is at one moment. Between keys the object moves by itself. Keys are stored as a change from where the object was placed (its **rest pose**), so you can still move the whole animated model anywhere in your world.
+
+| Property | Meaning |
+|---|---|
+| **Length** | How long one play takes, in seconds |
+| **Speed** | `1` = normal, `2` = twice as fast, `0.5` = half, negative = backwards |
+| **Looped** | Starts over when it reaches the end |
+| **Autoplay** | Starts by itself when the test starts |
+
+## The animator
+
+1. Select a part or a Model and click **ANIMATION** in the Insert panel (or right-click > **INSERT ANIMATION**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
+2. Click or drag on the timeline to put the **playhead** (the blue line) at a moment.
+3. Move, turn or scale objects with the tools or in Properties. **Each change becomes a key at the playhead.** The first key of an object also gets a key at 0 s for its rest pose, so it moves from where it was.
+4. Press **> PLAY** to watch it. **|<** goes back to the start.
+
+While the animator is open, moving objects makes keys. It doesn't change where they are placed. Close it with **X** and everything goes back to its rest pose. To open it again, select the Animation and click **EDIT IN ANIMATOR** (or right-click > **EDIT ANIMATION**).
+
+| Button | What it does |
+|---|---|
+| **+ KEY** | Keys the selected objects at the playhead (all of them if nothing in the animation is selected) |
+| **- KEY** | Removes every key at the playhead |
+| **EASE** | How the keys at the playhead go to the next key: **SMOOTH** (slow start and end), **LINEAR** (steady), **JUMP** (stays, then jumps) |
+| **LOOP** | The Animation's Looped |
+| **LENGTH** | The Animation's Length |
+
+The timeline has a row for all keys and one per moved object. Click an object's name to select it. While you scrub, the playhead snaps to keys and to 0.05 s steps. `Ctrl+Z` undoes keys like any other change.
+
+## From Blender
+
+Import a **glTF** file (`.glb` or `.gltf`) with **IMPORT** or by dragging it into the window. In Blender: *File > Export > glTF 2.0*. The **.glb** format is the easiest, because it is a single file.
+
+You get:
+
+- a **Model** named after the file;
+- a **MeshPart** for every object with a mesh, with its position, rotation, size, material color and texture. Each keeps its own origin, so things turn around the same point as in Blender;
+- an **Animation** for every animation (Blender *Action*). The first one has **Autoplay** and **Looped** on, so it plays as soon as you press TEST.
+
+Object animation is baked into keys (up to 30 a second, fewer where the movement is steady), with parents and children worked out. Afterwards you can edit the keys in the animator like any others. The meshes are saved as `.obj` files in `assets/models/<file name>/`.
+
+Not supported yet:
+
+- **Bone (armature) animation**: the mesh comes in at its rest pose and the Output says so. In Blender, animate the objects themselves instead (Object mode).
+- **Shape keys** (morph targets).
+
+## Scripting
+
+```slc
+local door = script.Parent.Open        -- an Animation called "Open"
+
+door:Play()                            -- from where it stopped (from the start if it had finished)
+door:Pause()                           -- stays where it is
+door:Resume()
+door:Stop()                            -- back to the start
+
+door.Speed = -1                        -- play it backwards (close the door)
+door.Time = 0.5                        -- jump to 0.5 s
+print(door.Playing, door.Length)
+
+door.Finished:Connect(function()
+    print("the door is open")
+end)
+```
+
+| Name | Kind | Meaning |
+|---|---|---|
+| `Play()`, `Pause()`, `Resume()`, `Stop()` | method | Control it |
+| `Playing` | yes/no | Is it playing? Setting it plays or pauses |
+| `Time` | number | Where the playhead is, in seconds |
+| `Length`, `Speed`, `Looped`, `Autoplay` | | As in Properties |
+| `Finished` | event | It reached its end (not fired when looped) |
+
+A door that opens when the player touches it:
+
+```slc
+local door = script.Parent
+local open = door.Open
+local isOpen = false
+
+door.Touched:Connect(function()
+    if not isOpen then
+        isOpen = true
+        open.Speed = 1
+        open:Play()
+    end
+end)
+```
+
+Good to know:
+
+- After a test, nothing an animation moved is offered by **KEEP CHANGES**.
+)SLCDOC";
+        list.push_back({"animation", t});
     }
     {
         std::string t;
@@ -91,6 +199,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
 | `player.*` | First-person physics: axis-separated movement, step-up, ramps |
 | `ui.*` | Immediate-mode UI: buttons, drag fields, sliders, text fields, checkboxes, clipping, blocking for menus |
+| `anim.*` | Animations: keys, sampling, rest poses, playing; quaternion math |
+| `gltf.*` | glTF 2.0 import (.glb / .gltf): meshes to .obj, animations baked into keys |
 | `theme.*` | The UI colors in use, the ready-made themes, the custom theme, `settings.json` |
 | `settingsui.*` | The theme picker and theme designer, shared by the launcher and the editor |
 | `script.*` | The SLC language: lexer, parser (syntax tree), tree-walking interpreter, values, built-in functions. Knows nothing about scenes. |
@@ -191,6 +301,7 @@ What happens next depends on the file type:
 | File | Result |
 |---|---|
 | `.obj` model | A new **MeshPart** is added in front of the camera (inside the selected Model or Folder, if any) |
+| `.glb` / `.gltf` model | A new **Model** with a MeshPart per object and an **Animation** per animation: see [Animation](animation.md#from-blender) |
 | Image | If Parts or MeshParts are selected, the image becomes their **Texture**. Otherwise it is added to the project and you can pick it later. |
 | `.wav` / `.ogg` / `.mp3` | A new **Sound** that plays it (inside the selected part = 3D sound), or the selected Sound gets the file. See [Sound](sound.md). |
 
@@ -243,7 +354,7 @@ The part's **Color** multiplies the texture. Keep it white to see the image's or
 | Materials (`.mtl`) | Diffuse color (`Kd`) and diffuse texture (`map_Kd`) |
 | Several materials | Yes, each with its own color and texture |
 | Specular, normal maps, transparency | Not yet |
-| Animations | No (`.obj` doesn't store them) |
+| Animations | No (`.obj` doesn't store them) - use `.glb`, see [Animation](animation.md#from-blender) |
 
 When a model is imported, its `.mtl` files and the textures they reference are copied too. Texture paths that pointed outside the model's folder are rewritten.
 
@@ -1508,6 +1619,10 @@ Plays a `.wav` or `.ogg` file. Inside a part it is a 3D sound. All properties ar
 ## Effect
 
 Shoots particles (fire, smoke, sparks…). Shown as a small cube in the editor only. All properties are on the [VFX maker](vfx.md#settings) page.
+
+## Animation
+
+Moves the part or Model it is in, and the parts inside that, along keys made in the animator or imported from Blender. All properties are on the [Animation](animation.md#the-animation-object) page.
 
 ## GUI (service)
 

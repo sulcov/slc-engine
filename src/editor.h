@@ -303,7 +303,23 @@ private:
     void drawSettings();
 public:
     bool settingsOpen() const { return showSettings; }
+    // the animator: edit an Animation's keys on a timeline under the view
+    int   animatorOpen() const { return animEdit; }
+    void  openAnimator(int animationId);
+    void  closeAnimator();             // the objects go back to their rest pose
+    float animatorTime() const { return animT; }
+    void  setAnimatorTime(float t);
+    void  animatorKey();               // KEY: the selected objects (or all) at the playhead
+    std::string sceneText() const;     // the scene as saved (objects at rest while animating)
 private:
+    int   animEdit = 0;
+    float animT = 0;
+    bool  animPreview = false, animScrub = false;
+    float animScroll = 0;
+    std::vector<AnimRest> animRestPose, animApplied;
+    void  animatorUpdate(float dt);
+    void  animatorResync();            // after undo / redo
+    void  drawAnimator(const plat::Input& in);
     void runMenuItem(const std::string& item);
 
     void playUpdate(const plat::Input& in, float dt);

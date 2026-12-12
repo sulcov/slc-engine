@@ -104,6 +104,7 @@ void loadObj(const std::string& path, ModelAsset& m) {
     std::map<std::string, int> partOf;    // material -> part index
     std::vector<std::unordered_map<VKey, unsigned, VKeyHash>> dedup;
     int cur = -1;
+    bool keepOrigin = false;
 
     auto usePart = [&](const std::string& matName) {
         auto it = partOf.find(matName);
@@ -120,6 +121,7 @@ void loadObj(const std::string& path, ModelAsset& m) {
 
     std::string line;
     while (std::getline(f, line)) {
+        if (line.compare(0, 17, "# slc-keep-origin") == 0) keepOrigin = true;
         if (line.empty() || line[0] == '#') continue;
         const char* s = line.c_str();
         if (s[0] == 'v' && s[1] == ' ') {
@@ -196,7 +198,7 @@ void loadObj(const std::string& path, ModelAsset& m) {
             mn = {std::fmin(mn.x, v.pos.x), std::fmin(mn.y, v.pos.y), std::fmin(mn.z, v.pos.z)};
             mx = {std::fmax(mx.x, v.pos.x), std::fmax(mx.y, v.pos.y), std::fmax(mx.z, v.pos.z)};
         }
-    vec3 c = (mn + mx) * 0.5f;
+    vec3 c = keepOrigin ? vec3() : (mn + mx) * 0.5f;   // imported glTF keeps its pivot
     for (ModelPart& p : m.parts)
         for (Vertex& v : p.verts) v.pos -= c;
     m.bmin = mn - c;

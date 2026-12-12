@@ -34,6 +34,7 @@ const char* kindName(Kind k) {
         case Kind::TextButton: return "TEXTBUTTON";
         case Kind::ImageLabel: return "IMAGELABEL";
         case Kind::Effect:   return "EFFECT";
+        case Kind::Animation: return "ANIMATION";
         default:             return "?";
     }
 }
@@ -51,6 +52,7 @@ static const char* kindKey(Kind k) {
         case Kind::TextButton: return "textbutton";
         case Kind::ImageLabel: return "imagelabel";
         case Kind::Effect:   return "effect";
+        case Kind::Animation: return "animation";
         default:             return "part";
     }
 }
@@ -352,6 +354,9 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
             e.scale = {0.4f, 0.4f, 0.4f};
             applyEffectPreset(e, 0);
             break;
+        case Kind::Animation:
+            base = "ANIMATION";
+            break;
         case Kind::ImageLabel:
             base = "IMAGELABEL";
             e.color = {1, 1, 1};
@@ -360,7 +365,7 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
             break;
         default: break;
     }
-    if (kind == Kind::Sound || kind == Kind::Effect || e.isGui()) {
+    if (kind == Kind::Sound || kind == Kind::Effect || kind == Kind::Animation || e.isGui()) {
         e.solid = false;
         e.castShadow = false;
     }
@@ -464,7 +469,7 @@ bool Scene::canParent(int id, int newParent) const {
         if (guiTarget && !(e->isGui() || e->kind == Kind::Script || e->kind == Kind::Sound)) return false;
         if (e->isGui() && !(guiTarget || newParent == GAMESTORAGE || (np && np->kind == Kind::Folder && rootService(newParent) != WORKSPACE)))
             return false;
-        if (np && (np->kind == Kind::Script || np->kind == Kind::Sound || np->kind == Kind::Effect)) return false;  // they hold nothing
+        if (np && (np->kind == Kind::Script || np->kind == Kind::Sound || np->kind == Kind::Effect || np->kind == Kind::Animation)) return false;  // they hold nothing
     }
     if (!isService(newParent) && !find(newParent)) return false;
     if (!isService(newParent) && isAncestor(id, newParent)) return false;  // can't go inside itself
@@ -666,6 +671,20 @@ std::string Scene::serialize() const {
             o << "end\n";
             continue;
         }
+        if (e.kind == Kind::Animation) {
+            o << "length " << e.length << "\n";
+            o << "animspeed " << e.animSpeed << "\n";
+            o << "looped " << (e.looped ? 1 : 0) << "\n";
+            o << "autoplay " << (e.autoplay ? 1 : 0) << "\n";
+            for (const AnimTrack& tr : e.tracks) {
+                o << "track " << tr.target << "\n";
+                for (const AnimKey& k : tr.keys)
+                    o << "key " << k.t << " " << k.dpos.x << " " << k.dpos.y << " " << k.dpos.z << " " << k.q[0] << " " << k.q[1]
+                      << " " << k.q[2] << " " << k.q[3] << " " << k.dscale.x << " " << k.dscale.y << " " << k.dscale.z << " " << k.ease << "\n";
+            }
+            o << "end\n";
+            continue;
+        }
         if (e.kind == Kind::Sound) {
             if (!e.audio.empty()) o << "audio " << e.audio << "\n";
             o << "volume " << e.volume << "\n";
@@ -825,6 +844,15 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "look") cur.look = std::max(0, std::min(2, std::atoi(r)));
         else if (key == "area") cur.area = readVec(r);
         else if (key == "limit") cur.limit = std::max(1, std::min(5000, std::atoi(r)));
+        else if (key == "length") cur.length = std::max(0.05f, (float)std::atof(r));
+        else if (key == "animspeed") cur.animSpeed = (float)std::atof(r);
+        else if (key == "track") { cur.tracks.push_back(AnimTrack()); cur.tracks.back().target = rest; }
+        else if (key == "key" && !cur.tracks.empty()) {
+            AnimKey k;
+            int n = std::sscanf(r, "%f %f %f %f %f %f %f %f %f %f %f %d", &k.t, &k.dpos.x, &k.dpos.y, &k.dpos.z, &k.q[0], &k.q[1],
+                                &k.q[2], &k.q[3], &k.dscale.x, &k.dscale.y, &k.dscale.z, &k.ease);
+            if (n >= 11) cur.tracks.back().keys.push_back(k);
+        }
         else if (key == "audio") cur.audio = rest;
         else if (key == "volume") cur.volume = (float)std::atof(r);
         else if (key == "pitch") cur.pitch = (float)std::atof(r);
@@ -847,7 +875,7 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "end") {
             if (cur.kind == Kind::Light) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
             if (cur.kind == Kind::Part && cur.shape == Shape::Spawn) cur.castShadow = false;
-            if (cur.kind == Kind::Script || cur.kind == Kind::Sound || cur.isGui()) { cur.solid = false; cur.castShadow = false; }
+            if (cur.kind == Kind::Script || cur.kind == Kind::Sound || cur.kind == Kind::Animation || cur.isGui()) { cur.solid = false; cur.castShadow = false; }
             if (cur.kind == Kind::Effect) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
             if (cur.id <= 0 || s.indexOf(cur.id) >= 0) cur.id = 0;  // missing or duplicate id -> new one
             s.entities.push_back(cur);
