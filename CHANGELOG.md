@@ -25,7 +25,7 @@ Fixes and gaps found while building games with the MCP tools. 🔧
 - **Several messages at once**: `message()` called by several scripts in the same frame showed only the last one. Up to 4 are now shown under each other.
 - **Moving a car while it's driven** (moving its parts, `PivotTo`, `Rotation`) made it fall through the road. The car now follows to the new place and keeps driving.
 - **Setting `Velocity` on one part** of an unfrozen Model didn't move the Model. Now the whole Model gets it.
-- The speedometer covered the key hints at the bottom of the screen.
+- The speedometer covered the key hints at the bottom of the screen, and its engine bar covered the gear number.
 - The built-in messages ("You win!", "All collected!"...) are in normal case.
 
 ## [0.20.0] - 2026-12-13

@@ -4237,9 +4237,10 @@ void Editor::drawPlayHud(const plat::Input& in) {
             ui.label(bx + 8 * s + Renderer::textWidth(sp, s * 2.6f), by + 14 * s, "km/h", {0.8f, 0.8f, 0.85f});
             ui.label(bx + 6 * s, by + bh - 10 * s, (std::string("Gear ") + gr).c_str(), {0.8f, 0.8f, 0.85f});
             // the engine's speed
-            float rw = bw - 40 * s;
-            ui.rect(bx + 34 * s, by + bh - 8 * s, rw, 3 * s, {0.25f, 0.25f, 0.28f});
-            ui.rect(bx + 34 * s, by + bh - 8 * s, rw * clampf(st.rpm, 0, 1), 3 * s, st.rpm > 0.9f ? vec3(1, 0.3f, 0.2f) : vec3(0.3f, 0.8f, 1.0f));
+            float rx = bx + 6 * s + ui.textW((std::string("Gear ") + gr).c_str()) + 5 * s;   // after the gear, never over it
+            float rw = std::max(8 * s, bx + bw - 6 * s - rx);
+            ui.rect(rx, by + bh - 8 * s, rw, 3 * s, {0.25f, 0.25f, 0.28f});
+            ui.rect(rx, by + bh - 8 * s, rw * clampf(st.rpm, 0, 1), 3 * s, st.rpm > 0.9f ? vec3(1, 0.3f, 0.2f) : vec3(0.3f, 0.8f, 1.0f));
             if (st.skidding) ui.label(bx + bw - 30 * s, by + 4 * s, "Skid", {1, 0.6f, 0.2f});
             const char* dk = "W S  Gas / brake    A D  Steer    Space  Handbrake    E  Get out";
             float dw = ui.textW(dk) + 10 * s;
