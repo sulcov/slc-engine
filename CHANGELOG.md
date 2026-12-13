@@ -6,7 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+### 🐛 Fixed
+- **Freeze** shows **Frozen** for a selected Model or Folder whose parts are all frozen (before, it only looked at selected parts).
+- At the bottom of Properties, **Duplicate** and **Delete** were hidden under the status bar for some objects; Properties now scrolls far enough.
+- The last texts in capitals (dialogs, the launcher, the animator, descriptions) are in normal case too.
 
 ## [0.18.1] - 2026-12-13
 

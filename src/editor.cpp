@@ -477,7 +477,7 @@ void Editor::drawSavePrompt() {
     ui.rect(x, y, w, h, theme::bg);
     ui.outline(x, y, w, h, theme::header, s);
     ui.rect(x, y, w, ui.rowH(), theme::header);
-    ui.label(x + ui.pad(), y + (ui.rowH() - ui.textH()) * 0.5f, "UNSAVED CHANGES", theme::text);
+    ui.label(x + ui.pad(), y + (ui.rowH() - ui.textH()) * 0.5f, UI::nice("UNSAVED CHANGES").c_str(), theme::text);
     std::string q = "Save changes to " + fileName + ".slc?";
     ui.label(x + 8 * s, y + ui.rowH() + 9 * s, q.c_str(), theme::text);
     ui.label(x + 8 * s, y + ui.rowH() + 20 * s, "If you don't, they will be lost.", theme::dim);
@@ -1736,7 +1736,7 @@ void Editor::drawSettings() {
     ui.rect(x, y, w, h, theme::bg);
     ui.outline(x, y, w, h, theme::header, s);
     ui.rect(x, y, w, ui.rowH() + 4 * s, theme::header);
-    ui.label(x + ui.pad(), y + (ui.rowH() + 4 * s - ui.textH()) * 0.5f, "SETTINGS", theme::text);
+    ui.label(x + ui.pad(), y + (ui.rowH() + 4 * s - ui.textH()) * 0.5f, UI::nice("SETTINGS").c_str(), theme::text);
     float bw = ui.rowH() + 4 * s;
     bool close = ui.button("set_close", x + w - bw, y, bw, ui.rowH() + 4 * s, "X", false, &theme::header);
     if (ui.in && ui.in->pressed[plat::KEY_ESC]) close = true;
@@ -1915,11 +1915,18 @@ void Editor::freezeSelected() {
 }
 
 bool Editor::selectionFrozen() const {
+    // the selected parts and the parts inside selected groups: all frozen?
     bool any = false;
-    for (int id : selection) {
-        const Entity* e = scene.find(id);
-        if (!e || !e->isGeometry()) continue;
-        if (!e->frozen) return false;
+    for (const Entity& e : scene.entities) {
+        if (!e.isGeometry()) continue;
+        bool in = false;
+        for (int id = e.id; id > 0 && !in; ) {
+            if (isSelected(id)) in = true;
+            const Entity* q = scene.find(id);
+            id = q ? q->parent : 0;
+        }
+        if (!in) continue;
+        if (!e.frozen) return false;
         any = true;
     }
     return any;
@@ -2500,7 +2507,7 @@ void Editor::drawProperties(const plat::Input& in) {
     float y = cy0 - propScroll;
     float startY = y;
     drawPropertiesContent(x0 + p, y, w - 2 * p - 3 * s);
-    propContentH = y - startY + p;
+    propContentH = y - startY + ui.rowH() + 3 * p;   // room for the last row of buttons (Duplicate, Delete)
     ui.clearClip();
     if (propContentH > ch) {
         float bh2 = ch * ch / propContentH;
@@ -2549,7 +2556,7 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
     if (id == WORKSPACE) {
         float labelW = ui.textW("POSITION") + 5 * s;
         sectionRow(ui, x, y, iw, "PHYSICS");
-        ui.label(x, y + (rh - ui.textH()) * 0.5f, "GRAVITY", theme::dim);
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, UI::nice("GRAVITY").c_str(), theme::dim);
         if (ui.dragFloat("gravity", x + labelW, y, iw - labelW, rh, scene.gravity, 0.1f, 1)) scene.gravity = clampf(scene.gravity, 0, 200);
         y += rh + 2 * p;
         int live = 0;
@@ -2599,7 +2606,7 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
         y += wrapText(ui, x, y, iw, "POSITION AND SIZE ARE PIXELS PLUS A PERCENTAGE OF THE PARENT (THE SCREEN OR A FRAME), "
                                     "SO THE LAYOUT FITS ANY WINDOW SIZE. CLICK AND DRAG ELEMENTS IN THE VIEW.", theme::dim) + p;
         y += wrapText(ui, x, y, iw, "IN THE GAME, HOLD ALT TO CLICK BUTTONS, OR SET game.Player.MouseFree = true IN A SCRIPT.", theme::dim) + p;
-        ui.label(x, y, ("ELEMENTS: " + std::to_string(n)).c_str(), theme::text);
+        ui.label(x, y, ("Elements: " + std::to_string(n)).c_str(), theme::text);
         y += rh;
         return;
     }
@@ -3002,7 +3009,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         try { slc::parse(e0.source); } catch (const slc::ScriptError& ex) { err = "LINE " + std::to_string(ex.line) + ": " + ex.msg; }
         ui.label(x, y + (rh - ui.textH()) * 0.5f, (std::to_string(lines) + " LINES").c_str(), theme::text);
         y += rh;
-        if (err.empty()) ui.label(x, y + (rh - ui.textH()) * 0.5f, "NO SYNTAX ERRORS", theme::play);
+        if (err.empty()) ui.label(x, y + (rh - ui.textH()) * 0.5f, UI::nice("NO SYNTAX ERRORS").c_str(), theme::play);
         else y += wrapText(ui, x, y + 3 * s, iw, err, theme::danger * 1.2f) - rh;
         y += rh + p;
         if (ui.button("edit", x, y, iw, rh, "EDIT SCRIPT", false, &theme::accent)) openScript(id);
@@ -3024,7 +3031,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         std::vector<int> all;
         scene.descendants(id, all);
         sectionRow(ui, x, y, iw, e0.kind == Kind::Model ? "MODEL" : "FOLDER");
-        ui.label(x, y + (rh - ui.textH()) * 0.5f, ("CONTAINS " + std::to_string(all.size()) + " OBJECTS").c_str(), theme::text);
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, ("Contains " + std::to_string(all.size()) + " objects").c_str(), theme::text);
         y += rh + p;
         AABB b;
         if (e0.kind == Kind::Model && selectionBounds(b)) {
@@ -3209,7 +3216,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
             case Behavior::Goal:    desc = "TOUCH = WIN"; break;
             default: break;
         }
-        ui.label(x, y, desc, theme::dim);
+        ui.label(x, y, UI::nice(desc).c_str(), theme::dim);
         y += rh + p;
     }
 
@@ -4497,7 +4504,7 @@ void Editor::drawAnimator(const plat::Input& in) {
     float hh = rh + 4 * s;
     ui.rect(x0, y0, w, hh, theme::header);
     float bx = x0 + p, by = y0 + 2 * s;
-    ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, "ANIMATOR", theme::accent);
+    ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, UI::nice("ANIMATOR").c_str(), theme::accent);
     bx += ui.textW("ANIMATOR") + 6 * s;
     std::string nm = a->name;
     if (nm.size() > 16) nm = nm.substr(0, 15) + ".";
@@ -4541,7 +4548,7 @@ void Editor::drawAnimator(const plat::Input& in) {
     bx += 4 * s;
     ui.checkbox("an_loop", bx, by, ui.textW("LOOP") + 16 * s, "LOOP", a->looped);
     bx += ui.textW("LOOP") + 26 * s;
-    ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, "LENGTH", theme::dim);
+    ui.label(bx, y0 + (hh - ui.textH()) * 0.5f, UI::nice("LENGTH").c_str(), theme::dim);
     bx += ui.textW("LENGTH") + 4 * s;
     if (ui.dragFloat("an_len", bx, by, 44 * s, rh, a->length, 0.02f, 2)) a->length = clampf(a->length, 0.05f, 600);
     bx += 48 * s;
@@ -4589,7 +4596,7 @@ void Editor::drawAnimator(const plat::Input& in) {
         if (r % 2 == 0) ui.rect(x0, ry, w, rowH2, theme::bg, 0.35f);
         float cy = ry + rowH2 * 0.5f;
         if (r == 0) {
-            ui.label(x0 + p, ry + (rowH2 - ui.textH()) * 0.5f, "ALL KEYS", theme::text);
+            ui.label(x0 + p, ry + (rowH2 - ui.textH()) * 0.5f, UI::nice("ALL KEYS").c_str(), theme::text);
             for (float t : times) diamond(xOf(t), cy, std::fabs(t - animT) < 0.0005f ? theme::accent : theme::text, true);
             continue;
         }
@@ -4606,7 +4613,7 @@ void Editor::drawAnimator(const plat::Input& in) {
     }
     ui.clearClip();
     if (a->tracks.empty())
-        ui.label(tx + 6 * s, ly + rowH2 + 3 * s, "MOVE, TURN OR SCALE AN OBJECT - IT BECOMES A KEY AT THE PLAYHEAD", theme::dim);
+        ui.label(tx + 6 * s, ly + rowH2 + 3 * s, UI::nice("MOVE, TURN OR SCALE AN OBJECT - IT BECOMES A KEY AT THE PLAYHEAD").c_str(), theme::dim);
     // the playhead
     float px = xOf(animT);
     ui.rect(px - s * 0.5f, ty, s, y0 + h - ty - 2 * s, theme::accent);
@@ -4682,31 +4689,31 @@ void Editor::drawJoin() {
     ui.rect(x, y, w, h, theme::bg);
     ui.outline(x, y, w, h, theme::header, s);
     ui.rect(x, y, w, rh + 4 * s, theme::header);
-    ui.label(x + p, y + (rh + 4 * s - ui.textH()) * 0.5f, "JOIN A GAME", theme::text);
+    ui.label(x + p, y + (rh + 4 * s - ui.textH()) * 0.5f, UI::nice("JOIN A GAME").c_str(), theme::text);
     bool close = ui.button("join_close", x + w - rh - 4 * s, y, rh + 4 * s, rh + 4 * s, "X", false, &theme::header);
     if (ui.in && ui.in->pressed[plat::KEY_ESC]) close = true;
     float cx = x + 10 * s, cw = w - 20 * s, cy = y + rh + 12 * s;
     float lw = 70 * s;
-    ui.label(cx, cy + (rh - ui.textH()) * 0.5f, "YOUR NAME", theme::dim);
+    ui.label(cx, cy + (rh - ui.textH()) * 0.5f, UI::nice("YOUR NAME").c_str(), theme::dim);
     ui.textField("join_name", cx + lw, cy, cw - lw, rh, joinName);
     cy += rh + 6 * s;
-    ui.label(cx, cy + (rh - ui.textH()) * 0.5f, "GAME CODE", theme::dim);
+    ui.label(cx, cy + (rh - ui.textH()) * 0.5f, UI::nice("GAME CODE").c_str(), theme::dim);
     float jb = 50 * s;
     ui.textField("join_code", cx + lw, cy, cw - lw - jb - 4 * s, rh, joinCode);
     bool busy = mpJoining;
     if (ui.button("join_go", cx + cw - jb, cy, jb, rh, "JOIN", true, &theme::play) && !busy) joinGame(joinCode);
     cy += rh + 4 * s;
-    ui.label(cx + lw, cy, "THE CODE THE HOST SEES, OR AN ADDRESS (1.2.3.4:47801)", theme::dim, s * 0.75f);
+    ui.label(cx + lw, cy, UI::nice("THE CODE THE HOST SEES, OR AN ADDRESS (1.2.3.4:47801)").c_str(), theme::dim, s * 0.75f);
     cy += 12 * s;
     // games on this network
     ui.rect(cx, cy, cw, rh, theme::header);
-    ui.label(cx + p, cy + (rh - ui.textH()) * 0.5f, "GAMES ON YOUR NETWORK", theme::text);
+    ui.label(cx + p, cy + (rh - ui.textH()) * 0.5f, UI::nice("GAMES ON YOUR NETWORK").c_str(), theme::text);
     if (ui.button("join_refresh", cx + cw - 56 * s, cy + s, 54 * s, rh - 2 * s, "REFRESH")) mpBrowser.refresh();
     cy += rh + 2 * s;
     float listH = y + h - cy - 34 * s;
     ui.setClip(cx, cy, cw, listH);
     if (mpBrowser.games.empty())
-        ui.label(cx + p, cy + 4 * s, mpBrowser.searching() ? "LOOKING FOR GAMES..." : "NO GAMES FOUND - ASK FOR THE CODE", theme::dim);
+        ui.label(cx + p, cy + 4 * s, mpBrowser.searching() ? UI::nice(UI::nice("LOOKING FOR GAMES...").c_str()).c_str() : UI::nice("NO GAMES FOUND - ASK FOR THE CODE").c_str(), theme::dim);
     float ry = cy;
     for (size_t i = 0; i < mpBrowser.games.size(); ++i) {
         const net::GameInfo& g = mpBrowser.games[i];
@@ -4781,7 +4788,7 @@ void Editor::drawBuild() {
     ui.rect(x, y, w, h, theme::bg);
     ui.outline(x, y, w, h, theme::header, s);
     ui.rect(x, y, w, rh + 4 * s, theme::header);
-    ui.label(x + p, y + (rh + 4 * s - ui.textH()) * 0.5f, "BUILD GAME", theme::text);
+    ui.label(x + p, y + (rh + 4 * s - ui.textH()) * 0.5f, UI::nice("BUILD GAME").c_str(), theme::text);
     bool close = ui.button("build_close", x + w - rh - 4 * s, y, rh + 4 * s, rh + 4 * s, "X", false, &theme::header);
     if (ui.in && ui.in->pressed[plat::KEY_ESC] && !ui.wantsKeyboard()) close = true;
     float cx = x + 10 * s, cw = w - 20 * s, cy = y + rh + 10 * s;
@@ -4892,7 +4899,7 @@ void Editor::drawBuild() {
         if (lastBuild.ok) {
             char sz[64];
             std::snprintf(sz, sizeof(sz), "%d FILES, %.1f MB", lastBuild.files, lastBuild.bytes / 1048576.0);
-            ui.label(cx, by, (std::string("BUILT: ") + sz).c_str(), theme::play);
+            ui.label(cx, by, UI::nice(std::string("BUILT: ") + sz).c_str(), theme::play);
             ui.label(cx, by + 10 * s, fit(lastBuild.folder, 0.75f).c_str(), theme::dim, s * 0.75f);
             if (!lastBuild.notes.empty()) {
                 std::string n = lastBuild.notes[0];
@@ -4900,12 +4907,12 @@ void Editor::drawBuild() {
                 ui.label(cx, by + 18 * s, n.c_str(), theme::dim, s * 0.75f);
             }
         } else {
-            ui.label(cx, by, "BUILD FAILED", theme::danger);
+            ui.label(cx, by, UI::nice("BUILD FAILED").c_str(), theme::danger);
             ui.label(cx, by + 10 * s, fit(lastBuild.error, 0.75f).c_str(), theme::danger, s * 0.75f);
         }
     } else {
-        ui.label(cx, by, "THE GAME RUNS WITHOUT THE EDITOR. SEND THE FOLDER OR THE ZIP.", theme::dim, s * 0.75f);
-        ui.label(cx, by + 9 * s, "SETTINGS AND SAVES GO TO APPDATA / AUTHOR / GAME NAME.", theme::dim, s * 0.75f);
+        ui.label(cx, by, UI::nice("THE GAME RUNS WITHOUT THE EDITOR. SEND THE FOLDER OR THE ZIP.").c_str(), theme::dim, s * 0.75f);
+        ui.label(cx, by + 9 * s, UI::nice("SETTINGS AND SAVES GO TO APPDATA / AUTHOR / GAME NAME.").c_str(), theme::dim, s * 0.75f);
     }
     if (ui.button("build_go", x + w - bw - 8 * s, byy, bw, bh, "BUILD", true, &theme::play)) buildGameNow();
     if (buildDone && lastBuild.ok && ui.button("build_open", x + w - 2 * bw - 12 * s, byy, bw, bh, "OPEN FOLDER"))

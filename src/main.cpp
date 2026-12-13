@@ -505,6 +505,33 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.check(ed.scene.find(platform)->frozen != was, "Freeze switches Frozen for the selection");
         clickId("freeze");
         t.check(ed.scene.find(platform)->frozen == was, "a second click switches it back");
+        {
+            // a Model: Freeze works on the parts inside it, and the button shows it
+            int crates = findName("Crates");
+            clickRow(crates);
+            bool before = ed.selectionFrozen();
+            clickId("freeze");
+            t.check(ed.selectionFrozen() != before, "Freeze on a Model shows Frozen / Freeze for the parts inside it");
+            clickId("freeze");
+            t.check(ed.selectionFrozen() == before, "and switches back");
+            clickRow(platform);
+        }
+        {
+            // scrolled to the bottom of Properties, Duplicate and Delete are above the status bar
+            UI::Rect pr;
+            if (rect("name", pr)) t.move(pr.x, pr.y + 20);
+            t.in.wheel = -100;
+            t.frame();
+            t.in.wheel = 0;
+            t.frame(2);
+            UI::Rect dr;
+            t.check(rect("del", dr) && dr.y + dr.h < 900 - 11 * 2, "Delete is above the status bar at the bottom of Properties");
+            t.shot("02g_properties_bottom");
+            t.in.wheel = 100;
+            t.frame();
+            t.in.wheel = 0;
+            t.frame();
+        }
         clickId("filemenu");
         t.check(ed.menuOpen(), "File opens its menu");
         t.shot("02b_file_menu");

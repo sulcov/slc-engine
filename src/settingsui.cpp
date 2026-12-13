@@ -32,7 +32,7 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
     ui.setClip(x0, y0, w, h);
     float x = x0, y = y0 - scroll, iw = w - 8 * s;
 
-    ui.label(x, y, "THEME", theme::accent);
+    ui.label(x, y, UI::nice("THEME").c_str(), theme::accent);
     y += 12 * s;
     ui.label(x, y, "The colors of the editor and the launcher. Click one - it is saved at once.", theme::dim);
     y += 14 * s;
@@ -51,7 +51,7 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
         bool over = ui.mouseIn(cx, cy, cw, ch + 11 * s) && !ui.clipped(cy, ch);
         preview(ui, t, cx, cy, cw, ch);
         ui.outline(cx - s, cy - s, cw + 2 * s, ch + 2 * s, sel ? theme::accent : (over ? theme::hover : theme::bgDark), sel ? 2 * s : s);
-        ui.label(cx, cy + ch + 3 * s, isCustom ? "CUSTOM" : t.name.c_str(), sel ? theme::accent : theme::text);
+        ui.label(cx, cy + ch + 3 * s, isCustom ? UI::nice("CUSTOM").c_str() : t.name.c_str(), sel ? theme::accent : theme::text);
         if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) {
             if (isCustom && theme::current() >= 0) g_base = theme::current();
             theme::use(isCustom ? -1 : i);
@@ -63,11 +63,11 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
     // the designer for the custom theme
     if (theme::current() == -1) {
         ui.rect(x, y, iw, ui.rowH(), theme::header);
-        ui.label(x + p, y + (ui.rowH() - ui.textH()) * 0.5f, "THEME DESIGNER", theme::text);
+        ui.label(x + p, y + (ui.rowH() - ui.textH()) * 0.5f, UI::nice("THEME DESIGNER").c_str(), theme::text);
         y += ui.rowH() + p;
         float rh = ui.rowH();
         // start from a ready theme
-        ui.label(x, y + (rh - ui.textH()) * 0.5f, "START FROM", theme::dim);
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, UI::nice("START FROM").c_str(), theme::dim);
         float bx = x + 90 * s;
         if (ui.button("td_prev", bx, y, rh, rh, "<")) g_base = (g_base + (int)list.size() - 1) % (int)list.size();
         ui.labelCentered(bx + rh, y, 80 * s, rh, list[(size_t)g_base].name.c_str());
@@ -103,7 +103,7 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
         y += 14 * s;
     }
     y += 6 * s;
-    ui.label(x, y, "TESTING", theme::accent);
+    ui.label(x, y, UI::nice("TESTING").c_str(), theme::accent);
     y += 12 * s;
     {
         bool full = theme::testFullscreen(), hints = theme::showTestHints();
@@ -114,7 +114,7 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
         ui.label(x, y, "F11 switches fullscreen any time. The hints show for a few seconds; hold Tab to see them again.", theme::dim);
         y += 20 * s;
     }
-    ui.label(x, y, "GRAPHICS", theme::accent);
+    ui.label(x, y, UI::nice("GRAPHICS").c_str(), theme::accent);
     y += 12 * s;
     {
         bool high = theme::graphicsHigh();

@@ -189,7 +189,7 @@ void Launcher::drawSidebar(float w) {
     ui.rect(lx + 3 * s, ly + 3 * s, 8 * s, 8 * s, theme::bg);
     ui.rect(lx + 5 * s, ly + 5 * s, 4 * s, 4 * s, theme::accent);
     ui.label(lx + 20 * s, ly - 1 * s, "SLC", theme::accent);
-    ui.label(lx + 20 * s, ly + 8 * s, "ENGINE", theme::text);
+    ui.label(lx + 20 * s, ly + 8 * s, UI::nice("ENGINE").c_str(), theme::text);
     std::string ver = std::string("VERSION ") + SLC_VERSION;
     ui.label(12 * s, ly + 24 * s, ver.c_str(), theme::dim);
 
@@ -225,7 +225,7 @@ void Launcher::drawSidebar(float w) {
         y += bh + 4 * s;
         const vec3 c = claudeOnline ? green : theme::danger;
         ui.rect(14 * s, y + 4 * s, 5 * s, 5 * s, c);
-        ui.label(23 * s, y + 3 * s, claudeOnline ? "AI CONNECTED" : "AI NOT CONNECTED", c);
+        ui.label(23 * s, y + 3 * s, claudeOnline ? UI::nice(UI::nice("AI CONNECTED").c_str()).c_str() : UI::nice("AI NOT CONNECTED").c_str(), c);
         if (claudeOnline && !claudeOnProject.empty()) ui.label(23 * s, y + 13 * s, fit(ui, claudeOnProject, w - 30 * s).c_str(), theme::dim);
         ui.record("claude_online", 6 * s, y, w - 12 * s, 20 * s);
     }
@@ -235,14 +235,14 @@ void Launcher::drawSidebar(float w) {
     float boxH = 58 * s;
     float bx = 6 * s, by = winH - boxH - 6 * s;
     ui.rect(bx, by, bw, boxH, theme::bgDark);
-    ui.label(bx + 6 * s, by + 6 * s, "UPDATES", theme::dim);
+    ui.label(bx + 6 * s, by + 6 * s, UI::nice("UPDATES").c_str(), theme::dim);
     float ty = by + 18 * s;
     float btnY = by + boxH - 20 * s;
     using S = Updater::State;
     S st = updater->state();
     switch (st) {
         case S::Idle:
-            ui.label(bx + 6 * s, ty, "NOT CHECKED YET", theme::text);
+            ui.label(bx + 6 * s, ty, UI::nice("NOT CHECKED YET").c_str(), theme::text);
             if (ui.button("upd_check", bx + 6 * s, btnY, bw - 12 * s, 14 * s, "CHECK NOW")) updater->check();
             break;
         case S::Checking: {
@@ -252,7 +252,7 @@ void Launcher::drawSidebar(float w) {
             break;
         }
         case S::UpToDate:
-            ui.label(bx + 6 * s, ty, "UP TO DATE", green);
+            ui.label(bx + 6 * s, ty, UI::nice("UP TO DATE").c_str(), green);
             if (ui.button("upd_check", bx + 6 * s, btnY, bw - 12 * s, 14 * s, "CHECK AGAIN")) updater->check();
             break;
         case S::Available: {
@@ -270,7 +270,7 @@ void Launcher::drawSidebar(float w) {
             break;
         }
         case S::Downloaded:
-            ui.label(bx + 6 * s, ty, "READY TO INSTALL", green);
+            ui.label(bx + 6 * s, ty, UI::nice("READY TO INSTALL").c_str(), green);
             if (ui.button("upd_restart", bx + 6 * s, btnY, bw - 12 * s, 14 * s, "RESTART NOW", true, &theme::play)) {
                 std::string err;
                 if (updater->install(err)) quitAfterUpdate = true;
@@ -278,7 +278,7 @@ void Launcher::drawSidebar(float w) {
             }
             break;
         case S::Failed: {
-            ui.label(bx + 6 * s, ty, "COULDN'T CHECK", theme::danger);
+            ui.label(bx + 6 * s, ty, UI::nice("COULDN'T CHECK").c_str(), theme::danger);
             ui.label(bx + 6 * s, ty + 9 * s, fit(ui, updater->error(), bw - 12 * s).c_str(), theme::dim);
             if (ui.button("upd_check", bx + 6 * s, btnY, bw - 12 * s, 14 * s, "TRY AGAIN")) updater->check();
             break;
@@ -312,7 +312,7 @@ void Launcher::drawProjects(float x0, float y0, float w, float h) {
     float x = x0 + m, y = y0 + 12 * s, iw = w - 2 * m;
     drawUpdateBanner(x, y, iw);
 
-    ui.label(x, y + 2 * s, "PROJECTS", theme::text, s * 1.6f);
+    ui.label(x, y + 2 * s, UI::nice("PROJECTS").c_str(), theme::text, s * 1.6f);
     float bh = 16 * s;
     float nw = ui.textW("+ NEW PROJECT") + 16 * s, ow = ui.textW("OPEN...") + 16 * s;
     float bx = x + iw - nw;
@@ -469,15 +469,15 @@ void Launcher::drawNewDialog() {
     ui.rect(x, y, w, h, theme::bg);
     ui.outline(x, y, w, h, theme::header, s);
     ui.rect(x, y, w, ui.rowH() + 4 * s, theme::header);
-    ui.label(x + 8 * s, y + (ui.rowH() + 4 * s - ui.textH()) * 0.5f, "NEW PROJECT", theme::text);
+    ui.label(x + 8 * s, y + (ui.rowH() + 4 * s - ui.textH()) * 0.5f, UI::nice("NEW PROJECT").c_str(), theme::text);
 
     float px = x + 10 * s, iw = w - 20 * s;
     float yy = y + ui.rowH() + 14 * s;
-    ui.label(px, yy, "NAME", theme::dim);
+    ui.label(px, yy, UI::nice("NAME").c_str(), theme::dim);
     yy += 10 * s;
     ui.textField("np_name", px, yy, iw, 15 * s, newName);
     yy += 24 * s;
-    ui.label(px, yy, "START FROM", theme::dim);
+    ui.label(px, yy, UI::nice("START FROM").c_str(), theme::dim);
     yy += 10 * s;
     float tw = (iw - 12 * s) / 3, th = 50 * s;
     const char* names[] = {"BASEPLATE", "DEMO", "MULTIPLAYER"};
@@ -509,7 +509,7 @@ void Launcher::drawNewDialog() {
         if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) newTemplate = t;
     }
     yy += th + 10 * s;
-    ui.label(px, yy, "LOCATION", theme::dim);
+    ui.label(px, yy, UI::nice("LOCATION").c_str(), theme::dim);
     yy += 10 * s;
     ui.label(px, yy, fit(ui, library->parentDir, iw).c_str(), theme::text);
     yy += 12 * s;
@@ -550,7 +550,7 @@ void Launcher::drawWhatsNew(float x0, float y0, float w, float h) {
     float m = 14 * s;
     float x = x0 + m, y = y0 + 12 * s, iw = w - 2 * m;
     drawUpdateBanner(x, y, iw);
-    ui.label(x, y + 2 * s, "WHAT'S NEW", theme::text, s * 1.6f);
+    ui.label(x, y + 2 * s, UI::nice("WHAT'S NEW").c_str(), theme::text, s * 1.6f);
     float bw = ui.textW("RELEASE PAGE") + 16 * s;
     std::string url = updater->releaseUrl();
     if (!url.empty() && ui.button("release_page", x + iw - bw, y, bw, 16 * s, "RELEASE PAGE")) plat::openInShell(url);
@@ -621,7 +621,7 @@ void Launcher::drawClaude(float x0, float y0, float w, float h) {
     float m = 14 * s;
     float x = x0 + m, y = y0 + 12 * s, iw = w - 2 * m;
     drawUpdateBanner(x, y, iw);
-    ui.label(x, y + 2 * s, "CLAUDE", theme::text, s * 1.6f);
+    ui.label(x, y + 2 * s, UI::nice("CLAUDE").c_str(), theme::text, s * 1.6f);
     y += 22 * s;
     if (claudeStatus < 0) claudeStatus = (int)claude::desktopStatus(&claudeDetail);
     int chars = (int)(iw / (6 * s));
@@ -636,7 +636,7 @@ void Launcher::drawClaude(float x0, float y0, float w, float h) {
     // Claude desktop app
     ui.rect(x, y, iw, 70 * s, theme::bg);
     float bx = x + 8 * s, by = y + 8 * s;
-    ui.label(bx, by, "CLAUDE DESKTOP APP", theme::accent);
+    ui.label(bx, by, UI::nice("CLAUDE DESKTOP APP").c_str(), theme::accent);
     using St = claude::Status;
     St st = (St)claudeStatus;
     const char* stText = "";
@@ -669,7 +669,7 @@ void Launcher::drawClaude(float x0, float y0, float w, float h) {
 
     // Claude Code
     ui.rect(x, y, iw, 44 * s, theme::bg);
-    ui.label(x + 8 * s, y + 8 * s, "CLAUDE CODE (TERMINAL)", theme::accent);
+    ui.label(x + 8 * s, y + 8 * s, UI::nice("CLAUDE CODE (TERMINAL)").c_str(), theme::accent);
     std::string cmd = claude::claudeCodeCommand();
     float cw = ui.textW("COPY") + 16 * s;
     ui.rect(x + 8 * s, y + 21 * s, iw - cw - 22 * s, 15 * s, theme::bgDark);
@@ -690,7 +690,7 @@ void Launcher::drawClaude(float x0, float y0, float w, float h) {
     y += 16 * s;
 
     // ideas
-    ui.label(x, y, "TRY ASKING CLAUDE:", theme::accent);
+    ui.label(x, y, UI::nice("TRY ASKING CLAUDE:").c_str(), theme::accent);
     y += 13 * s;
     const char* ideas[] = {
         "\"Open my project Crystal Run and build a tower of 10 jumping platforms with a goal at the top.\"",
@@ -709,7 +709,7 @@ void Launcher::drawSettings(float x0, float y0, float w, float h) {
     float m = 14 * s;
     float x = x0 + m, y = y0 + 12 * s, iw = w - 2 * m;
     drawUpdateBanner(x, y, iw);
-    ui.label(x, y + 2 * s, "SETTINGS", theme::text, s * 1.6f);
+    ui.label(x, y + 2 * s, UI::nice("SETTINGS").c_str(), theme::text, s * 1.6f);
     y += 22 * s;
     ui.label(x, y, "These settings are shared by the launcher and the editor.", theme::dim);
     y += 16 * s;
