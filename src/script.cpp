@@ -1230,6 +1230,24 @@ void Interp::installBuiltins() {
     def("error", [](Interp& in, std::vector<Value>& a, int line) -> Value {
         in.error(a.empty() ? "error" : in.toString(a[0]), line);
     });
+    // try(fn, ...): runs fn; an error doesn't stop the script. Returns {ok = true, value = ...} or {ok = false, error = "..."}
+    def("try", [](Interp& in, std::vector<Value>& a, int line) {
+        if (a.empty() || (a[0].t != Type::Function && a[0].t != Type::Native)) in.error("use: try(function() ... end)", line);
+        std::vector<Value> args(a.begin() + 1, a.end());
+        Value r = Value::newMap();
+        int keepDepth = in.depth;
+        try {
+            Value v = in.call(a[0], args, line);
+            (*r.map)["ok"] = Value::boolean(true);
+            (*r.map)["value"] = v;
+        } catch (const ScriptError& e) {
+            if (e.msg.find("ran too long") != std::string::npos) throw;   // an endless loop still stops the script
+            in.depth = keepDepth;
+            (*r.map)["ok"] = Value::boolean(false);
+            (*r.map)["error"] = Value::string("line " + std::to_string(e.line) + ": " + e.msg);
+        }
+        return r;
+    });
     def("Vector", [](Interp& in, std::vector<Value>& a, int line) {
         vec3 v;
         for (size_t i = 0; i < a.size() && i < 3; ++i) (&v.x)[i] = (float)numArg(in, a[i], "Vector", line);
@@ -1267,6 +1285,25 @@ void Interp::installBuiltins() {
     unary("round", [](double x) { return std::round(x); });
     unary("rad", [](double x) { return x * 3.14159265358979 / 180.0; });
     unary("deg", [](double x) { return x * 180.0 / 3.14159265358979; });
+    unary("asin", [](double x) { return std::asin(x < -1 ? -1 : (x > 1 ? 1 : x)); });
+    unary("acos", [](double x) { return std::acos(x < -1 ? -1 : (x > 1 ? 1 : x)); });
+    unary("exp", [](double x) { return std::exp(x); });
+    mdef("log", [](Interp& in, std::vector<Value>& a, int line) {
+        argc(in, a, 1, "math.log", line);
+        double x = numArg(in, a[0], "math.log", line);
+        if (a.size() >= 2) return Value::number(std::log(x) / std::log(numArg(in, a[1], "math.log", line)));
+        return Value::number(std::log(x));
+    });
+    mdef("pow", [](Interp& in, std::vector<Value>& a, int line) {
+        argc(in, a, 2, "math.pow", line);
+        return Value::number(std::pow(numArg(in, a[0], "math.pow", line), numArg(in, a[1], "math.pow", line)));
+    });
+    unary("sign", [](double x) { return x > 0 ? 1.0 : (x < 0 ? -1.0 : 0.0); });
+    mdef("atan", [](Interp& in, std::vector<Value>& a, int line) {
+        argc(in, a, 1, "math.atan", line);
+        if (a.size() >= 2) return Value::number(std::atan2(numArg(in, a[0], "math.atan", line), numArg(in, a[1], "math.atan", line)));
+        return Value::number(std::atan(numArg(in, a[0], "math.atan", line)));
+    });
     mdef("atan2", [](Interp& in, std::vector<Value>& a, int line) {
         argc(in, a, 2, "math.atan2", line);
         return Value::number(std::atan2(numArg(in, a[0], "math.atan2", line), numArg(in, a[1], "math.atan2", line)));

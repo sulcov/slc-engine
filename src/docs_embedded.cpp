@@ -1406,6 +1406,20 @@ The final value is *percentage of the parent + pixels*. So the layout adapts to 
 
 **Anchor** says which point of the element sits at its position: `0, 0` the top-left corner (default), `0.5, 0.5` the center, `1, 1` the bottom-right corner. The **Place** buttons (TL, T, TR, L, C, R, BL, B, BR) put an element in a corner, at an edge or in the middle of its parent in one click.
 
+### New elements
+
+A GUI element made by `new()` (or Insert) starts in the top-left corner, at **Position 20, 20**, with these sizes:
+
+| Class | Size | Looks |
+|---|---|---|
+| Frame | 240 × 140 | Dark, 80 % opaque |
+| TextLabel | 200 × 40 | No background, text "Label", TextSize 3 |
+| TextButton | 180 × 44 | Blue, text "Button", TextSize 3 |
+| TextBox | 220 × 40 | Light, blue border, hint "Type here...", TextSize 2 |
+| ImageLabel | 120 × 120 | No picture, white tint |
+
+Set `Position` and `Size` (or the % versions) right after `new()` to place it.
+
 ## Properties
 
 | Property | Panel | File key | Type | Classes | Description |
@@ -1429,6 +1443,7 @@ The final value is *percentage of the parent + pixels*. So the layout adapts to 
 | `MousePassThrough` | MOUSE PASSES THROUGH | `mousepass` | boolean | all | The mouse ignores it and reaches what is below (for something you drag) |
 | `Text` | TEXT | `text` | text | TextLabel, TextButton, TextBox | Long text wraps onto more lines. `\n` starts a new line. |
 | `TextColor` | TEXT C | `textcolor` | color | text elements | |
+| `TextTransparency` | SEE-THROUGH | `texttransparency` | number | text elements | 0 = solid text (default), 1 = invisible. Fade text in and out with it. |
 | `TextSize` | SIZE (Text section) | `textsize` | number | text elements | A line is 9 × TextSize pixels tall. Pixel font: whole numbers 1–16 (2 = small, 3 = normal, 5 = big). Other fonts: 0.5–16 in steps of 0.1. |
 | `Font` | FONT | `font` | text | text elements | `"Pixel"` (default), `"Sans"`, `"Bold"`, `"Mono"`, `"Title"` (file: 0–4). See [Fonts](#fonts). |
 | `TextAlign` | ALIGN | `align` | text | text elements | `"Left"`, `"Center"`, `"Right"` (file: 0, 1, 2) |
@@ -1561,7 +1576,8 @@ score.TextAlign = "Right"
 score.PositionScale = Vector(1, 0, 0)
 score.AnchorPoint = Vector(1, 0, 0)
 score.Position = Vector(-20, 20, 0)
-score.Size = Vector(300, 40, 0)
+)SLCDOC";
+        t += R"SLCDOC(score.Size = Vector(300, 40, 0)
 score.Parent = gui
 
 local points = 0
@@ -1588,8 +1604,7 @@ end)
 local health = 100
 local function hurt(amount)
     health = math.max(0, health - amount)
-)SLCDOC";
-        t += R"SLCDOC(    gui.Health.Bar.SizeScale = Vector(health / 100, 1, 0)
+    gui.Health.Bar.SizeScale = Vector(health / 100, 1, 0)
     if health == 0 then message("Game over", 3) end
 end
 workspace.Spikes.Touched:Connect(function() hurt(25) end)
@@ -1961,10 +1976,10 @@ These are the tools Claude sees (you don't need to call them yourself):
 | `get_scene` | The scene tree with ids, names and the main properties |
 | `get_object` | Every property of one object, and a Script's code |
 | `add_object`, `set_properties`, `delete_object`, `clone_object` | Building. Property names are the same as in SLC scripts: `Position`, `Size`, `Color`, `Frozen`, `Text`, … Lighting and Workspace are changed with `set_properties` too. |
-| `run_slc` | Runs SLC code once, like a command bar: good for building many things with a loop. If it fails, the scene stays as it was. |
+| `run_slc` | Runs SLC code once, like a command bar: good for building many things with a loop. If it fails, the scene stays as it was. `DataSave` works here too (the game's own save file). |
 | `check_slc` | Checks code for syntax errors |
 | `screenshot` | A picture of the scene: an overview, the player's view, or any camera position. GUI elements are drawn on top. |
-| `play_test` | Plays the game for a few seconds (optionally holding keys and clicking buttons) and reports script output, errors, messages, sounds and where the player ended up, with a picture of what the player sees |
+| `play_test` | Plays the game for a few seconds (optionally holding keys and clicking buttons) and reports script output, errors, every message shown, sounds and where the player ended up, with a picture of what the player sees: the HUD included (GUI, messages, the speedometer in a car) |
 | `undo` | Takes back the last change |
 | `list_assets`, `import_asset` | The models, images and sounds in `assets`, and copying new files in |
 
@@ -2138,7 +2153,7 @@ The basic building block: a solid shape.
 |---|---|---|---|---|---|
 | `Shape` | SHAPE | `shape` | enum | `Cube` | `Cube`, `Sphere`, `Cylinder`, `Pyramid`, `Ramp`, or `Spawn` (player start) |
 | `Position` | POSITION | `pos` | vector | – | Center of the part |
-| `Rotation` | ROTATION | `rot` | vector (°) | 0, 0, 0 | Euler angles. Z is applied first, then X, then Y. |
+| `Rotation` | ROTATION | `rot` | vector (°) | 0, 0, 0 | Euler angles. Z is applied first, then X, then Y. A positive Y turns the object **clockwise seen from above**, like a compass heading: an object facing -Z (north) faces +X (east) at Y = 90. X and Z follow the usual right-hand rule. |
 | `Size` | SCALE | `scale` | vector | 1, 1, 1 | Size in meters along the part's own axes |
 | `Color` | COLOR | `color` | color | depends on shape | Base color. Multiplies the texture. |
 | `Texture` | TEXTURE | `texture` | asset path | none | Image from the `assets` folder. See [Assets](assets.md). |
@@ -2443,6 +2458,7 @@ Objects with the **Spin**, **Bob** or **Collectible** behavior are always treate
 | `part.Velocity` | vector | Its speed in m/s. Setting it launches the object. |
 | `part.Mass` | number | In kg. Read-only. |
 | `part:ApplyImpulse(vector)` | method | A push in kg·m/s: adds `vector / Mass` to the velocity. Multiply by `Mass` to change the speed by an exact amount. |
+| `model.Velocity`, `model.Rotation` | vector | An unfrozen Model's speed and rotation. Setting `Velocity` on any part of an unfrozen Model moves the whole Model. |
 
 ```slc
 -- a trap: the bridge falls when the player steps on it
@@ -2918,10 +2934,11 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 | Function | Does |
 |---|---|
 | `print(...)` | Writes values to the Output window |
-| `message(text, seconds)` | Shows big text in the middle of the screen (default 3 s) |
+| `message(text, seconds)` | Shows big text in the middle of the screen (default 3 s). Several messages at once are shown under each other (up to 4); the same text again only shows it longer. |
 | `tostring(v)`, `tonumber(text)` | Convert. `tonumber` returns `nil` if the text isn't a number. |
 | `type(v)` | `"nil"`, `"boolean"`, `"number"`, `"string"`, `"list"`, `"map"`, `"function"`, `"object"`, `"vector"`, `"color"`, `"event"` |
 | `error(text)` | Stops with an error |
+| `try(fn, ...)` | Calls `fn` (with the other values); an error inside doesn't stop the script. Gives `{ok = true, value = what fn returned}` or `{ok = false, error = "line 5: ..."}`. An endless loop still stops the script. |
 | `time()` | Seconds since play started |
 | `after(seconds, fn)` | Calls `fn` once, later. Returns a timer. |
 | `every(seconds, fn)` | Calls `fn` repeatedly. Returns a timer. |
@@ -2932,7 +2949,7 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 
 ### math
 
-`math.floor`, `math.ceil`, `math.round`, `math.abs`, `math.sqrt`, `math.sin`, `math.cos`, `math.tan`, `math.atan2(y, x)`, `math.rad`, `math.deg`, `math.min(...)`, `math.max(...)`, `math.clamp(x, min, max)`, `math.pi`, `math.huge`.
+`math.floor`, `math.ceil`, `math.round`, `math.abs`, `math.sqrt`, `math.sin`, `math.cos`, `math.tan`, `math.asin`, `math.acos`, `math.atan(x)` (or `math.atan(y, x)`), `math.atan2(y, x)`, `math.exp`, `math.log(x)` (or `math.log(x, base)`), `math.pow(x, y)`, `math.sign`, `math.rad`, `math.deg`, `math.min(...)`, `math.max(...)`, `math.clamp(x, min, max)`, `math.pi`, `math.huge`. Angles are in radians: `math.deg(math.acos(0.5))` is 60.
 
 `math.random()` gives a decimal from 0 to 1. `math.random(n)` gives a whole number from 1 to `n`. `math.random(a, b)` gives a whole number from `a` to `b`.
 
@@ -2972,7 +2989,8 @@ part.Position = Vector(p.X, 5, p.Z)
 | `shared` | A map every script shares. See [Scripts working together](game-toolkit.md#scripts-working-together). |
 | `Signal()` | Makes your own event. See [Signals](game-toolkit.md#signals-your-own-events). |
 | `require(module)` | Gets what a Module script returns. See [Modules](game-toolkit.md#modules). |
-| `script` | The Script object that is running (e.g. `script.Parent`) |
+)SLCDOC";
+        t += R"SLCDOC(| `script` | The Script object that is running (e.g. `script.Parent`) |
 
 ### game
 
@@ -2985,8 +3003,7 @@ part.Position = Vector(p.X, 5, p.Z)
 | `game.Time` | Seconds since play started |
 | `game.Camera` | Same as `Camera` (also `workspace.Camera`) |
 | `game.SceneName` | The scene that is playing (its file name without `.slc`) |
-)SLCDOC";
-        t += R"SLCDOC(| `game.Fullscreen` | `true` / `false`; setting it switches (a settings menu in your game). What the game chose stays after the test. |
+| `game.Fullscreen` | `true` / `false`; setting it switches (a settings menu in your game). What the game chose stays after the test. |
 
 | Method | |
 |---|---|
@@ -3021,6 +3038,7 @@ if door then door.Visible = false end
 | `obj:Destroy()` | Removes the object with everything inside |
 | `obj:GetPivot()` | Its position (for a Model: the center of everything inside) |
 | `obj:PivotTo(vector)` | Moves it (a Model moves all its children) |
+| `obj:PivotTo(position, rotation)` | Moves and turns it. A Model turns everything inside around its pivot (see `Rotation` under Model). |
 | `part:LookAt(vector)` | Turns a part around Y to face a point |
 
 Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChildren`, `GetDescendants` and `IsA`.
@@ -3032,6 +3050,7 @@ Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChi
 | `Name` | text | Readable and writable |
 | `Parent` | object / `nil` | Setting it moves the object. `nil` takes it out of the tree. |
 | `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"`, `"Effect"`, `"Workspace"`, … Read-only. |
+| `Exists` | boolean | `false` once the object is destroyed. The only property you can read on a destroyed object. |
 
 Moving objects between **GameStorage** and **Workspace** is how you spawn and hide things:
 
@@ -3130,6 +3149,8 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 | Property | |
 |---|---|
 | `Pivot` | Center of everything inside. Setting it moves all children (same as `:PivotTo`). |
+| `Rotation` | Model only. Its rotation in degrees (0, 0, 0 when it was made). Setting it turns everything inside around the pivot, as one piece. An unfrozen Model or a car keeps it up to date as it moves. |
+| `Velocity` | Model only. The speed of an unfrozen Model or a car (m/s). Setting it launches the whole Model. Setting `Velocity` on one part of an unfrozen Model does the same. |
 | `Frozen` | Model only. `false` = the whole Model is one rigid body. See [Physics](physics.md#models-are-one-body). |
 | `IsVehicle` | Model only. A car the player can drive. Vehicles have many more properties, methods and events: see [Vehicles](vehicles.md#scripts). |
 
@@ -3139,7 +3160,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 |---|---|
 | `Enabled` | Turning it off doesn't stop a script that is already running |
 | `Module` | A module doesn't run by itself; `require(it)` runs it once and gives back what it returns |
-| `Source` | The code, read-only |
+| `Source` | The code. Setting it in a game starts the script again with the new code, from the next frame. |
 
 ### Workspace
 
@@ -3267,7 +3288,8 @@ every(5, function()
     local enemy = template:Clone()
     enemy.Position = Vector(math.random(-15, 15), 1, math.random(-15, 15))
     enemy.Parent = workspace
-    spawned += 1
+)SLCDOC";
+        t += R"SLCDOC(    spawned += 1
 end)
 ```
 
@@ -3312,13 +3334,12 @@ Common messages:
 
 | Message | Meaning |
 |---|---|
-)SLCDOC";
-        t += R"SLCDOC(| `'x' is not defined` | A typo, or a variable used before it was set |
+| `'x' is not defined` | A typo, or a variable used before it was set |
 | `attempt to read 'Name' of nil` | The object doesn't exist. Check the name, or use `FindFirstChild`. |
 | `'Foo' is not a property or child of Platform (Part)` | Misspelled property, or no child with that name |
 | `use '..' to join text` | `"a" + 1` should be `"a" .. 1` |
 | `expected 'end' to close 'if' at line 3` | A missing `end` |
-| `this object was destroyed` | The object was `:Destroy()`ed earlier |
+| `this object was destroyed` | The object was `:Destroy()`ed earlier. `obj.Exists` tells whether it is still there (it never gives this error), so a list of objects can skip the destroyed ones: `if obj.Exists then ... end`. |
 
 ---
 
@@ -3755,6 +3776,16 @@ car.Steer = 0.4
 ```slc
 car.Entered:Connect(function() print("Let's go!") end)
 car.Exited:Connect(function() print("Parked at " .. math.floor(car.Speed) .. " km/h") end)
+```
+
+## Moving a car with a script
+
+Move or turn a whole car with `car:PivotTo(position)`, `car:PivotTo(position, rotation)` or `car.Rotation`, even while someone drives it: the car keeps its speed and lands where you put it. Moving every part yourself works too, as long as they all move together. `car.Velocity` sets its speed (m/s).
+
+```slc
+-- back to the start line, facing north, standing still
+car:PivotTo(Vector(40, 1, 24), Vector(0, 0, 0))
+car.Velocity = Vector(0, 0, 0)
 ```
 
 ## In the save file

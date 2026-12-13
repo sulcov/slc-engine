@@ -58,6 +58,7 @@ Objects with the **Spin**, **Bob** or **Collectible** behavior are always treate
 | `part.Velocity` | vector | Its speed in m/s. Setting it launches the object. |
 | `part.Mass` | number | In kg. Read-only. |
 | `part:ApplyImpulse(vector)` | method | A push in kg·m/s: adds `vector / Mass` to the velocity. Multiply by `Mass` to change the speed by an exact amount. |
+| `model.Velocity`, `model.Rotation` | vector | An unfrozen Model's speed and rotation. Setting `Velocity` on any part of an unfrozen Model moves the whole Model. |
 
 ```slc
 -- a trap: the bridge falls when the player steps on it

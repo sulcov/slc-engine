@@ -30,7 +30,7 @@ The basic building block: a solid shape.
 |---|---|---|---|---|---|
 | `Shape` | SHAPE | `shape` | enum | `Cube` | `Cube`, `Sphere`, `Cylinder`, `Pyramid`, `Ramp`, or `Spawn` (player start) |
 | `Position` | POSITION | `pos` | vector | – | Center of the part |
-| `Rotation` | ROTATION | `rot` | vector (°) | 0, 0, 0 | Euler angles. Z is applied first, then X, then Y. |
+| `Rotation` | ROTATION | `rot` | vector (°) | 0, 0, 0 | Euler angles. Z is applied first, then X, then Y. A positive Y turns the object **clockwise seen from above**, like a compass heading: an object facing -Z (north) faces +X (east) at Y = 90. X and Z follow the usual right-hand rule. |
 | `Size` | SCALE | `scale` | vector | 1, 1, 1 | Size in meters along the part's own axes |
 | `Color` | COLOR | `color` | color | depends on shape | Base color. Multiplies the texture. |
 | `Texture` | TEXTURE | `texture` | asset path | none | Image from the `assets` folder. See [Assets](assets.md). |

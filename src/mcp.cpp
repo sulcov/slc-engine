@@ -1,4 +1,5 @@
 #include "mcp.h"
+#include "physics.h"
 #include "assets.h"
 #include "audio.h"
 #include "docs_embedded.h"
@@ -166,7 +167,7 @@ private:
     slc::Value toSlc(const std::string& prop, const Value& v);
     Value fromSlc(const slc::Value& v);
     Value text(const std::string& t, bool error = false);
-    Value screenshotResult(const Camera& cam, int w, int h, bool gameLook, const std::string& caption);
+    Value screenshotResult(const Camera& cam, int w, int h, bool gameLook, const std::string& caption, bool hud = false);
     std::string projectLine();
 };
 
@@ -391,7 +392,7 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
             add({"Position", "PositionScale", "Size", "SizeScale", "AnchorPoint", "Visible", "BackgroundColor",
                  "BackgroundOpacity", "BorderSize", "BorderColor", "ZIndex", "Rotation", "ClipChildren", "Scrollable",
                  "MousePassThrough"});
-            if (e->hasText()) add({"Text", "TextColor", "TextSize", "TextAlign", "Font"});
+            if (e->hasText()) add({"Text", "TextColor", "TextTransparency", "TextSize", "TextAlign", "Font"});
             if (e->kind == Kind::TextBox) add({"PlaceholderText", "NumbersOnly"});
             if (e->kind == Kind::ImageLabel) add({"Image"});
             break;
@@ -515,14 +516,14 @@ std::string Server::sceneOutline(bool details) {
     return o.str();
 }
 
-Value Server::screenshotResult(const Camera& cam, int w, int h, bool gameLook, const std::string& caption) {
+Value Server::screenshotResult(const Camera& cam, int w, int h, bool gameLook, const std::string& caption, bool hud) {
     std::vector<unsigned char> rgb;
     if (!ed.playing) {
         // let effects run for a moment, so the picture shows them going
         vfx::clearAll();
         vfx::warm(ed.scene, 2.0f);
     }
-    if (!ed.captureView(cam, w, h, gameLook, rgb)) throw ToolError{"The picture couldn't be drawn (graphics error)."};
+    if (!ed.captureView(cam, w, h, gameLook, rgb, hud)) throw ToolError{"The picture couldn't be drawn (graphics error)."};
     std::vector<unsigned char> png = encodePng(rgb, w, h);
     Value r = Value::object();
     Value c = Value::array();
@@ -891,7 +892,8 @@ void Server::registerTools() {
                 syncFromDisk();
                 float secs = (float)std::max(0.1, std::min(30.0, a.get("seconds").num(3)));
                 const int W = 960, H = 540;
-                size_t out0 = ed.outputLines().size();
+                unsigned long long out0 = ed.outputCount();
+                int msg0 = ed.messagesCount();
                 ed.startPlay();
                 std::vector<std::string> messages, soundsPlayed;
                 int frames = (int)(secs * 60);
@@ -936,8 +938,14 @@ void Server::registerTools() {
                     }
                     ed.frame(in, 1.0f / 60.0f, W, H);
                     audio::mixFrames(mixBuf.data(), 735);  // sounds advance in time (nothing is heard)
-                    const std::string& m = ed.playMessage();
-                    if (!m.empty() && (messages.empty() || messages.back() != m)) messages.push_back(m);
+                    // every message() of this frame, even several at once
+                    int newMsgs = ed.messagesCount() - msg0;
+                    if (newMsgs > 0) {
+                        const auto& log = ed.messagesShown();
+                        size_t from = log.size() >= (size_t)newMsgs ? log.size() - (size_t)newMsgs : 0;
+                        for (size_t i = from; i < log.size(); ++i) messages.push_back(log[i]);
+                        msg0 = ed.messagesCount();
+                    }
                     for (const Entity& e : ed.scene.entities)
                         if (e.kind == Kind::Sound && e.voice &&
                             std::find(soundsPlayed.begin(), soundsPlayed.end(), e.name) == soundsPlayed.end())
@@ -949,7 +957,11 @@ void Server::registerTools() {
                 const auto& lines = ed.outputLines();
                 int errors = 0;
                 std::string outText;
-                for (size_t i = out0; i < lines.size(); ++i) {
+                // the list keeps the last 500 lines: count back from the end
+                unsigned long long printed = ed.outputCount() - out0;
+                size_t first = printed >= lines.size() ? 0 : lines.size() - (size_t)printed;
+                if (printed > lines.size()) outText += "(" + std::to_string(printed - lines.size()) + " earlier lines not shown)\n";
+                for (size_t i = first; i < lines.size(); ++i) {
                     if (lines[i].text.rfind("--- play", 0) == 0) continue;
                     outText += (lines[i].error ? "ERROR: " : "") + lines[i].text + "\n";
                     if (lines[i].error) ++errors;
@@ -967,12 +979,22 @@ void Server::registerTools() {
                     o << "\n";
                 }
                 const Player& p = ed.playerState();
-                o << "Player at " << fmtVec(p.pos) << (p.onGround ? " (on the ground)" : " (in the air)") << ".\n";
+                if (ed.driving && ed.scene.find(ed.driving)) {
+                    physics::VehicleState vs;
+                    physics::vehicleState(ed.driving, vs);
+                    const Entity* car = ed.scene.find(ed.driving);
+                    vec3 cp = car->pos, fwd, up, vel;
+                    physics::vehicleFrame(ed.driving, cp, fwd, up, vel);
+                    o << "The player is driving " << car->name << " at " << fmt(std::fabs(vs.speed)) << " km/h (gear " << vs.gear << "), car at "
+                      << fmtVec(cp) << ".\n";
+                } else {
+                    o << "Player at " << fmtVec(p.pos) << (p.onGround ? " (on the ground)" : " (in the air)") << ".\n";
+                }
                 if (ed.gameWon()) o << "The player reached the goal (won).\n";
                 if (!stillPlaying) o << "The game ended early.\n";
                 Value result;
                 if (a.get("screenshot").boolean(true) && stillPlaying) {
-                    result = screenshotResult(ed.playCamera(), W, H, true, o.str() + "Picture: what the player sees at the end.");
+                    result = screenshotResult(ed.viewCamera(), W, H, true, o.str() + "Picture: what the player sees at the end (with the HUD).", true);
                 } else {
                     result = text(o.str());
                 }

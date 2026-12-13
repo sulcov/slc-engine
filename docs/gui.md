@@ -42,6 +42,20 @@ The final value is *percentage of the parent + pixels*. So the layout adapts to 
 
 **Anchor** says which point of the element sits at its position: `0, 0` the top-left corner (default), `0.5, 0.5` the center, `1, 1` the bottom-right corner. The **Place** buttons (TL, T, TR, L, C, R, BL, B, BR) put an element in a corner, at an edge or in the middle of its parent in one click.
 
+### New elements
+
+A GUI element made by `new()` (or Insert) starts in the top-left corner, at **Position 20, 20**, with these sizes:
+
+| Class | Size | Looks |
+|---|---|---|
+| Frame | 240 × 140 | Dark, 80 % opaque |
+| TextLabel | 200 × 40 | No background, text "Label", TextSize 3 |
+| TextButton | 180 × 44 | Blue, text "Button", TextSize 3 |
+| TextBox | 220 × 40 | Light, blue border, hint "Type here...", TextSize 2 |
+| ImageLabel | 120 × 120 | No picture, white tint |
+
+Set `Position` and `Size` (or the % versions) right after `new()` to place it.
+
 ## Properties
 
 | Property | Panel | File key | Type | Classes | Description |
@@ -65,6 +79,7 @@ The final value is *percentage of the parent + pixels*. So the layout adapts to 
 | `MousePassThrough` | MOUSE PASSES THROUGH | `mousepass` | boolean | all | The mouse ignores it and reaches what is below (for something you drag) |
 | `Text` | TEXT | `text` | text | TextLabel, TextButton, TextBox | Long text wraps onto more lines. `\n` starts a new line. |
 | `TextColor` | TEXT C | `textcolor` | color | text elements | |
+| `TextTransparency` | SEE-THROUGH | `texttransparency` | number | text elements | 0 = solid text (default), 1 = invisible. Fade text in and out with it. |
 | `TextSize` | SIZE (Text section) | `textsize` | number | text elements | A line is 9 × TextSize pixels tall. Pixel font: whole numbers 1–16 (2 = small, 3 = normal, 5 = big). Other fonts: 0.5–16 in steps of 0.1. |
 | `Font` | FONT | `font` | text | text elements | `"Pixel"` (default), `"Sans"`, `"Bold"`, `"Mono"`, `"Title"` (file: 0–4). See [Fonts](#fonts). |
 | `TextAlign` | ALIGN | `align` | text | text elements | `"Left"`, `"Center"`, `"Right"` (file: 0, 1, 2) |

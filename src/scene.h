@@ -147,6 +147,7 @@ struct Entity {
     float       bgAlpha = 1.0f;       // 0 = invisible background
     std::string text;
     vec3        textColor{1, 1, 1};
+    float       textTransparency = 0; // 0 = solid text, 1 = invisible
     float       textSize = 2;         // a line of text is 9 * TextSize pixels tall (the pixel font: one font pixel = TextSize pixels)
     int         align = 1;            // 0 left, 1 center, 2 right
     float       border = 0;           // border width in pixels

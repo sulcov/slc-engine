@@ -71,7 +71,7 @@ public:
     // Runs SLC code once against the scene (a "command bar"). Output lines are added to `out`.
     bool runCommand(const std::string& code, std::vector<std::string>* out = nullptr, std::vector<std::string>* errors = nullptr);
     // Draws the scene from a camera into an off-screen picture (RGB, rows bottom first).
-    bool captureView(const Camera& cam, int w, int h, bool gameLook, std::vector<unsigned char>& rgb);
+    bool captureView(const Camera& cam, int w, int h, bool gameLook, std::vector<unsigned char>& rgb, bool hud = false);
     Camera overviewCamera(float aspect) const;    // looks at everything in Workspace
     Camera playerStartCamera() const;             // what the player sees at the start
     void   checkDiskChanges();                    // reloads the scene if another program changed the file
@@ -85,7 +85,10 @@ public:
     const Camera& playCamera() const { return playCam; }
     Camera& playCameraMut() { return playCam; }
     int  lastDrawn = 0, lastCulled = 0;   // objects drawn and skipped in the last frame
-    const std::string& playMessage() const { return playMsg; }
+    const std::string& playMessage() const { static const std::string none; return playMsgs.empty() ? none : playMsgs.back().text; }
+    // every message shown since the start (the newest last), and how many there were
+    const std::vector<std::string>& messagesShown() const { return messageLog; }
+    int messagesCount() const { return messageCount; }
     bool   gameWon() const { return won; }
     void   markSaved() { savedState = scene.serialize(); committed = savedState; }
     bool   thumbFromOverview = false;             // project pictures frame the whole scene (no editor camera)
@@ -145,6 +148,7 @@ public:
     CodeEditor& codeEditorMut() { return code; }
     struct OutLine { std::string text; bool error; double time; };
     const std::vector<OutLine>& outputLines() const { return output; }
+    unsigned long long outputCount() const { return outputTotal; }   // lines printed since the start (the list keeps the last 500)
     int  runningScripts() const { return scripts.scriptCount(); }
     float explorerFraction() const { return explorerFrac; }
     float propertiesTop() const { return propY; }
@@ -318,8 +322,12 @@ private:
     Camera playCam;
     int   gemsTotal = 0, gemsTaken = 0;
     bool  won = false;
-    float msgTime = 0;
-    std::string playMsg;
+    unsigned long long outputTotal = 0;
+    struct PlayMsg { std::string text; float time; bool won; };
+    std::vector<PlayMsg> playMsgs;
+    std::vector<std::string> messageLog;
+    int messageCount = 0;
+    void showMessage(const std::string& t, float secs, bool win = false);
     bool  flashlight = false;
 
     void layout();

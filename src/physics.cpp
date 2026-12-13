@@ -385,8 +385,10 @@ struct RBody {
     float sleepTime = 0;
     vec3  lastPos, lastRot, lastVel;
     int   signature = 0;     // members: rebuilt when they change
-    int   watchId = 0;       // a member, to notice when something else moved the Model
+    int   watchId = 0;       // a member, to notice when something else moved or turned the Model
     vec3  watchPos;
+    M3    frame0;            // the body frame when it was built
+    M3    modelRot0;         // the Model's Rotation when it was built (Model.Rotation follows the body)
     bool  touched = false;
     // vehicles
     bool  vehicle = false;
@@ -604,6 +606,8 @@ static void buildBody(const Scene& s, const Entity& root, RBody& b) {
     if (root.vehicle && chassis) com = com + R * root.veh.comOffset;
     b.x = com;
     b.q = Quat::from(R);
+    b.frame0 = R;
+    b.modelRot0 = fromEuler(root.rot);
     b.massKg = realMass;
     b.invMass = 1.0f / realMass;
 
@@ -1119,9 +1123,45 @@ void step(Scene& s, float dt, const Body& player) {
         RBody& b = it->second;
         // moved or changed by a script or the editor: start from where it is now
         bool moved = length(e->pos - b.lastPos) > 1e-4f || (e->kind != Kind::Model && length(e->rot - b.lastRot) > 1e-3f);
-        if (e->kind == Kind::Model && b.watchId) {
+        bool teleported = false;
+        if (e->kind == Kind::Model && b.watchId && b.signature == signatureOf(s, *e)) {
+            // a script moved or turned the parts (PivotTo, Rotation, or each part): the body follows them, keeping its shape
             const Entity* wm = s.find(b.watchId);
-            if (wm && length(wm->pos - b.watchPos) > 1e-4f) moved = true, b.signature = 0;   // rebuilt from the parts
+            const Member* mm = nullptr;
+            for (const Member& m : b.members) if (m.id == b.watchId) { mm = &m; break; }
+            if (wm && mm) {
+                M3 R = b.q.matrix();
+                M3 now = fromEuler(wm->rot), expect = R * mm->lR;
+                float diff = 0;
+                for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) diff = std::max(diff, std::fabs(now.m[i][j] - expect.m[i][j]));
+                bool turned = diff > 2e-3f;
+                if (turned || length(wm->pos - b.watchPos) > 1e-4f) {
+                    M3 Rn = turned ? now * mm->lR.T() : R;
+                    b.q = Quat::from(Rn);
+                    b.x = wm->pos - Rn * mm->lp;
+                    if (turned) b.w = vec3();
+                    for (Wheel& w : b.wheels) w.compress = w.lastCompress = 0;
+                    b.asleep = false;
+                    b.sleepTime = 0;
+                    teleported = true;
+                }
+            }
+        }
+        if (!teleported && e->kind == Kind::Model) {
+            // a script set the Velocity of one part: the whole Model gets it
+            M3 R = b.q.matrix();
+            for (const Member& m : b.members) {
+                if (!m.geometry) continue;
+                const Entity* me = s.find(m.id);
+                if (!me || (b.vehicle && isWheelName(me->name))) continue;   // wheels are moved by the suspension
+                vec3 expect = b.v + cross(b.w, R * m.lp);
+                if (length(me->vel - expect) > 1e-3f) {
+                    b.v = me->vel - cross(b.w, R * m.lp);
+                    b.asleep = false;
+                    b.sleepTime = 0;
+                    break;
+                }
+            }
         }
         if (b.signature != signatureOf(s, *e) || (moved && e->kind != Kind::Model)) {
             vec3 v = b.v, w = b.w;
@@ -1132,7 +1172,7 @@ void step(Scene& s, float dt, const Body& player) {
             b.w = w;
             if (veh && b.vehicle && wheels.size() == b.wheels.size()) for (size_t i = 0; i < wheels.size(); ++i) b.wheels[i].spin = wheels[i].spin;
             b.asleep = false;
-        } else if (moved) {   // a Model moved by its pivot
+        } else if (moved && !teleported) {   // a Model moved by its pivot
             b.x += e->pos - b.lastPos;
             b.asleep = false;
         }
@@ -1413,8 +1453,16 @@ void step(Scene& s, float dt, const Body& player) {
         }
         if (root->kind == Kind::Model) {
             root->pos = b.x + R * b.pivotLocal;
+            root->rot = toEuler(R * b.frame0.T() * b.modelRot0);
             b.watchId = 0;
-            for (const Member& m : b.members) if (m.geometry) { b.watchId = m.id; b.watchPos = b.x + R * m.lp; break; }
+            for (const Member& m : b.members) {
+                if (!m.geometry) continue;
+                const Entity* me = s.find(m.id);
+                if (!me || (b.vehicle && isWheelName(me->name))) continue;   // not a wheel: they steer and spin
+                b.watchId = m.id;
+                b.watchPos = b.x + R * m.lp;
+                break;
+            }
         }
         root->vel = b.v;
         root->angVel = b.w;

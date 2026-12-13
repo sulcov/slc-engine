@@ -6,7 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+Fixes and gaps found while building games with the MCP tools. 🔧
+
+### ✨ Added
+- **Turning Models**: `Model.Rotation` turns everything inside around the pivot as one piece, and `obj:PivotTo(position, rotation)` moves and turns in one go. An unfrozen Model or a car keeps its `Rotation` up to date as it moves.
+- `Model.Velocity` for unfrozen Models and cars.
+- `obj.Exists`: `false` once an object is destroyed, and the only property you can read on a destroyed object. Lists of objects can skip the destroyed ones.
+- `try(fn, ...)`: an error inside `fn` doesn't stop the script. It gives `{ok = true, value = ...}` or `{ok = false, error = "..."}`.
+- `math.asin`, `math.acos`, `math.atan` (with one or two values), `math.exp`, `math.log`, `math.pow` and `math.sign`.
+- **TextTransparency** for text in the GUI (Properties, scripts, MCP): fade text in and out.
+- `Script.Source` can be set: the script starts again with the new code from the next frame.
+- `DataSave` works in commands and in the MCP `run_slc` tool.
+- Docs: the starting position and size of new GUI elements, and which way rotations turn (a positive Y turns clockwise seen from above, like a compass).
+
+### 🐛 Fixed
+- **MCP `play_test`** stopped showing script output after a few runs (the Output keeps its last 500 lines, and the count went wrong once it was full).
+- `play_test` now lists **every message** shown, also several in one frame, and its picture shows the **HUD** (GUI, messages, the speedometer) from the camera the player really sees, also the chase camera in a car. It says when the player is driving.
+- **Several messages at once**: `message()` called by several scripts in the same frame showed only the last one. Up to 4 are now shown under each other.
+- **Moving a car while it's driven** (moving its parts, `PivotTo`, `Rotation`) made it fall through the road. The car now follows to the new place and keeps driving.
+- **Setting `Velocity` on one part** of an unfrozen Model didn't move the Model. Now the whole Model gets it.
+- The speedometer covered the key hints at the bottom of the screen.
+- The built-in messages ("You win!", "All collected!"...) are in normal case.
 
 ## [0.20.0] - 2026-12-13
 

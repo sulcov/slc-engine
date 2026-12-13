@@ -329,8 +329,14 @@ bool Editor::runCommand(const std::string& code, std::vector<std::string>* out, 
     };
     ctx.respawn = []() {};
     ctx.mouseFree = &scriptMouseFree;
+    // DataSave works in commands too (the same file as the game's)
+    if (hasProject || !fileName.empty()) {
+        if (!dataSave.isOpen() || dataSave.path() != DataSave::fileFor(gameName())) dataSave.open(gameName());
+        ctx.dataSave = &dataSave;
+    }
     rt.attach(ctx);
     bool ok = rt.runCommand(code);
+    if (ctx.dataSave) dataSave.flush();
     // the command bar doesn't play sounds: stop anything it started
     for (Entity& e : scene.entities)
         if (e.voice) sounds::stop(e);
@@ -382,7 +388,7 @@ Camera Editor::playerStartCamera() const {
     return cam;
 }
 
-bool Editor::captureView(const Camera& cam, int w, int h, bool gameLook, std::vector<unsigned char>& rgb) {
+bool Editor::captureView(const Camera& cam, int w, int h, bool gameLook, std::vector<unsigned char>& rgb, bool hud) {
     if (w < 16 || h < 16 || w > 4096 || h > 4096) return false;
     GLuint fbo = 0, col = 0, dep = 0;
     glGenFramebuffers(1, &fbo);
@@ -409,9 +415,13 @@ bool Editor::captureView(const Camera& cam, int w, int h, bool gameLook, std::ve
         renderer.clear(w, h, theme::bgDark);
         drawScene(cam, light, !gameLook);
         plat::Input none;
-        ui.begin(renderer, none, w, h);
-        drawGui(false);
-        ui.end();
+        if (hud && playing) {
+            drawPlayHud(none);   // GUI, messages, speedometer, crosshair: what the player sees
+        } else {
+            ui.begin(renderer, none, w, h);
+            drawGui(false);
+            ui.end();
+        }
         glFinish();
         renderer.readPixels(0, 0, w, h, h, rgb);
         winW = sw; winH = sh; vx = svx; vy = svy; vw = svw; vh = svh;
@@ -3132,6 +3142,9 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
             cycle("ALIGN", "align", al[e.align], dir);
             if (dir) e.align = (e.align + 3 + dir) % 3;
             colorEditorAs(e.textColor, "TEXT C", "tc");
+            rowLabel("See-through");
+            if (ui.dragFloat("ttr", fx, y, fw, rh, e.textTransparency, 0.005f, 2)) e.textTransparency = clampf(e.textTransparency, 0, 1);
+            y += rh + p;
         }
         if (e.kind == Kind::TextBox)
             y += wrapText(ui, x, y, iw, "THE PLAYER CLICKS IT AND TYPES. SCRIPTS: box.Submitted:Connect(function(text) ... end)", theme::dim) + p;
@@ -3502,6 +3515,7 @@ void Editor::closeScript() {
 
 void Editor::addOutput(const std::string& t, bool error) {
     output.push_back({t, error, clock});
+    ++outputTotal;
     if (output.size() > 500) output.erase(output.begin());
     outputFollow = true;
     // a runtime error in the open script: mark the line
@@ -3645,8 +3659,7 @@ void Editor::startPlay(bool here) {
     playing = true;
     gemsTotal = gemsTaken = 0;
     won = false;
-    playMsg.clear();
-    msgTime = 0;
+    playMsgs.clear();
     for (Entity& e : scene.entities) {
         e.basePos = e.pos;
         e.baseRotY = e.rot.y;
@@ -3697,7 +3710,7 @@ void Editor::startPlay(bool here) {
     ctx.scene = &scene;
     ctx.player = &player;
     ctx.lookDir = &lookDir;
-    ctx.message = [this](const std::string& t, float secs) { playMsg = t; msgTime = secs; won = false; };
+    ctx.message = [this](const std::string& t, float secs) { showMessage(t, secs); };
     ctx.output = [this](const std::string& t, bool err) { addOutput(t, err); };
     ctx.respawn = [this]() { respawn(); };
     ctx.mouseFree = &scriptMouseFree;
@@ -4115,22 +4128,19 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
             if (length(e.pos - center) < 0.95f + r) {
                 e.collected = true;
                 ++gemsTaken;
-                if (gemsTaken == gemsTotal) { playMsg = "ALL COLLECTED!"; msgTime = 3; }
+                if (gemsTaken == gemsTotal) showMessage("All collected!", 3);
             }
         } else if (e.behavior == Behavior::Lava && e.bounds().overlaps(grow)) {
             respawn();
-            playMsg = "OUCH! TRY AGAIN";
-            msgTime = 2;
+            showMessage("Ouch! Try again", 2);
         } else if (e.behavior == Behavior::Goal && !won && e.bounds().overlaps(grow)) {
             won = true;
-            playMsg = "YOU WIN!";
-            msgTime = 1e9f;
+            showMessage("You win!", 1e9f, true);
         }
     }
     if (player.pos.y < -40.0f) {
         respawn();
-        playMsg = "YOU FELL OFF THE MAP";
-        msgTime = 2;
+        showMessage("You fell off the map", 2);
     }
 
     // scripts: Touched events for parts the player just started touching, then timers and game.Update
@@ -4162,7 +4172,20 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     std::vector<int> ended;
     sounds::update(scene, viewCam.pos, viewCam.right(), ended);
     for (int id : ended) scripts.soundEnded(id);
-    if (msgTime > 0) msgTime -= dt;
+    for (PlayMsg& m : playMsgs) m.time -= dt;
+    playMsgs.erase(std::remove_if(playMsgs.begin(), playMsgs.end(), [](const PlayMsg& m) { return m.time <= 0; }), playMsgs.end());
+}
+
+// a big message in the middle of the screen; several at once are shown under each other
+void Editor::showMessage(const std::string& t, float secs, bool win) {
+    if (t.empty()) return;
+    for (PlayMsg& m : playMsgs)
+        if (m.text == t) { m.time = secs; m.won = win; return; }
+    playMsgs.push_back({t, secs, win});
+    if (playMsgs.size() > 4) playMsgs.erase(playMsgs.begin());
+    ++messageCount;
+    messageLog.push_back(t);
+    if (messageLog.size() > 50) messageLog.erase(messageLog.begin());
 }
 
 void Editor::drawPlayHud(const plat::Input& in) {
@@ -4208,7 +4231,7 @@ void Editor::drawPlayHud(const plat::Input& in) {
             char sp[16], gr[16];
             std::snprintf(sp, sizeof(sp), "%d", (int)std::round(std::fabs(st.speed)));
             std::snprintf(gr, sizeof(gr), "%s", st.gear < 0 ? "R" : std::to_string(st.gear).c_str());
-            float bw = 70 * s, bh = 36 * s, bx = winW - bw - 10 * s, by = winH - bh - 10 * s;
+            float bw = 70 * s, bh = 36 * s, bx = winW - bw - 10 * s, by = winH - bh - 22 * s;   // above the key hints
             ui.rect(bx, by, bw, bh, {0, 0, 0}, 0.5f);
             renderer.text2D(bx + 6 * s, by + 5 * s, s * 2.6f, sp, {1, 1, 1});
             ui.label(bx + 8 * s + Renderer::textWidth(sp, s * 2.6f), by + 14 * s, "km/h", {0.8f, 0.8f, 0.85f});
@@ -4273,11 +4296,14 @@ void Editor::drawPlayHud(const plat::Input& in) {
             ++shown;
         }
     }
-    if (msgTime > 0 && !playMsg.empty()) {
-        float big = s * 3;
-        float a = clampf(msgTime, 0, 1);
-        vec3 col = won ? vec3(1.0f, 0.85f, 0.25f) : vec3(1, 1, 1);
-        ui.label((winW - Renderer::textWidth(playMsg.c_str(), big)) * 0.5f, winH * 0.25f, playMsg.c_str(), col * a, big);
+    {
+        float big = s * 3, my = winH * 0.25f;
+        for (const PlayMsg& m : playMsgs) {
+            float a = clampf(m.time, 0, 1);
+            vec3 col = m.won ? vec3(1.0f, 0.85f, 0.25f) : vec3(1, 1, 1);
+            ui.label((winW - Renderer::textWidth(m.text.c_str(), big)) * 0.5f, my, m.text.c_str(), col * a, big);
+            my += 7 * big + 8 * s;
+        }
     }
     if (showPerf) drawPerf(vx + 8 * s, vy + 30 * s);
     ui.end();

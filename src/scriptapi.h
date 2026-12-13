@@ -145,6 +145,8 @@ private:
 
     void installGlobals(slc::Interp& in, int scriptId);
     Entity* entity(slc::Interp& in, int id, int line);
+    void rotateGroup(slc::Interp& in, int id, const vec3& rot, int line);
+    std::vector<int> pendingReload;
     void checkAlive(slc::Interp& in, int id, int line);
     slc::Value childByName(int parent, const std::string& name, bool recursive);
     slc::Value lightingProp(const std::string& name, bool& found);

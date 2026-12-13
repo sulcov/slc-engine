@@ -276,10 +276,11 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 | Function | Does |
 |---|---|
 | `print(...)` | Writes values to the Output window |
-| `message(text, seconds)` | Shows big text in the middle of the screen (default 3 s) |
+| `message(text, seconds)` | Shows big text in the middle of the screen (default 3 s). Several messages at once are shown under each other (up to 4); the same text again only shows it longer. |
 | `tostring(v)`, `tonumber(text)` | Convert. `tonumber` returns `nil` if the text isn't a number. |
 | `type(v)` | `"nil"`, `"boolean"`, `"number"`, `"string"`, `"list"`, `"map"`, `"function"`, `"object"`, `"vector"`, `"color"`, `"event"` |
 | `error(text)` | Stops with an error |
+| `try(fn, ...)` | Calls `fn` (with the other values); an error inside doesn't stop the script. Gives `{ok = true, value = what fn returned}` or `{ok = false, error = "line 5: ..."}`. An endless loop still stops the script. |
 | `time()` | Seconds since play started |
 | `after(seconds, fn)` | Calls `fn` once, later. Returns a timer. |
 | `every(seconds, fn)` | Calls `fn` repeatedly. Returns a timer. |
@@ -290,7 +291,7 @@ To call a method directly on a literal, wrap it in parentheses: `("a,b"):split("
 
 ### math
 
-`math.floor`, `math.ceil`, `math.round`, `math.abs`, `math.sqrt`, `math.sin`, `math.cos`, `math.tan`, `math.atan2(y, x)`, `math.rad`, `math.deg`, `math.min(...)`, `math.max(...)`, `math.clamp(x, min, max)`, `math.pi`, `math.huge`.
+`math.floor`, `math.ceil`, `math.round`, `math.abs`, `math.sqrt`, `math.sin`, `math.cos`, `math.tan`, `math.asin`, `math.acos`, `math.atan(x)` (or `math.atan(y, x)`), `math.atan2(y, x)`, `math.exp`, `math.log(x)` (or `math.log(x, base)`), `math.pow(x, y)`, `math.sign`, `math.rad`, `math.deg`, `math.min(...)`, `math.max(...)`, `math.clamp(x, min, max)`, `math.pi`, `math.huge`. Angles are in radians: `math.deg(math.acos(0.5))` is 60.
 
 `math.random()` gives a decimal from 0 to 1. `math.random(n)` gives a whole number from 1 to `n`. `math.random(a, b)` gives a whole number from `a` to `b`.
 
@@ -378,6 +379,7 @@ if door then door.Visible = false end
 | `obj:Destroy()` | Removes the object with everything inside |
 | `obj:GetPivot()` | Its position (for a Model: the center of everything inside) |
 | `obj:PivotTo(vector)` | Moves it (a Model moves all its children) |
+| `obj:PivotTo(position, rotation)` | Moves and turns it. A Model turns everything inside around its pivot (see `Rotation` under Model). |
 | `part:LookAt(vector)` | Turns a part around Y to face a point |
 
 Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChildren`, `GetDescendants` and `IsA`.
@@ -389,6 +391,7 @@ Services (`Workspace`, `GameStorage`, `Lighting`) have `FindFirstChild`, `GetChi
 | `Name` | text | Readable and writable |
 | `Parent` | object / `nil` | Setting it moves the object. `nil` takes it out of the tree. |
 | `ClassName` | text | `"Part"`, `"MeshPart"`, `"Light"`, `"Model"`, `"Folder"`, `"Script"`, `"Sound"`, `"Frame"`, `"TextLabel"`, `"TextButton"`, `"ImageLabel"`, `"Effect"`, `"Workspace"`, … Read-only. |
+| `Exists` | boolean | `false` once the object is destroyed. The only property you can read on a destroyed object. |
 
 Moving objects between **GameStorage** and **Workspace** is how you spawn and hide things:
 
@@ -487,6 +490,8 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 | Property | |
 |---|---|
 | `Pivot` | Center of everything inside. Setting it moves all children (same as `:PivotTo`). |
+| `Rotation` | Model only. Its rotation in degrees (0, 0, 0 when it was made). Setting it turns everything inside around the pivot, as one piece. An unfrozen Model or a car keeps it up to date as it moves. |
+| `Velocity` | Model only. The speed of an unfrozen Model or a car (m/s). Setting it launches the whole Model. Setting `Velocity` on one part of an unfrozen Model does the same. |
 | `Frozen` | Model only. `false` = the whole Model is one rigid body. See [Physics](physics.md#models-are-one-body). |
 | `IsVehicle` | Model only. A car the player can drive. Vehicles have many more properties, methods and events: see [Vehicles](vehicles.md#scripts). |
 
@@ -496,7 +501,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 |---|---|
 | `Enabled` | Turning it off doesn't stop a script that is already running |
 | `Module` | A module doesn't run by itself; `require(it)` runs it once and gives back what it returns |
-| `Source` | The code, read-only |
+| `Source` | The code. Setting it in a game starts the script again with the new code, from the next frame. |
 
 ### Workspace
 
@@ -674,7 +679,7 @@ Common messages:
 | `'Foo' is not a property or child of Platform (Part)` | Misspelled property, or no child with that name |
 | `use '..' to join text` | `"a" + 1` should be `"a" .. 1` |
 | `expected 'end' to close 'if' at line 3` | A missing `end` |
-| `this object was destroyed` | The object was `:Destroy()`ed earlier |
+| `this object was destroyed` | The object was `:Destroy()`ed earlier. `obj.Exists` tells whether it is still there (it never gives this error), so a list of objects can skip the destroyed ones: `if obj.Exists then ... end`. |
 
 ---
 

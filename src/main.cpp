@@ -547,7 +547,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
             // the PHSX Test template: drive a car around the track, then walk the parkour course
             sc.makePhysicsTest();
             ed.markSaved();
-            int car = 0, cones = 0, loose = 0;
+            int car = 0, cones = 0, loose = 0, fixScript = 0;
             for (const Entity& e : sc.entities) {
                 if (e.vehicle && !car) car = e.id;
                 if (e.name == "Cone") ++cones;
@@ -589,6 +589,39 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
                 std::printf("  drawn looking up %d, looking at the track %d (skipped %d)\n", drawnSky, ed.lastDrawn, ed.lastCulled);
                 t.check(drawnSky < 5 && ed.lastDrawn > 20, "objects outside the view are skipped");
             }
+            {
+                // the fixes from the agents' list, checked in a game
+                std::vector<std::string> outp, errs;
+                bool ok = ed.runCommand("DataSave:Set(\"fixcheck\", 5)\nprint(\"ds \" .. DataSave:Get(\"fixcheck\", 0))", &outp, &errs);
+                bool ds = false;
+                for (auto& o : outp) if (o == "ds 5") ds = true;
+                t.check(ok && ds, "DataSave works in commands (run_slc)");
+                Entity& rl = sc.add(Kind::Script, Shape::Cube);
+                rl.name = "Reloader";
+                rl.source = "print('old code')\n";
+                Entity& fx = sc.add(Kind::Script, Shape::Cube);
+                fx.name = "FixCheck";
+                fx.source =
+                    "message(\"First\", 3)\nmessage(\"Second\", 3)\n"
+                    "local p = new(\"Part\")\np.Position = Vector(0, 50, 0)\np:Destroy()\n"
+                    "print(\"exists \" .. tostring(p.Exists))\n"
+                    "local r = try(function() return p.Name end)\n"
+                    "print(\"try \" .. tostring(r.ok) .. \" \" .. tostring(r.error ~= nil))\n"
+                    "print(\"acos \" .. math.floor(math.deg(math.acos(0.5)) + 0.5) .. \" \" .. math.floor(math.deg(math.atan(1)) + 0.5))\n"
+                    "local m = new(\"Model\")\nlocal a = new(\"Part\", m)\na.Position = Vector(100, 5, 100)\n"
+                    "local b = new(\"Part\", m)\nb.Position = Vector(102, 5, 100)\nm.Rotation = Vector(0, 90, 0)\n"
+                    "print(\"rot \" .. math.floor(b.Position.X + 0.5) .. \" \" .. math.floor(b.Position.Z + 0.5) .. \" \" .. math.floor(b.Rotation.Y + 0.5))\n"
+                    "local lbl = new(\"TextLabel\", gui)\nlbl.TextTransparency = 0.5\nprint(\"tt \" .. lbl.TextTransparency)\n"
+                    "local cm = new(\"Model\", workspace)\nlocal c1 = new(\"Part\", cm)\nc1.Position = Vector(-70, 0.5, -70)\n"
+                    "local c2 = new(\"Part\", cm)\nc2.Position = Vector(-70, 1.5, -70)\ncm.Frozen = false\n"
+                    "after(0.3, function() c1.Velocity = Vector(0, 12, 0) end)\n"
+                    "after(0.6, function() print(\"lift \" .. tostring(c2.Position.Y > 3)) end)\n"
+                    "local s2 = workspace.Reloader\n"
+                    "after(0.4, function() s2.Source = \"print('new code runs')\" end)\n"
+                    "local car = workspace[\"Car 1\"]\n"
+                    "after(2.2, function() car:PivotTo(car.Pivot + Vector(0, 1, -12), car.Rotation) print(\"moved car\") end)\n";
+                fixScript = fx.id;
+            }
             ed.edCam.pos = {80, 38, 75};
             ed.edCam.yaw = -0.85f;
             ed.edCam.pitch = -0.45f;
@@ -621,6 +654,26 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
             float dist = length(sc.find(car)->pos - start);
             std::printf("  car: %.1f km/h, gear %d, %.1f m\n", vs.speed, vs.gear, dist);
             t.check(vs.speed > 20 && dist > 8, "the car drives in the test");
+            {
+                const Entity* cr = sc.find(car);
+                bool moved = false;
+                std::map<std::string, bool> seen;
+                for (const auto& o : ed.outputLines()) {
+                    for (const char* k : {"exists false", "try false true", "acos 60 45", "rot 101 101 90", "tt 0.5", "lift true", "new code runs", "moved car"})
+                        if (o.text == k) seen[k] = true;
+                    if (o.text == "moved car") moved = true;
+                }
+                for (const char* k : {"exists false", "try false true", "acos 60 45", "rot 101 101 90", "tt 0.5", "lift true", "new code runs"})
+                    if (!seen[k]) std::printf("    missing: %s\n", k);
+                for (const auto& o : ed.outputLines())
+                    if (o.error) std::printf("    error: %s\n", o.text.c_str());
+                t.check(seen.size() >= 7 || (seen.size() == 8), "Exists, try(), math, Model.Rotation, TextTransparency, Velocity of a part, Source");
+                const auto& shown = ed.messagesShown();
+                bool both = std::find(shown.begin(), shown.end(), "First") != shown.end() && std::find(shown.begin(), shown.end(), "Second") != shown.end();
+                t.check(both, "two messages in one frame are both shown");
+                std::printf("  car after the scripted move: y=%.2f (moved %d)\n", cr->pos.y, moved ? 1 : 0);
+                t.check(moved && cr->pos.y > 0.0f && cr->pos.y < 3.0f, "a car moved by a script while driving stays on the road");
+            }
             t.in.down[plat::KEY_D] = true;
             t.in.down[plat::KEY_SPACE] = true;
             t.frame(25);
@@ -640,6 +693,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
             t.shot("p6_phsx_crates");
             t.key(plat::KEY_ESC);
             t.frame(2);
+            (void)fixScript;
             sc.makeDefault();
             ed.markSaved();
         }

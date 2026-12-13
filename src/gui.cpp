@@ -223,7 +223,8 @@ void draw(Renderer& r, const Scene& s, const Layout& l, const DrawState& st) {
                 float w = Renderer::textWidthFont(ln.c_str(), size, e->font);
                 float x = e->align == 0 ? g.x + pad : e->align == 2 ? g.x + g.w - pad - w : g.x + (g.w - w) * 0.5f;
                 if (e->kind == Kind::TextBox && w > g.w - 2 * pad) x = g.x + g.w - pad - w;   // long text: show its end
-                if (!ln.empty()) r.textFont2D(std::floor(x + 0.5f), std::floor(y + 0.5f), size, ln.c_str(), col, e->font);
+                if (!ln.empty() && e->textTransparency < 1.0f)
+                    r.textFont2D(std::floor(x + 0.5f), std::floor(y + 0.5f), size, ln.c_str(), col, e->font, 1.0f - e->textTransparency);
                 caretX = placeholder ? x : x + w;
                 if (placeholder && e->align == 1) caretX = g.x + g.w * 0.5f;
                 y += lineH;

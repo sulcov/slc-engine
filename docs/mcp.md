@@ -73,10 +73,10 @@ These are the tools Claude sees (you don't need to call them yourself):
 | `get_scene` | The scene tree with ids, names and the main properties |
 | `get_object` | Every property of one object, and a Script's code |
 | `add_object`, `set_properties`, `delete_object`, `clone_object` | Building. Property names are the same as in SLC scripts: `Position`, `Size`, `Color`, `Frozen`, `Text`, … Lighting and Workspace are changed with `set_properties` too. |
-| `run_slc` | Runs SLC code once, like a command bar: good for building many things with a loop. If it fails, the scene stays as it was. |
+| `run_slc` | Runs SLC code once, like a command bar: good for building many things with a loop. If it fails, the scene stays as it was. `DataSave` works here too (the game's own save file). |
 | `check_slc` | Checks code for syntax errors |
 | `screenshot` | A picture of the scene: an overview, the player's view, or any camera position. GUI elements are drawn on top. |
-| `play_test` | Plays the game for a few seconds (optionally holding keys and clicking buttons) and reports script output, errors, messages, sounds and where the player ended up, with a picture of what the player sees |
+| `play_test` | Plays the game for a few seconds (optionally holding keys and clicking buttons) and reports script output, errors, every message shown, sounds and where the player ended up, with a picture of what the player sees: the HUD included (GUI, messages, the speedometer in a car) |
 | `undo` | Takes back the last change |
 | `list_assets`, `import_asset` | The models, images and sounds in `assets`, and copying new files in |
 

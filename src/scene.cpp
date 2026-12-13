@@ -922,6 +922,7 @@ std::string Scene::serialize() const {
         o << "parent " << e.parent << "\n";
         o << "name " << e.name << "\n";
         if (e.isGroup()) {
+            if (e.kind == Kind::Model && (e.rot.x != 0 || e.rot.y != 0 || e.rot.z != 0)) putVec(o, "rot", e.rot);
             if (!e.frozen) o << "frozen 0\n";
             if (e.vehicle) {
                 const Entity::VehicleCfg& v = e.veh;
@@ -991,6 +992,7 @@ std::string Scene::serialize() const {
             if (e.hasText()) {
                 o << "text " << e.text << "\n";
                 putVec(o, "textcolor", e.textColor);
+                if (e.textTransparency > 0) o << "texttransparency " << e.textTransparency << "\n";
                 o << "textsize " << e.textSize << "\n";
                 o << "align " << e.align << "\n";
                 if (e.font) o << "font " << e.font << "\n";
@@ -1196,6 +1198,7 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "bordercolor") cur.borderColor = readVec(r);
         else if (key == "text") cur.text = rest;
         else if (key == "textcolor") cur.textColor = readVec(r);
+        else if (key == "texttransparency") cur.textTransparency = clampf((float)std::atof(r), 0, 1);
         else if (key == "textsize") cur.textSize = std::max(0.5f, std::min(16.0f, (float)std::atof(r)));
         else if (key == "font") cur.font = std::max(0, std::min(4, std::atoi(r)));
         else if (key == "zindex") cur.zindex = std::atoi(r);
@@ -1551,7 +1554,7 @@ unsigned long long Scene::fingerprint() const {
         if (e.vehicle) h.bytes(&e.veh, sizeof e.veh);
         if (e.kind == Kind::Sound) { h.str(e.audio); h.f(e.volume); h.f(e.pitch); h.b(e.looped); h.b(e.autoplay); }
         if (e.isGui()) {
-            h.ud(e.gpos); h.ud(e.gsize); h.v3(e.anchor); h.f(e.bgAlpha); h.str(e.text); h.v3(e.textColor); h.f(e.textSize);
+            h.ud(e.gpos); h.ud(e.gsize); h.v3(e.anchor); h.f(e.bgAlpha); h.str(e.text); h.v3(e.textColor); h.f(e.textTransparency); h.f(e.textSize);
             h.i(e.align); h.f(e.border); h.v3(e.borderColor); h.i(e.font); h.i(e.zindex); h.f(e.grot); h.b(e.clipChildren);
             h.b(e.scrollable); h.f(e.scrollY); h.b(e.mousePass); h.str(e.placeholder); h.b(e.numbersOnly);
         }

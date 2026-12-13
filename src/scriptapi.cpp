@@ -249,6 +249,15 @@ Value ScriptRuntime::require(Interp& in, int id, int line) {
 void ScriptRuntime::update(float dt) {
     if (!active) return;
     time += dt;
+    // scripts whose Source a script changed: start them again with the new code (not while they run)
+    if (!pendingReload.empty()) {
+        std::vector<int> ids;
+        ids.swap(pendingReload);
+        for (int sid : ids) {
+            const Entity* e = ctx.scene->find(sid);
+            if (e && e->kind == Kind::Script && e->visible && !e->module) reloadScript(sid, e->source);
+        }
+    }
     // game.Update handlers (iterate by index: handlers may connect new ones)
     size_t n = conns.size();
     for (size_t i = 0; i < n && i < conns.size(); ++i) {
@@ -448,12 +457,12 @@ void ScriptRuntime::prepareNew(int rootId) {
 
 void ScriptRuntime::checkAlive(Interp& in, int id, int line) {
     if (id == GAME_ID || id == PLAYER_ID || id == CONTROLS_ID || id == DATASAVE_ID || id == MULTI_ID || id == CAMERA_ID || id <= SIGNAL_BASE || isService(id)) return;
-    if (!ctx.scene->find(id)) in.error("this object was destroyed", line);
+    if (!ctx.scene->find(id)) in.error("this object was destroyed (check obj.Exists before using an object that may be gone)", line);
 }
 
 Entity* ScriptRuntime::entity(Interp& in, int id, int line) {
     Entity* e = ctx.scene->find(id);
-    if (!e) in.error("this object was destroyed", line);
+    if (!e) in.error("this object was destroyed (check obj.Exists before using an object that may be gone)", line);
     return e;
 }
 
@@ -623,6 +632,7 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "ClassName") return Value::string("Player");
         in.error("'" + n + "' is not a property of the Player (try Position, Velocity, WalkSpeed, SprintSpeed, JumpPower, OnGround, LookDirection, MouseFree)", line);
     }
+    if (n == "Exists") return Value::boolean(isService(id) || ctx.scene->find(id) != nullptr);   // never an error
     if (n == "ClassName") { checkAlive(in, id, line); return Value::string(className(id)); }
     if (isService(id)) {
         if (n == "Name") return Value::string(serviceName(id));
@@ -748,6 +758,7 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (e.hasText()) {
             if (n == "Text") return Value::string(e.text);
             if (n == "TextColor") return Value::color(e.textColor);
+            if (n == "TextTransparency") return Value::number(e.textTransparency);
             if (n == "TextSize") return Value::number(e.textSize);
             if (n == "TextAlign") return Value::string(e.align == 0 ? "Left" : e.align == 2 ? "Right" : "Center");
             if (n == "Font") { static const char* f[5] = {"Pixel", "Sans", "Bold", "Mono", "Title"}; return Value::string(f[std::max(0, std::min(4, e.font))]); }
@@ -776,6 +787,8 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Module") return Value::boolean(e.module);
     }
     if (e.kind == Kind::Model) {
+        if (n == "Rotation") return Value::vector(e.rot);
+        if (n == "Velocity") return Value::vector(e.vel);
         if (n == "Frozen") return Value::boolean(e.frozen);
         if (n == "IsVehicle") return Value::boolean(e.vehicle);
         if (e.vehicle) {
@@ -971,6 +984,12 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "Shadows") { e.lightShadows = boolean(in, v, n, line); return; }
     }
     if (e.kind == Kind::Script && n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
+    if (e.kind == Kind::Script && n == "Source") {
+        if (v.t != slc::Type::String) in.error("Source must be a string (the script's code)", line);
+        e.source = v.s;
+        if (active && e.live && e.visible && !e.module) pendingReload.push_back(id);   // runs the new code from the next frame
+        return;
+    }
     if (e.kind == Kind::Script && n == "Module") { e.module = boolean(in, v, n, line); return; }
     if (e.kind == Kind::Animation) {
         if (n == "Length") { e.length = std::max(0.05f, (float)num(in, v, n, line)); return; }
@@ -1062,6 +1081,7 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (e.hasText()) {
             if (n == "Text") { e.text = in.toString(v); return; }
             if (n == "TextColor") { e.textColor = color(in, v, n, line); return; }
+            if (n == "TextTransparency") { e.textTransparency = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line))); return; }
             if (n == "TextSize") { e.textSize = std::max(0.5f, std::min(16.0f, (float)num(in, v, n, line))); return; }
             if (n == "Font") {
                 std::string f = text(in, v, n, line);
@@ -1128,7 +1148,52 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         callMethod(in, id, "PivotTo", args, line);
         return;
     }
+    if (e.kind == Kind::Model && n == "Rotation") { rotateGroup(in, id, vector(in, v, n, line), line); return; }
+    if (e.kind == Kind::Model && n == "Velocity") { e.vel = vector(in, v, n, line); e.asleep = false; return; }
     in.error("'" + n + "' can't be set on " + e.name + " (" + classOf(e.kind) + ")", line);
+}
+
+// turns everything in a Model around its pivot, so that the Model's Rotation becomes 'rot' (degrees)
+void ScriptRuntime::rotateGroup(Interp& in, int id, const vec3& rot, int line) {
+    Entity* g = entity(in, id, line);
+    float a[9], b[9];
+    physics::eulerToMatrix(g->rot, a);
+    physics::eulerToMatrix(rot, b);
+    // delta = new * old^T (column-major 3x3)
+    auto at = [](const float* m, int r, int c) { return m[c * 3 + r]; };
+    float d[9];
+    for (int rr = 0; rr < 3; ++rr)
+        for (int cc = 0; cc < 3; ++cc) {
+            float v = 0;
+            for (int k = 0; k < 3; ++k) v += at(b, rr, k) * at(a, cc, k);
+            d[cc * 3 + rr] = v;
+        }
+    auto apply = [&](const vec3& v) {
+        return vec3(at(d, 0, 0) * v.x + at(d, 0, 1) * v.y + at(d, 0, 2) * v.z, at(d, 1, 0) * v.x + at(d, 1, 1) * v.y + at(d, 1, 2) * v.z,
+                    at(d, 2, 0) * v.x + at(d, 2, 1) * v.y + at(d, 2, 2) * v.z);
+    };
+    auto turn = [&](const vec3& r0) {
+        float m[9], o[9];
+        physics::eulerToMatrix(r0, m);
+        for (int rr = 0; rr < 3; ++rr)
+            for (int cc = 0; cc < 3; ++cc) {
+                float v = 0;
+                for (int k = 0; k < 3; ++k) v += at(d, rr, k) * at(m, k, cc);
+                o[cc * 3 + rr] = v;
+            }
+        return physics::matrixToEuler(o);
+    };
+    vec3 pivot = getProp(in, id, "Pivot", line).v;
+    std::vector<int> all;
+    ctx.scene->descendants(id, all);
+    for (int c : all) {
+        Entity* ch = ctx.scene->find(c);
+        if (!ch) continue;
+        if (ch->hasTransform()) { ch->pos = pivot + apply(ch->pos - pivot); ch->basePos = ch->pos; }
+        if (ch->isGeometry() || ch->kind == Kind::Light || ch->kind == Kind::Model) { ch->rot = turn(ch->rot); ch->baseRotY = ch->rot.y; }
+    }
+    g = entity(in, id, line);
+    g->rot = rot;
 }
 
 Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::vector<Value>& a, int line) {
@@ -1336,9 +1401,15 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
     if (e.vehicle && m == "Exit") { if (ctx.exitVehicle && ctx.driving && *ctx.driving == id) ctx.exitVehicle(); return Value(); }
     if (m == "GetPivot") return getProp(in, id, "Pivot", line);
     if (m == "PivotTo") {
-        if (a.empty()) in.error("use: obj:PivotTo(Vector(x, y, z))", line);
+        if (a.empty()) in.error("use: obj:PivotTo(Vector(x, y, z)) or obj:PivotTo(position, rotation)", line);
         vec3 target = vector(in, a[0], "the position", line);
-        if (e.hasTransform()) { e.pos = target; e.basePos = target; return Value(); }
+        if (a.size() > 1 && !a[1].isNil()) {
+            vec3 rot = vector(in, a[1], "the rotation", line);
+            if (e.kind == Kind::Model) rotateGroup(in, id, rot, line);
+            else if (e.isGeometry() || e.kind == Kind::Light) { e.rot = rot; e.baseRotY = rot.y; }
+        }
+        Entity& e2 = *entity(in, id, line);
+        if (e2.hasTransform()) { e2.pos = target; e2.basePos = target; return Value(); }
         vec3 cur = getProp(in, id, "Pivot", line).v;
         vec3 d = target - cur;
         std::vector<int> all;

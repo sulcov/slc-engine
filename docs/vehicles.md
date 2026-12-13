@@ -130,6 +130,16 @@ car.Entered:Connect(function() print("Let's go!") end)
 car.Exited:Connect(function() print("Parked at " .. math.floor(car.Speed) .. " km/h") end)
 ```
 
+## Moving a car with a script
+
+Move or turn a whole car with `car:PivotTo(position)`, `car:PivotTo(position, rotation)` or `car.Rotation`, even while someone drives it: the car keeps its speed and lands where you put it. Moving every part yourself works too, as long as they all move together. `car.Velocity` sets its speed (m/s).
+
+```slc
+-- back to the start line, facing north, standing still
+car:PivotTo(Vector(40, 1, 24), Vector(0, 0, 0))
+car.Velocity = Vector(0, 0, 0)
+```
+
 ## In the save file
 
 A vehicle Model has a `vehicle` line with its handling values after its `frozen` line. See [Scene file format](scene-format.md).
