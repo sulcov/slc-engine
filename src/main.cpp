@@ -2498,8 +2498,13 @@ static int runBench(Editor& ed, const std::string& file, int w, int h) {
     run("play", 60);
     run("play", 120);
     if (const char* shot = std::getenv("SLC_BENCH_SHOT")) {
-        // a picture of the game, to check how it looks
+        // a picture of the game, to check how it looks (with the F3 numbers)
         plat::Input dummy;
+        plat::pollEvents(dummy);
+        in.pressed[plat::KEY_F3] = true;
+        ed.frame(in, 1.0f / 60.0f, w, h);
+        in.pressed[plat::KEY_F3] = false;
+        for (int i = 0; i < 40; ++i) { plat::pollEvents(dummy); ed.frame(in, 1.0f / 60.0f, w, h); plat::swapBuffers(); }
         plat::pollEvents(dummy);
         ed.frame(in, 1.0f / 60.0f, w, h);
         glFinish();
