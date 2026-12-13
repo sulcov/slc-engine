@@ -348,6 +348,7 @@ part.Position = Vector(p.X, 5, p.Z)
 | Method | |
 |---|---|
 | `game:LoadScene(name, startAt)` | Switches to another scene of the project. See [Scenes](game-toolkit.md#switching-scenes). |
+| `game:Quit()` | Closes a built game. In the editor it ends the TEST. See [Building your game](building.md). |
 
 ### Finding objects
 

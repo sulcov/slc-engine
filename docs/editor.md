@@ -54,6 +54,7 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `R` | Scale | Resizes along the object's own axes; hold `Shift` to scale all axes |
 
 - **SETTINGS** (top bar, **SET** on smaller screens) opens the theme settings: see [Settings and themes](settings.md).
+- **BUILD** (top bar, in a project) makes a finished game: see [Building your game](building.md).
 - **SNAP** (top bar) rounds moves to 0.25 m, rotations to 15° and sizes to 0.25 m.
 - With **several objects or a Model** selected, the gizmo sits at the center of the group:
   - Move moves everything together.

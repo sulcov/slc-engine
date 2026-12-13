@@ -758,6 +758,16 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.shot("12_play_walk");
     t.key(plat::KEY_ESC);
     t.check(!ed.playing && ed.scene.entities.size() == beforePlay, "Esc returned to the editor and the scene is intact");
+    {
+        // game:Quit() ends a test (in a built game it closes the program)
+        Entity& q = ed.scene.add(Kind::Script, Shape::Cube);
+        q.source = "game:Quit()";
+        int qid = q.id;
+        t.key(plat::KEY_F5);
+        t.frame(3);
+        t.check(!ed.playing, "game:Quit() ends the test");
+        ed.scene.removeTree(qid);
+    }
 
     std::remove("test_scene.slc");
 
@@ -1821,6 +1831,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         BuildSettings bad = b;
         bad.startScene = "nothing_here";
         t.check(!gamebuild::build(crystalDir, bad).ok, "a missing start scene stops the build with an error");
+        t.check(gamebuild::safeName("My: Game?*") == "My Game" && gamebuild::safeName("...") == "Game", "game names become safe file names");
     }
     ed.addObject(Kind::Part, Shape::Sphere);
     t.frame(3);

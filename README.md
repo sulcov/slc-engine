@@ -26,6 +26,7 @@ The full documentation is in [`docs/`](docs/README.md):
 [Object reference](docs/objects.md) ·
 [Lighting](docs/lighting.md) ·
 [Graphics](docs/graphics.md) ·
+[Building your game](docs/building.md) ·
 [Assets](docs/assets.md) ·
 [Gameplay](docs/gameplay.md) ·
 [Physics](docs/physics.md) ·
@@ -94,6 +95,11 @@ The full documentation is in [`docs/`](docs/README.md):
 - Sky gradient, fog, glowing materials, flashlight
 - Day, sunset, night and fog presets, every value adjustable
 
+### Building
+- **BUILD** makes a standalone game: its own `.exe` name, icon, author, version and description
+- Start scene, window size, fullscreen and whether Esc quits
+- A zip to send, and `--build` to build from the command line
+
 ### Testing
 - **TEST** (`F5`) and **TEST HERE** (`F6`: start where the editor camera is)
 - **Rewind** (`F1`): pause the test and go back in time on a timeline, look around, and keep any moment in the editor
@@ -128,6 +134,10 @@ The full documentation is in [`docs/`](docs/README.md):
 | `Esc` | Back to the editor |
 
 All shortcuts are listed in the [Editor docs](docs/editor.md).
+
+## Building your game
+
+**BUILD** in the editor makes a finished game: `Your Game.exe` with your icon, author and version, its data folder, and a zip to send. See [Building your game](docs/building.md).
 
 ## Running a scene without the editor
 

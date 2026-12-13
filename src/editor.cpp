@@ -4607,32 +4607,39 @@ void Editor::drawBuild() {
     ui.label(fx, cy + (rh - ui.textH()) * 0.5f, platform, theme::text);
     next();
 
-    // the result of the last build
-    float by = y + h - rh - 30 * s;
+    // the result of the last build, above the buttons
+    float bw = 70 * s, bh = rh + 2 * s, byy = y + h - bh - 6 * s;
+    float by = byy - 30 * s;
+    auto fit = [&](std::string t, float size) {
+        while (t.size() > 4 && ui.textW(t.c_str()) * size > cw) t = "..." + t.substr(4);
+        return t;
+    };
     if (buildDone) {
         if (lastBuild.ok) {
             char sz[64];
             std::snprintf(sz, sizeof(sz), "%d FILES, %.1f MB", lastBuild.files, lastBuild.bytes / 1048576.0);
             ui.label(cx, by, (std::string("BUILT: ") + sz).c_str(), theme::play);
-            std::string where = lastBuild.folder;
-            float maxW = cw;
-            while (where.size() > 4 && ui.textW(where.c_str()) * 0.75f > maxW) where = "..." + where.substr(4);
-            ui.label(cx, by + 10 * s, where.c_str(), theme::dim, s * 0.75f);
-            if (!lastBuild.notes.empty()) ui.label(cx, by + 18 * s, lastBuild.notes[0].c_str(), theme::dim, s * 0.75f);
+            ui.label(cx, by + 10 * s, fit(lastBuild.folder, 0.75f).c_str(), theme::dim, s * 0.75f);
+            if (!lastBuild.notes.empty()) {
+                std::string n = lastBuild.notes[0];
+                while (n.size() > 4 && ui.textW(n.c_str()) * 0.75f > cw) n = n.substr(0, n.size() - 4) + "...";
+                ui.label(cx, by + 18 * s, n.c_str(), theme::dim, s * 0.75f);
+            }
         } else {
             ui.label(cx, by, "BUILD FAILED", theme::danger);
-            ui.label(cx, by + 10 * s, lastBuild.error.c_str(), theme::danger, s * 0.75f);
+            ui.label(cx, by + 10 * s, fit(lastBuild.error, 0.75f).c_str(), theme::danger, s * 0.75f);
         }
     } else {
         ui.label(cx, by, "THE GAME RUNS WITHOUT THE EDITOR. SEND THE FOLDER OR THE ZIP.", theme::dim, s * 0.75f);
         ui.label(cx, by + 9 * s, "SETTINGS AND SAVES GO TO APPDATA / AUTHOR / GAME NAME.", theme::dim, s * 0.75f);
     }
-    float bw = 70 * s, bh = rh + 2 * s, byy = y + h - bh - 6 * s;
     if (ui.button("build_go", x + w - bw - 8 * s, byy, bw, bh, "BUILD", true, &theme::play)) buildGameNow();
     if (buildDone && lastBuild.ok && ui.button("build_open", x + w - 2 * bw - 12 * s, byy, bw, bh, "OPEN FOLDER"))
         plat::openInShell(lastBuild.folder);
+#if defined(_WIN32)
     if (buildDone && lastBuild.ok && ui.button("build_run", x + w - 3 * bw - 16 * s, byy, bw, bh, "PLAY IT"))
         plat::restartWith(lastBuild.exe);
+#endif
     if (close) {
         gamebuild::save(project.folder, buildCfg);
         showBuild = false;

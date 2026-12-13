@@ -43,6 +43,8 @@ Each game has one small file in your settings folder, named after the project:
 | Windows | `%APPDATA%\SLC Engine\saves\<project>.json` |
 | Linux | `~/.config/slc-engine/saves/<project>.json` |
 
+A built game keeps its saves in its own folder instead: see [Building your game](building.md#how-the-built-game-behaves).
+
 It is written about once a second while something changes, and when the game stops.
 
 **Playing in the editor uses the same save as the game**, so you can test that things are remembered. Select **Workspace** in the Explorer to see what is saved; **CLEAR SAVED DATA** starts from zero.

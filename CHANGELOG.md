@@ -8,6 +8,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.17.0] - 2026-12-13
+
+Build your game: a finished program with its own name, icon and author, ready to send. 📦
+
+### ✨ Added
+- **BUILD** in the top bar opens the build window:
+  - **game name, author, version and description**, shown in the program's details on Windows (Properties > Details);
+  - an **icon** from your assets, used for the `.exe`, the window and the taskbar;
+  - **start scene, window size, fullscreen** and **Esc quits**;
+  - the output folder and **a zip to send**;
+  - **OPEN FOLDER** and **PLAY IT** after the build.
+- A build is `<Name>.exe` with a `<Name>_Data` folder (scenes, assets, `game.json`), like other engines make it.
+- A built game starts straight into the game, keeps its settings and saves in its own folder (`%APPDATA%\<Author>\<Game>`), and doesn't show `print` output or editor keys.
+- `game:Quit()` closes a built game (in the editor it ends the TEST).
+- `SLCEngine.exe --build <project folder>` builds from the command line.
+- SLC Engine has its own icon.
+- New documentation page: [Building your game](docs/building.md).
+
 ## [0.16.0] - 2026-12-13
 
 Light and shadow: soft cascaded sun shadows, lamps and spot lights with shadows, sun rays and bounced light. 🌅
@@ -410,7 +428,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/sulcov/slc-engine/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/sulcov/slc-engine/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/sulcov/slc-engine/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/sulcov/slc-engine/compare/v0.14.1...v0.15.0
