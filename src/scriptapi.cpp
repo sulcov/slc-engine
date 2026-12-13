@@ -527,6 +527,7 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Time") return Value::number(time);
         if (n == "Camera") return Value::object(CAMERA_ID);
         if (n == "SceneName") return Value::string(ctx.sceneName);
+        if (n == "Fullscreen") return Value::boolean(ctx.getFullscreen && ctx.getFullscreen());
         in.error("'" + n + "' is not part of game (try Workspace, Lighting, GameStorage, GUI, Player, Controls, DataSave, Update, Time)", line);
     }
     if (id == CONTROLS_ID) {
@@ -760,7 +761,10 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
 }
 
 void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Value& v, int line) {
-    if (id == GAME_ID) in.error("game can't be changed (" + n + ")", line);
+    if (id == GAME_ID) {
+        if (n == "Fullscreen") { bool b = boolean(in, v, n, line); if (ctx.setFullscreen) ctx.setFullscreen(b); return; }
+        in.error("game." + n + " can't be changed (only Fullscreen can)", line);
+    }
     if (id == CONTROLS_ID) {
         if (n == "DefaultKeys") { if (ctx.controls) ctx.controls->defaultKeys = boolean(in, v, n, line); return; }
         in.error("Controls." + n + " can't be set (only DefaultKeys can)", line);

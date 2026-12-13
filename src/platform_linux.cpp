@@ -283,6 +283,9 @@ void setMouseLocked(bool locked) {
 bool mouseLocked() { return g_locked; }
 void setTitle(const char* title) { XStoreName(g_dpy, g_win, title); }
 
+bool isFullscreen() { return g_fullscreen; }
+void setFullscreen(bool on) { if (on != g_fullscreen) toggleFullscreen(); }
+
 void toggleFullscreen() {
     Atom state = XInternAtom(g_dpy, "_NET_WM_STATE", False);
     Atom fs = XInternAtom(g_dpy, "_NET_WM_STATE_FULLSCREEN", False);

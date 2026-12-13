@@ -10,6 +10,10 @@ Testing is where you find out whether your game works. SLC Engine has a few tool
 | `F1` | | **Rewind**: pauses the game and lets you go back in time |
 | `F2` | | **Live code**: change scripts while the game keeps running |
 | `Esc` | | Back to the editor |
+| `F11` | | Fullscreen on / off (works in the editor too) |
+| `Tab` (hold) | | Shows the key hints at the bottom again |
+
+The key hints at the bottom (ESC = EDITOR, F1 = REWIND...) show for the first few seconds of a test and then fade out, so they don't cover your game's GUI. Hold `Tab` to see them again. In **SETTINGS** you can turn them off completely (**SHOW TEST HINTS**) and make every test start in fullscreen (**START TESTS IN FULLSCREEN**; the window comes back when the test ends). A game started with `--play` never shows them.
 
 After a test, everything goes back to how it was in the editor, unless you **keep** what the test changed.
 

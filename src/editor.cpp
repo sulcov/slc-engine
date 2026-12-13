@@ -3107,6 +3107,11 @@ void Editor::startPlay(bool here) {
     scriptMouseFree = mouseFree = false;
     guiHover = guiPressed = guiDrag = guiFocus = guiOver = 0;
     guiLeftDown = false;
+    hintClock = 0;
+    if (theme::testFullscreen() && !standalone && !plat::isFullscreen()) {
+        plat::setFullscreen(true);
+        fullForTest = true;
+    }
     camState = CameraState();
     pendingScene.clear();
     sceneSwitched = false;
@@ -3148,6 +3153,11 @@ void Editor::startPlay(bool here) {
     ctx.camera = &camState;
     ctx.loadScene = [this](const std::string& name, const std::string& at) { pendingScene = name; pendingStart = at; };
     ctx.sceneName = playSceneName;
+    ctx.getFullscreen = []() { return plat::isFullscreen(); };
+    ctx.setFullscreen = [this](bool on) {
+        plat::setFullscreen(on);
+        fullForTest = false;   // the game decides now: it stays like this after the test
+    };
     playCtx = ctx;
     scripts.resetShared();
     int n = 0;
@@ -3263,6 +3273,10 @@ void Editor::stopPlay() {
     keepTimer = 20;
     mouseFree = scriptMouseFree = false;
     plat::setMouseLocked(false);
+    if (fullForTest) {   // "start tests in fullscreen": back to the window
+        if (plat::isFullscreen()) plat::setFullscreen(false);
+        fullForTest = false;
+    }
     if (standalone) plat::requestQuit();
 }
 
@@ -3286,6 +3300,7 @@ void Editor::respawn() {
 }
 
 void Editor::playUpdate(const plat::Input& in, float dt) {
+    hintClock += dt;
     if (in.pressed[plat::KEY_ESC]) {
         if (guiFocus) guiFocus = 0;   // stop typing in a TextBox
         else if (liveCode) { liveCode = false; code.focused = false; }
@@ -3565,7 +3580,17 @@ void Editor::drawPlayHud(const plat::Input& in) {
                         ? (standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART   ALT = MOUSE"
                                       : "ESC = EDITOR   F1 = REWIND   F2 = CODE   F = LIGHT   R = RESTART   ALT = MOUSE")
                         : (standalone ? "ESC = QUIT   ALT = MOUSE" : "ESC = EDITOR   F1 = REWIND   F2 = CODE   ALT = MOUSE");
-    ui.label((winW - ui.textW(t)) * 0.5f, winH - 14 * s, t, {1, 1, 1});
+    // the key hints: for the first seconds of a test, and while Tab is held; never in the finished game
+    float hintAlpha = 0;
+    if (!standalone) {
+        if (in.down[plat::KEY_TAB] && guiFocus == 0) hintAlpha = 1;
+        else if (theme::showTestHints()) hintAlpha = clampf(5.0f - hintClock, 0, 1);
+    }
+    if (hintAlpha > 0) {
+        float tw = ui.textW(t);
+        ui.rect((winW - tw) * 0.5f - 6 * s, winH - 17 * s, tw + 12 * s, 13 * s, {0, 0, 0}, 0.4f * hintAlpha);
+        renderer.text2D(std::floor((winW - tw) * 0.5f), winH - 14 * s, s, t, {1, 1, 1}, hintAlpha);
+    }
     // recent script output (fades after a few seconds)
     {
         int shown = 0;

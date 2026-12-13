@@ -53,6 +53,15 @@ Tips:
 
 Your custom colors are kept even when you switch to another theme, so **CUSTOM** brings them back.
 
+## Testing
+
+Under the themes:
+
+| Setting | |
+|---|---|
+| **START TESTS IN FULLSCREEN** | Every TEST switches to fullscreen and back to the window when it ends. `F11` switches any time. |
+| **SHOW TEST HINTS** | The key hints at the bottom of a test (ESC = EDITOR...). They show for the first seconds anyway; off = only while `Tab` is held. |
+
 ## Where settings are saved
 
 In `settings.json` in the engine's settings folder (`%APPDATA%\SLC Engine` on Windows, `~/.config/slc-engine` on Linux, next to `launcher.ini`):
@@ -60,6 +69,9 @@ In `settings.json` in the engine's settings folder (`%APPDATA%\SLC Engine` on Wi
 ```json
 {
   "theme": "LIGHT",
+  "testFullscreen": false,
+  "showTestHints": true,
+  "playerName": "Pepa",
   "customTheme": {
     "BACKGROUND": "#2E1F24",
     "ACCENT": "#FF85FD",
@@ -68,6 +80,6 @@ In `settings.json` in the engine's settings folder (`%APPDATA%\SLC Engine` on Wi
 }
 ```
 
-`theme` is the name of a ready-made theme or `CUSTOM`. Colors are written as `#RRGGBB`. You can edit the file by hand; a color that can't be read keeps its old value. Deleting the file brings back **SLC DARK**.
+`theme` is the name of a ready-made theme or `CUSTOM`; `playerName` is your name in [Multiplayer](multiplayer.md). Colors are written as `#RRGGBB`. You can edit the file by hand; a color that can't be read keeps its old value. Deleting the file brings back **SLC DARK**.
 
 Themes only change the editor and the launcher. Your games look the same whatever theme you use.

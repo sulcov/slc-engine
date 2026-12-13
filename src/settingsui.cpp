@@ -108,6 +108,18 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
         ui.label(x, y, "Tip: keep TEXT far from BACKGROUND, so everything stays easy to read.", theme::dim);
         y += 14 * s;
     }
+    y += 6 * s;
+    ui.label(x, y, "TESTING", theme::accent);
+    y += 12 * s;
+    {
+        bool full = theme::testFullscreen(), hints = theme::showTestHints();
+        if (ui.checkbox("set_testfull", x, y, std::fmin(iw, 260 * s), "START TESTS IN FULLSCREEN", full)) theme::setTestFullscreen(full);
+        y += ui.rowH() + 4 * s;
+        if (ui.checkbox("set_hints", x, y, std::fmin(iw, 260 * s), "SHOW TEST HINTS (ESC = EDITOR...)", hints)) theme::setShowTestHints(hints);
+        y += ui.rowH() + 4 * s;
+        ui.label(x, y, "F11 switches fullscreen any time. The hints show for a few seconds; hold Tab to see them again.", theme::dim);
+        y += 20 * s;
+    }
     ui.clearClip();
     float content = y + scroll - y0;
     scroll = std::max(0.0f, std::min(scroll, std::max(0.0f, content - h + 10 * s)));

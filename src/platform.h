@@ -47,6 +47,8 @@ void   setMouseLocked(bool locked);
 bool   mouseLocked();
 void   setTitle(const char* title);
 void   toggleFullscreen();
+bool   isFullscreen();
+void   setFullscreen(bool on);
 void   setVsync(bool on);
 
 // folders and the shell

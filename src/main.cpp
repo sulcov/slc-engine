@@ -1515,6 +1515,51 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.frame(2);
     }
 
+    // ---------------- 0.14.1: fullscreen, test hints
+    std::printf("fullscreen\n");
+    {
+        ed.scene.makeDefault();
+        ed.markSaved();
+        t.check(!plat::isFullscreen() && !theme::testFullscreen() && theme::showTestHints(), "windowed, hints on by default");
+        theme::setTestFullscreen(true);
+        t.key(plat::KEY_F5);
+        t.frame(2);
+        t.check(ed.playing && plat::isFullscreen(), "START TESTS IN FULLSCREEN");
+        t.key(plat::KEY_ESC);
+        t.frame(2);
+        t.check(!ed.playing && !plat::isFullscreen(), "...and back to the window afterwards");
+        theme::setTestFullscreen(false);
+        Entity& sc = ed.scene.add(Kind::Script, Shape::Cube, WORKSPACE);
+        sc.source = "print(\"full before \" .. tostring(game.Fullscreen))\ngame.Fullscreen = true\nprint(\"full after \" .. tostring(game.Fullscreen))\n";
+        t.key(plat::KEY_F5);
+        t.frame(2);
+        bool before = false, after = false;
+        for (const auto& o : ed.outputLines()) {
+            if (o.text.find("full before false") != std::string::npos) before = true;
+            if (o.text.find("full after true") != std::string::npos) after = true;
+        }
+        t.check(before && after && plat::isFullscreen(), "game.Fullscreen from a script");
+        t.key(plat::KEY_ESC);
+        t.frame(2);
+        t.check(plat::isFullscreen(), "a fullscreen the game chose stays after the test");
+        plat::setFullscreen(false);
+        t.frame(2);
+        // the hints fade after a few seconds; Tab shows them again
+        t.key(plat::KEY_F5);
+        t.frame(2);
+        t.shot("48_hints_start");
+        for (int i = 0; i < 380; ++i) t.frame();
+        t.shot("49_hints_gone");
+        t.in.down[plat::KEY_TAB] = true;
+        t.frame(2);
+        t.shot("50_hints_tab");
+        t.in.down[plat::KEY_TAB] = false;
+        t.key(plat::KEY_ESC);
+        t.frame(2);
+        ed.scene.makeDefault();
+        ed.markSaved();
+    }
+
     // ---------------- 0.6: launcher, projects, updates
     std::printf("launcher\n");
     namespace fs = std::filesystem;
@@ -1815,9 +1860,10 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
 
 int main(int argc, char** argv) {
     std::string playFile, testDir, projectArg;
-    bool mcp = false;
+    bool mcp = false, fullscreen = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--mcp")) mcp = true;
+        if (!std::strcmp(argv[i], "--fullscreen")) fullscreen = true;
         if (!std::strcmp(argv[i], "--play") && i + 1 < argc) playFile = argv[++i];
         else if (!std::strcmp(argv[i], "--test") && i + 1 < argc) testDir = argv[++i];
         else if (!std::strcmp(argv[i], "--project") && i + 1 < argc) projectArg = argv[++i];
@@ -1880,6 +1926,7 @@ int main(int argc, char** argv) {
         if (f.size() > 4 && f.substr(f.size() - 4) == ".slc") f = f.substr(0, f.size() - 4);
         editor.fileName = f;
         editor.standalone = true;
+        if (fullscreen) plat::setFullscreen(true);
         if (!editor.scene.load(f + ".slc")) editor.scene.makeDefault();
         editor.startPlay();
     } else {

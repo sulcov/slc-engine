@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.14.1] - 2026-12-13
+
+### ✨ Added
+- **SETTINGS > TESTING**, shared by the launcher and the editor:
+  - **START TESTS IN FULLSCREEN**: the window comes back when the test ends;
+  - **SHOW TEST HINTS** turns the key hints at the bottom of a test on or off.
+- `game.Fullscreen` for scripts, e.g. a fullscreen option in your game's menu.
+- `--fullscreen` for a standalone game: `SLCEngine.exe --play map.slc --fullscreen`.
+
+### 🔄 Changed
+- The key hints (ESC = EDITOR, F1 = REWIND...) show for the first few seconds of a test and then fade out, so they don't cover your GUI. Hold `Tab` to see them again.
+- A game started with `--play` doesn't show the hints at all.
+- `F11` (fullscreen) is now listed on the Testing and Gameplay pages too.
+
 ## [0.14.0] - 2026-12-13
 
 A toolkit for bigger games: camera control, scripts that work together, a much better GUI, new fonts and several scenes. 🧰
@@ -349,7 +363,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/sulcov/slc-engine/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/sulcov/slc-engine/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/sulcov/slc-engine/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/sulcov/slc-engine/compare/v0.12.0...v0.13.0

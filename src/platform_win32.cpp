@@ -346,6 +346,9 @@ bool mouseLocked() { return g_locked; }
 
 void setTitle(const char* title) { SetWindowTextA(g_hwnd, title); }
 
+bool isFullscreen() { return g_fullscreen; }
+void setFullscreen(bool on) { if (on != g_fullscreen) toggleFullscreen(); }
+
 void toggleFullscreen() {
     DWORD style = GetWindowLongA(g_hwnd, GWL_STYLE);
     if (!g_fullscreen) {

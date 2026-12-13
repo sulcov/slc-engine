@@ -23,6 +23,7 @@ static int g_current = 0;
 static Theme g_custom;
 static bool g_loaded = false;
 static std::string g_player;
+static bool g_testFull = false, g_hints = true;
 
 const std::vector<Theme>& presets() {
     static const std::vector<Theme> list = {
@@ -147,6 +148,8 @@ void load() {
                 if (readHex(c.get(sl.name).str(), col)) g_custom.*(sl.color) = col;
             }
             g_player = v.get("playerName").str();
+            g_testFull = v.get("testFullscreen").boolean(false);
+            g_hints = v.get("showTestHints").boolean(true);
             std::string name = v.get("theme").str();
             if (name == "CUSTOM") g_current = -1;
             for (size_t i = 0; i < presets().size(); ++i)
@@ -164,6 +167,8 @@ void save() {
     for (const Slot& sl : slots()) c[sl.name] = colorHex(g_custom.*(sl.color));
     v["customTheme"] = c;
     if (!g_player.empty()) v["playerName"] = g_player;
+    v["testFullscreen"] = g_testFull;
+    v["showTestHints"] = g_hints;
     std::ofstream f(fs::u8path(settingsFile()), std::ios::binary);
     f << json::dump(v, 2) << "\n";
 }
@@ -179,6 +184,11 @@ std::string playerName() {
     std::string n = u && *u ? u : "Player";
     return n.substr(0, 20);
 }
+
+bool testFullscreen() { return g_testFull; }
+void setTestFullscreen(bool on) { if (on != g_testFull) { g_testFull = on; save(); } }
+bool showTestHints() { return g_hints; }
+void setShowTestHints(bool on) { if (on != g_hints) { g_hints = on; save(); } }
 
 void setPlayerName(const std::string& name) {
     std::string n = name.substr(0, 20);

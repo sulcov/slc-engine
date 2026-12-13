@@ -65,6 +65,8 @@ struct ScriptContext {
     CameraState* camera = nullptr;
     std::function<void(const std::string&, const std::string&)> loadScene;   // game:LoadScene (done after the frame)
     std::string sceneName;
+    std::function<bool()> getFullscreen;
+    std::function<void(bool)> setFullscreen;
 };
 
 class ScriptRuntime : public slc::Host {

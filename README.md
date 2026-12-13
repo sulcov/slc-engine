@@ -130,6 +130,7 @@ All shortcuts are listed in the [Editor docs](docs/editor.md).
 
 ```
 SLCEngine.exe --play map.slc
+SLCEngine.exe --play map.slc --fullscreen
 ```
 
 ## Building from source

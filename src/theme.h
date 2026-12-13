@@ -43,6 +43,12 @@ void setSettingsFile(const std::string& path);   // tests use their own file
 std::string playerName();
 void setPlayerName(const std::string& name);
 
+// testing (also in settings.json)
+bool testFullscreen();             // tests start in fullscreen
+void setTestFullscreen(bool on);
+bool showTestHints();              // the key hints at the bottom during a test (first seconds, and while Tab is held)
+void setShowTestHints(bool on);
+
 void load();                       // reads settings.json (call once at start)
 void save();
 std::string settingsFile();

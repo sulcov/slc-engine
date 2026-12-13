@@ -343,6 +343,7 @@ part.Position = Vector(p.X, 5, p.Z)
 | `game.Time` | Seconds since play started |
 | `game.Camera` | Same as `Camera` (also `workspace.Camera`) |
 | `game.SceneName` | The scene that is playing (its file name without `.slc`) |
+| `game.Fullscreen` | `true` / `false`; setting it switches (a settings menu in your game). What the game chose stays after the test. |
 
 | Method | |
 |---|---|

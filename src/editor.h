@@ -164,6 +164,8 @@ private:
     void switchScene();
     void updateViewCam();
     bool guiLeftDown = false;
+    float hintClock = 0;             // seconds since the test started (the key hints fade out)
+    bool fullForTest = false;        // fullscreen was turned on by "start tests in fullscreen"
     float guiDragX = 0, guiDragY = 0;
     std::vector<std::pair<int, UDim2>> guiOrig;
     void  layoutGui();

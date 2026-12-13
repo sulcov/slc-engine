@@ -69,4 +69,10 @@ To run a scene as a game without the editor:
 SLCEngine.exe --play level1.slc
 ```
 
-The game starts immediately. `Esc` quits. You can create a Windows shortcut with this command line to give a level to friends: send them the exe, the `.slc` file and the `assets` folder.
+The game starts immediately, without any key hints. `Esc` quits. Add `--fullscreen` to start in fullscreen:
+
+```
+SLCEngine.exe --play level1.slc --fullscreen
+```
+
+`F11` switches fullscreen in the game too, and scripts can set `game.Fullscreen` (for an option in your game's menu). You can create a Windows shortcut with this command line to give a level to friends: send them the exe, the `.slc` file and the `assets` folder.
