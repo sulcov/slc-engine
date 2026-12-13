@@ -284,9 +284,17 @@ bool Updater::install(std::string& error) {
     std::wstring dir = exe.substr(0, exe.find_last_of(L"\\/") + 1);
     std::wstring old = dir + L"SLCEngine.old.exe", fresh = dir + L"SLCEngine.new.exe";
     std::wstring target = exe;  // keep the name the user gave the exe
+    // a running exe can't be overwritten, but it can be renamed. An older copy may still be
+    // running (for example the engine that Claude started for MCP), so it can't be deleted:
+    // then the running engine moves aside under a new name instead.
     DeleteFileW(old.c_str());
-    // a running exe can't be overwritten, but it can be renamed
-    if (!MoveFileExW(exe.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) { error = "Can't rename the running engine"; return false; }
+    bool moved = MoveFileExW(exe.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    for (int i = 2; !moved && i < 100; i++) {
+        old = dir + L"SLCEngine.old" + std::to_wstring(i) + L".exe";
+        DeleteFileW(old.c_str());
+        moved = MoveFileExW(exe.c_str(), old.c_str(), 0) != 0;
+    }
+    if (!moved) { error = "Can't rename the running engine"; return false; }
     if (!MoveFileExW(fresh.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         MoveFileExW(old.c_str(), exe.c_str(), MOVEFILE_REPLACE_EXISTING);  // put it back
         error = "Can't put the new engine in place";
@@ -305,8 +313,16 @@ bool Updater::install(std::string& error) {
 
 void Updater::cleanup() {
 #if defined(_WIN32)
+    // delete every old copy that is no longer running
     std::wstring dir = wide(plat::exeDir());
-    DeleteFileW((dir + L"SLCEngine.old.exe").c_str());
+    if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') dir += L"\\";
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"SLCEngine.old*.exe").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do DeleteFileW((dir + fd.cFileName).c_str());
+        while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
 #endif
 }
 

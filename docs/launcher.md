@@ -105,6 +105,8 @@ The launcher checks GitHub for a newer release when it starts. The result is sho
 2. **RESTART NOW** renames the running engine to `SLCEngine.old.exe`, puts the new one in its place (keeping the exe's name), and starts it. The launcher closes.
 3. On its first start, the new engine deletes `SLCEngine.old.exe`.
 
+If an old copy is still running (for example the engine that Claude started through MCP), it can't be deleted yet. The update then uses another name, such as `SLCEngine.old2.exe`, and every later start deletes the old copies that have closed.
+
 Your projects are never touched by an update: they live in their own folders, not next to the exe.
 
 > Put `SLCEngine.exe` in a folder you can write to (for example `C:\Games\SLC Engine` or your Desktop), not in `C:\Program Files`, otherwise the update can't replace it.

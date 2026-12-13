@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.15.0**.
+This documentation describes **version 0.15.1**.
 
 ## Contents
 
@@ -1572,6 +1572,8 @@ The launcher checks GitHub for a newer release when it starts. The result is sho
 1. **UPDATE NOW** downloads the new `SLCEngine.exe` from the newest [GitHub release](https://github.com/sulcov/slc-engine/releases) and saves it next to the running engine as `SLCEngine.new.exe`. The download is checked: it must have the exact size GitHub reports and be a Windows program.
 2. **RESTART NOW** renames the running engine to `SLCEngine.old.exe`, puts the new one in its place (keeping the exe's name), and starts it. The launcher closes.
 3. On its first start, the new engine deletes `SLCEngine.old.exe`.
+
+If an old copy is still running (for example the engine that Claude started through MCP), it can't be deleted yet. The update then uses another name, such as `SLCEngine.old2.exe`, and every later start deletes the old copies that have closed.
 
 Your projects are never touched by an update: they live in their own folders, not next to the exe.
 
