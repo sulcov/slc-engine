@@ -507,7 +507,7 @@ std::string UI::nice(const std::string& t) {
     if (anyLower || !anyUpper) return t;
     // words that keep their capitals, and names that keep a capital first letter
     static const char* keep[] = {"GUI", "AI", "SLC", "HDR", "FPS", "MCP", "OBJ", "GLB", "GLTF", "UV", "RGB", "ID", "FOV", "MP3", "OGG",
-                                 "WAV", "PNG", "JPG", "TGA", "BMP", "UDP", "HQ", "OK", "XYZ", "VFX", "HEX", "3D", "2D", "URL", "LAN", "IP", "PBR"};
+                                 "WAV", "PNG", "JPG", "TGA", "BMP", "UDP", "HQ", "OK", "XYZ", "VFX", "HEX", "3D", "2D", "URL", "LAN", "IP", "PBR", "PHSX", "KM"};
     static const char* names[] = {"WORKSPACE", "LIGHTING", "GAMESTORAGE", "CLAUDE", "WINDOWS", "LINUX", "BLENDER", "ENGINE", "SPACE",
                                   "MODEL", "FOLDER", "CTRL", "ALT", "SHIFT", "ESC", "ENTER", "TAB", "DEL", "DELETE", "BACKSPACE", "WASD", "APPDATA"};
     std::string out;

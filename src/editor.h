@@ -83,6 +83,7 @@ public:
     bool   canUndo() const { return !undoStack.empty(); }
     Player& playerMut() { return player; }
     const Camera& playCamera() const { return playCam; }
+    Camera& playCameraMut() { return playCam; }
     const std::string& playMessage() const { return playMsg; }
     bool   gameWon() const { return won; }
     void   markSaved() { savedState = scene.serialize(); committed = savedState; }
@@ -95,6 +96,15 @@ public:
     bool escQuits = true;        // standalone: Esc closes the game (a built game can turn it off)
     std::string builtName;       // a built game's name (its saves are kept under it)
     bool quitRequested = false;  // game:Quit()
+    // driving: the vehicle the player sits in (0 = on foot), the chase camera
+    int   driving = 0;
+    float chaseYaw = 0, chasePitch = 0.18f, chaseIdle = 0;
+    vec3  chasePos;
+    bool  chaseInit = false;
+    int   nearVehicle = 0;
+    int   vehicleNear() const;               // a vehicle the player can get into
+    void  enterVehicle(int id);
+    void  exitVehicle();
     std::string fileName = "scene";
     Scene scene;
     std::vector<int> selection;  // selected objects (or one service); the last one is the primary

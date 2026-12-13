@@ -103,7 +103,8 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | `behavior` | part, meshpart | 0 None, 1 Spin, 2 Bob, 3 Collectible, 4 Lava, 5 Goal |
 | `brightness` | light | Number |
 | `range` | light, sound | Meters |
-| `frozen` | part, meshpart | 0/1 (missing = 1) |
+| `frozen` | part, meshpart, model | 0/1 (missing = 1) |
+| `vehicle` | model | A drivable car: mass, power, top speed, gears, drive front, brakes, brakes front, handbrake, steering, grip, slide grip, slip angle, stiffness, damping, travel, anti-roll, downforce, roll centre, weight at x y z, driving model (0 Normal, 1 Simulation) |
 | `audio` | sound | Project-relative `.wav` / `.ogg` path |
 | `volume`, `pitch` | sound | Numbers |
 | `looped`, `autoplay` | sound | 0/1 |

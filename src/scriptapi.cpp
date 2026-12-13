@@ -1,5 +1,6 @@
 #include "anim.h"
 #include "scriptapi.h"
+#include <map>
 #include "vfx.h"
 #include "json.h"
 #include <cctype>
@@ -772,6 +773,41 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Source") return Value::string(e.source);
         if (n == "Module") return Value::boolean(e.module);
     }
+    if (e.kind == Kind::Model) {
+        if (n == "Frozen") return Value::boolean(e.frozen);
+        if (n == "IsVehicle") return Value::boolean(e.vehicle);
+        if (e.vehicle) {
+            physics::VehicleState st;
+            physics::vehicleState(id, st);
+            const Entity::VehicleCfg& v = e.veh;
+            if (n == "Speed") return Value::number(st.speed);
+            if (n == "Gear") return Value::number(st.gear);
+            if (n == "RPM") return Value::number(st.rpm);
+            if (n == "Skidding") return Value::boolean(st.skidding);
+            if (n == "Driver") return Value::boolean(ctx.driving && *ctx.driving == id);
+            if (n == "Entered" || n == "Exited") return Value::event(id, n);
+            if (n == "Mass") return Value::number(v.mass);
+            if (n == "DriveForce") return Value::number(v.driveForce);
+            if (n == "TopSpeed") return Value::number(v.topSpeed);
+            if (n == "Gears") return Value::number(v.gears);
+            if (n == "DriveBias") return Value::number(v.driveBias);
+            if (n == "BrakeForce") return Value::number(v.brakeForce);
+            if (n == "BrakeBias") return Value::number(v.brakeBias);
+            if (n == "HandbrakeForce") return Value::number(v.handbrake);
+            if (n == "SteeringLock") return Value::number(v.steerLock);
+            if (n == "GripMax") return Value::number(v.gripMax);
+            if (n == "GripMin") return Value::number(v.gripMin);
+            if (n == "SlipAngle") return Value::number(v.slipAngle);
+            if (n == "SuspensionStiffness") return Value::number(v.stiffness);
+            if (n == "SuspensionDamping") return Value::number(v.damping);
+            if (n == "SuspensionTravel") return Value::number(v.travel);
+            if (n == "AntiRoll") return Value::number(v.antiRoll);
+            if (n == "Downforce") return Value::number(v.downforce);
+            if (n == "RollCentre") return Value::number(v.rollCentre);
+            if (n == "CenterOfMass") return Value::vector(v.comOffset);
+            if (n == "DrivingModel") return Value::string(v.mode ? "Simulation" : "Normal");
+        }
+    }
     if (e.isGroup() && n == "Pivot") {
         std::vector<int> all;
         ctx.scene->descendants(id, all);
@@ -1031,6 +1067,50 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         }
         if (e.kind == Kind::ImageLabel && n == "Image") { e.texture = text(in, v, n, line); return; }
     }
+    if (e.kind == Kind::Model) {
+        if (n == "Frozen") { e.frozen = boolean(in, v, n, line); return; }
+        if (n == "IsVehicle") { e.vehicle = boolean(in, v, n, line); return; }
+        if (e.vehicle) {
+            Entity::VehicleCfg& c = e.veh;
+            auto f = [&](float lo, float hi) { return clampf((float)num(in, v, n, line), lo, hi); };
+            if (n == "Throttle" || n == "Steer" || n == "Brake" || n == "Handbrake") {
+                static std::map<int, float> thr, st, br;
+                static std::map<int, bool> hb;
+                if (n == "Throttle") thr[id] = f(-1, 1);
+                if (n == "Steer") st[id] = f(-1, 1);
+                if (n == "Brake") br[id] = f(0, 1);
+                if (n == "Handbrake") hb[id] = boolean(in, v, n, line);
+                physics::setVehicleInput(id, thr[id], br[id], st[id], hb[id]);
+                return;
+            }
+            if (n == "Mass") { c.mass = f(50, 100000); return; }
+            if (n == "DriveForce") { c.driveForce = f(0, 5); return; }
+            if (n == "TopSpeed") { c.topSpeed = f(5, 600); return; }
+            if (n == "Gears") { c.gears = (int)f(1, 8); return; }
+            if (n == "DriveBias") { c.driveBias = f(0, 1); return; }
+            if (n == "BrakeForce") { c.brakeForce = f(0, 5); return; }
+            if (n == "BrakeBias") { c.brakeBias = f(0, 1); return; }
+            if (n == "HandbrakeForce") { c.handbrake = f(0, 5); return; }
+            if (n == "SteeringLock") { c.steerLock = f(1, 80); return; }
+            if (n == "GripMax") { c.gripMax = f(0.05f, 5); return; }
+            if (n == "GripMin") { c.gripMin = f(0.05f, 5); return; }
+            if (n == "SlipAngle") { c.slipAngle = f(1, 45); return; }
+            if (n == "SuspensionStiffness") { c.stiffness = f(0.1f, 10); return; }
+            if (n == "SuspensionDamping") { c.damping = f(0, 3); return; }
+            if (n == "SuspensionTravel") { c.travel = f(0.02f, 2); return; }
+            if (n == "AntiRoll") { c.antiRoll = f(0, 5); return; }
+            if (n == "Downforce") { c.downforce = f(0, 5); return; }
+            if (n == "RollCentre") { c.rollCentre = f(0, 1); return; }
+            if (n == "CenterOfMass") { c.comOffset = vector(in, v, n, line); return; }
+            if (n == "DrivingModel") {
+                std::string t = text(in, v, n, line);
+                if (t == "Normal") c.mode = 0;
+                else if (t == "Simulation") c.mode = 1;
+                else in.error("DrivingModel must be \"Normal\" or \"Simulation\"", line);
+                return;
+            }
+        }
+    }
     if (e.isGroup() && n == "Pivot") {
         std::vector<Value> args{v};
         callMethod(in, id, "PivotTo", args, line);
@@ -1236,10 +1316,12 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
     if (e.isGeometry() && m == "ApplyImpulse") {
         if (a.empty()) in.error("use: part:ApplyImpulse(Vector(x, y, z))", line);
         vec3 j = vector(in, a[0], "the impulse", line);
-        e.vel += j * (1.0f / physics::mass(e));
+        physics::applyImpulse(*ctx.scene, e, j);
         e.asleep = false;
         return Value();
     }
+    if (e.vehicle && m == "Enter") { if (ctx.enterVehicle) ctx.enterVehicle(id); return Value(); }
+    if (e.vehicle && m == "Exit") { if (ctx.exitVehicle && ctx.driving && *ctx.driving == id) ctx.exitVehicle(); return Value(); }
     if (m == "GetPivot") return getProp(in, id, "Pivot", line);
     if (m == "PivotTo") {
         if (a.empty()) in.error("use: obj:PivotTo(Vector(x, y, z))", line);

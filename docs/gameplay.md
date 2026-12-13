@@ -11,6 +11,7 @@ Press `F5` or **Test** to test the scene in first person (`F6`, or the arrow nex
 | `Space` | Jump |
 | `Shift` | Sprint |
 | `C` or `Ctrl` | Crouch |
+| `E` | Get in or out of a car. See [Vehicles](vehicles.md). |
 | `F` | Flashlight on / off |
 | `R` | Restart: back to the start, crystals reset |
 | hold `Alt` | Free the mouse to click GUI buttons. See [GUI](gui.md#clicking-buttons-in-the-game). |
@@ -31,6 +32,12 @@ If the window loses focus, the mouse is released. Click to continue.
 | Jump | 7 m/s upwards (about 1.2 m high with the default gravity) |
 | Gravity | Workspace **Gravity**, 20 m/s² by default |
 | Step height | Climbs steps up to 0.55 m without jumping |
+| Speeding up | About 0.15 s to walking speed, 0.3 s to sprinting speed; turning around takes a moment too |
+| In the air | You keep the speed you jumped with and can steer a little |
+| Late jump | A jump still works 0.12 s after walking off an edge |
+| Early jump | Pressing jump up to 0.12 s before landing jumps as soon as you land |
+| Landing | The camera dips a little after a fall |
+| Ice and sand | On **Ice** the player slides and needs time to speed up or stop; **Sand** is slower to walk on |
 
 The player starts at the **player start** (the green START object). Its **Rotation Y** sets the facing direction, shown in the editor by a green arrow. Without a player start, the player begins at (0, 2, 0).
 
@@ -53,7 +60,7 @@ Every Part and MeshPart has a **Behavior** that runs in play mode:
 | **None** | Stays in place |
 | **Spin** | Turns around its Y axis at 90° per second |
 | **Bob** | Floats up and down by ±0.5 m |
-| **Collectible** | Spins and bobs. Touching it collects it. The HUD shows `CRYSTALS n/total`, and "ALL COLLECTED!" appears when all are taken. |
+| **Collectible** | Spins and bobs. Touching it collects it. The HUD shows `Crystals n/total`, and "ALL COLLECTED!" appears when all are taken. |
 | **Lava (restart)** | Touching it sends the player back to the start |
 | **Goal (win)** | Touching it shows "YOU WIN!" |
 

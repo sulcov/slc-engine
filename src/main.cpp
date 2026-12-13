@@ -292,6 +292,127 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     std::remove("test_scene.slc");
     ed.fileName = "test_scene";
 
+    // ---------------- physics: rigid bodies and a car, without the editor
+    {
+        std::printf("physics\n");
+        const float H = 1.0f / 120.0f;
+        auto run = [&](Scene& sc, float seconds) {
+            physics::Body none;
+            for (int i = 0; i < (int)(seconds / H); ++i) physics::step(sc, H, none);
+        };
+        auto upOf = [&](const Entity& e) { float m[9]; physics::eulerToMatrix(e.rot, m); return vec3(m[3], m[4], m[5]); };
+        {
+            // Euler angles survive the trip through a rotation matrix
+            bool ok = true;
+            for (vec3 r : {vec3(10, 20, 30), vec3(-45, 170, 5), vec3(80, -30, -60), vec3(0, 90, 0)}) {
+                float m[9];
+                physics::eulerToMatrix(r, m);
+                vec3 back = physics::matrixToEuler(m);
+                float m2[9];
+                physics::eulerToMatrix(back, m2);
+                for (int k = 0; k < 9; ++k) if (std::fabs(m[k] - m2[k]) > 1e-4f) ok = false;
+            }
+            t.check(ok, "rotations convert to a matrix and back");
+        }
+        {
+            Scene sc;
+            sc.makeBaseplate();
+            Entity& a = sc.add(Kind::Part, Shape::Cube);
+            a.pos = {0, 3, 0}; a.frozen = false; applyMaterial(a, 2); int ia = a.id;
+            Entity& b = sc.add(Kind::Part, Shape::Cube);
+            b.pos = {3, 4, 0}; b.rot = {35, 20, 25}; b.frozen = false; int ib = b.id;
+            sc.refresh();
+            physics::reset();
+            run(sc, 4);
+            const Entity* ea = sc.find(ia), *eb = sc.find(ib);
+            std::printf("  crate y %.3f, tilted crate y %.3f up %.2f %.2f %.2f\n", ea->pos.y, eb->pos.y, upOf(*eb).x, upOf(*eb).y, upOf(*eb).z);
+            t.check(std::fabs(ea->pos.y - 0.5f) < 0.05f && ea->asleep, "a dropped crate lands on the floor and rests");
+            float rm[9];
+            physics::eulerToMatrix(eb->rot, rm);
+            bool axisUp = std::fabs(rm[1]) > 0.98f || std::fabs(rm[4]) > 0.98f || std::fabs(rm[7]) > 0.98f;
+            bool flat = std::fabs(eb->pos.y - 0.5f) < 0.06f && axisUp;
+            t.check(flat, "a tilted crate tips over and lies flat on a side");
+            t.check(std::fabs(physics::mass(*ea) - 600) < 1 && physics::mass(*eb) > physics::mass(*ea), "mass comes from the material (wood 600 kg/m3)");
+        }
+        {
+            Scene sc;
+            sc.makeBaseplate();
+            int ids[3];
+            for (int i = 0; i < 3; ++i) {
+                Entity& c = sc.add(Kind::Part, Shape::Cube);
+                c.pos = {0, 0.55f + i * 1.05f, 0}; c.frozen = false; ids[i] = c.id;
+            }
+            sc.refresh();
+            physics::reset();
+            for (int k = 0; k < 10; ++k) {
+                run(sc, 0.1f);
+                if (std::getenv("SLC_PHYS_DEBUG")) std::printf("    t %.1f: %.3f %.3f %.3f\n", 0.1f * (k + 1), sc.find(ids[0])->pos.y, sc.find(ids[1])->pos.y, sc.find(ids[2])->pos.y);
+            }
+            run(sc, 4);
+            const Entity* top = sc.find(ids[2]);
+            std::printf("  stack top %.3f %.3f %.3f\n", top->pos.x, top->pos.y, top->pos.z);
+            t.check(std::fabs(top->pos.y - 2.5f) < 0.08f && std::fabs(top->pos.x) < 0.1f && std::fabs(top->pos.z) < 0.1f, "a stack of three crates stands");
+        }
+        {
+            Scene sc;
+            sc.makeBaseplate();
+            Entity& r = sc.add(Kind::Part, Shape::Ramp);
+            r.pos = {0, 1, 0}; r.scale = {4, 2, 6};
+            Entity& ball = sc.add(Kind::Part, Shape::Sphere);
+            ball.pos = {0, 2.6f, -2.2f}; ball.frozen = false; int ib = ball.id;
+            sc.refresh();
+            physics::reset();
+            run(sc, 2);
+            const Entity* eb = sc.find(ib);
+            std::printf("  ball %.2f %.2f %.2f\n", eb->pos.x, eb->pos.y, eb->pos.z);
+            t.check(eb->pos.z > 1.5f && eb->pos.y < 1.2f, "a ball rolls down a ramp");
+        }
+        {
+            Scene sc;
+            sc.makeBaseplate();
+            for (Entity& e : sc.entities) if (e.name == "Baseplate") e.scale = {1000, 1, 1000};
+            int car = sc.addCar({0, 0, 0}, 0);
+            sc.refresh();
+            physics::reset();
+            run(sc, 2);
+            vec3 p, f, u, v;
+            physics::vehicleFrame(car, p, f, u, v);
+            std::printf("  car at rest: y %.3f up %.3f\n", p.y, u.y);
+            t.check(u.y > 0.99f && p.y > 0.2f && p.y < 1.2f, "a car stands on its wheels");
+            physics::setVehicleInput(car, 1, 0, 0, false);
+            run(sc, 4);
+            physics::VehicleState st;
+            physics::vehicleState(car, st);
+            vec3 p2;
+            physics::vehicleFrame(car, p2, f, u, v);
+            std::printf("  car after 4 s of throttle: %.1f km/h, gear %d, moved %.1f m forward\n", st.speed, st.gear, p.z - p2.z);
+            t.check(st.speed > 45 && p.z - p2.z > 25 && st.gear >= 2, "throttle drives it forward and shifts up");
+            physics::setVehicleInput(car, 1, 0, 1, false);
+            for (int k = 0; k < 15; ++k) {
+                run(sc, 0.1f);
+                if (std::getenv("SLC_PHYS_DEBUG")) {
+                    vec3 q1, q2, q3, q4;
+                    physics::vehicleFrame(car, q1, q2, q3, q4);
+                    physics::VehicleState vs;
+                    physics::vehicleState(car, vs);
+                    std::printf("    t %.1f: heading %.1f up %.3f %.3f %.3f speed %.1f wheels %d steer %.1f y %.2f\n", 0.1f * (k + 1),
+                                std::atan2(q2.x, -q2.z) / (PI / 180), q3.x, q3.y, q3.z, vs.speed, vs.wheelsOnGround, vs.steer, q1.y);
+                }
+            }
+            vec3 f2;
+            physics::vehicleFrame(car, p2, f2, u, v);
+            float yaw = std::atan2(f2.x, -f2.z) / (PI / 180);
+            std::printf("  steering right: heading %.1f deg, up %.3f\n", yaw, u.y);
+            t.check(yaw > 20 && u.y > 0.9f, "steering right turns the car right without rolling over");
+            physics::setVehicleInput(car, 0, 1, 0, false);
+            run(sc, 4);
+            physics::vehicleState(car, st);
+            std::printf("  after braking: %.1f km/h\n", st.speed);
+            t.check(std::fabs(st.speed) < 8, "braking stops it");
+        }
+        if (std::getenv("SLC_PHYS_ONLY")) return 0;
+    }
+
     // ---------------- graphics: materials, post-processing (screenshots to look at)
     {
         std::printf("graphics\n");
@@ -421,6 +542,81 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.key(plat::KEY_ESC);
         t.frame(3);
         t.shot("g6_demo_editor");
+        {
+            // the PHSX Test template: drive a car around the track, then walk the parkour course
+            sc.makePhysicsTest();
+            ed.markSaved();
+            int car = 0, cones = 0, loose = 0;
+            for (const Entity& e : sc.entities) {
+                if (e.vehicle && !car) car = e.id;
+                if (e.name == "Cone") ++cones;
+                if (!e.frozen && e.kind == Kind::Part) ++loose;
+            }
+            t.check(car && cones == 10 && loose > 30, "the PHSX Test has cars, cones and loose crates");
+            {
+                std::vector<std::string> outp, errs;
+                bool ok = ed.runCommand("local c = workspace[\"Car 1\"]\nc.GripMax = 1.9\nc.DrivingModel = \"Simulation\"\n"
+                                        "print(\"veh \" .. tostring(c.IsVehicle) .. \" \" .. tostring(c.GripMax > 1.85) .. \" \" .. c.DrivingModel)\n"
+                                        "c.DrivingModel = \"Normal\"\nc.GripMax = 1.7", &outp, &errs);
+                bool seen = false;
+                for (const std::string& o : outp) if (o.find("veh true true Simulation") != std::string::npos) seen = true;
+                if (!seen) { for (auto& o : outp) std::printf("    out: %s\n", o.c_str()); for (auto& o : errs) std::printf("    err: %s\n", o.c_str()); }
+                t.check(ok && seen, "scripts read and change a car's handling");
+            }
+            ed.edCam.pos = {80, 38, 75};
+            ed.edCam.yaw = -0.85f;
+            ed.edCam.pitch = -0.45f;
+            t.frame(3);
+            t.shot("p1_phsx_editor");
+            ed.select(car);
+            ed.edCam.pos = sc.find(car)->pos + vec3(5, 2.5f, 6);
+            ed.edCam.yaw = -0.7f;
+            ed.edCam.pitch = -0.25f;
+            t.frame(3);
+            t.shot("p1b_car_properties");
+            ed.selection.clear();
+            t.key(plat::KEY_F5);
+            t.frame(30);   // let the loose objects settle
+            const Entity* ce = sc.find(car);
+            ed.teleportPlayer(ce->pos + vec3(-3, 0.8f, 0));
+            ed.playCameraMut().yaw = 1.5708f;
+            ed.playCameraMut().pitch = -0.15f;
+            t.frame(3);
+            t.check(ed.vehicleNear() == car, "the player stands next to the car");
+            t.shot("p2_phsx_get_in");
+            t.key(plat::KEY_E);
+            t.check(ed.driving == car, "E gets into the car");
+            vec3 start = sc.find(car)->pos;
+            t.in.down[plat::KEY_W] = true;
+            t.frame(150);
+            t.shot("p3_phsx_driving");
+            physics::VehicleState vs;
+            physics::vehicleState(car, vs);
+            float dist = length(sc.find(car)->pos - start);
+            std::printf("  car: %.1f km/h, gear %d, %.1f m\n", vs.speed, vs.gear, dist);
+            t.check(vs.speed > 20 && dist > 8, "the car drives in the test");
+            t.in.down[plat::KEY_D] = true;
+            t.in.down[plat::KEY_SPACE] = true;
+            t.frame(25);
+            t.shot("p4_phsx_handbrake_turn");
+            t.in.down[plat::KEY_W] = t.in.down[plat::KEY_D] = t.in.down[plat::KEY_SPACE] = false;
+            t.in.down[plat::KEY_S] = true;
+            t.frame(90);
+            t.in.down[plat::KEY_S] = false;
+            t.key(plat::KEY_E);
+            t.check(ed.driving == 0, "E gets out again");
+            t.frame(3);
+            t.shot("p5_phsx_got_out");
+            // the crate pyramid and the parkour tower, on foot
+            ed.teleportPlayer({56, 0.9f, 44});
+            ed.playCameraMut().yaw = 1.2f;
+            t.frame(4);
+            t.shot("p6_phsx_crates");
+            t.key(plat::KEY_ESC);
+            t.frame(2);
+            sc.makeDefault();
+            ed.markSaved();
+        }
         Renderer::highQuality = false;
         {
             // materials and picture settings are saved, and scripts can use them
@@ -1026,7 +1222,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
             "ball.Shape = \"Sphere\"\n"
             "ball.Position = Vector(-6, 3, 4)\n"
             "ball.Frozen = false\n"
-            "ball:ApplyImpulse(Vector(0, 0, -4))\n"
+            "ball:ApplyImpulse(Vector(0, 0, -4) * ball.Mass)\n"
             "print(\"mass \" .. ball.Mass)\n";
         auto printed = [&](const std::string& what) {
             for (const auto& o : ed.outputLines()) if (o.text.find(what) != std::string::npos) return true;
@@ -1035,9 +1231,9 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.key(plat::KEY_F5);
         t.check(ed.playing && printed("playing: true"), "Autoplay sounds start with the game");
         t.check(findName("Score") && ed.scene.find(findName("Score"))->parent == GUI_SERVICE, "scripts create GUI elements with new()");
-        t.frame(90);
+        t.frame(170);
         const Entity* f2 = ed.scene.find(fall);
-        std::printf("  falling crate: y=%.3f asleep=%d\n", f2->pos.y, f2->asleep ? 1 : 0);
+        std::printf("  falling crate: y=%.3f asleep=%d v=%.3f w=%.3f rot=%.1f %.1f %.1f\n", f2->pos.y, f2->asleep ? 1 : 0, length(f2->vel), length(f2->angVel), f2->rot.x, f2->rot.y, f2->rot.z);
         t.check(std::fabs(f2->pos.y - 0.5f) < 0.02f && f2->asleep, "an unfrozen crate fell onto the ground and came to rest");
         const Entity* th = ed.scene.find(findName("Thrown"));
         t.check(th && th->pos.z < 3.5f && th->pos.y < 1.0f, "ApplyImpulse threw a part");
@@ -1882,6 +2078,9 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     lclick("new_project");
     t.check(app.launcher.newDialogOpen(), "NEW PROJECT opens the dialog");
     typeName("Crystal Run");
+    lclick("np_t3");
+    t.check(app.launcher.newTemplate == 3, "the PHSX Test template can be chosen");
+    t.shot("14a_new_project_phsx");
     lclick("np_t1");
     t.check(app.launcher.newName == "Crystal Run" && app.launcher.newTemplate == 1, "typed the name and chose the Demo template");
     t.shot("14_new_project");

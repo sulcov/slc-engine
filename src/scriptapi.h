@@ -65,6 +65,9 @@ struct ScriptContext {
     CameraState* camera = nullptr;
     std::function<void(const std::string&, const std::string&)> loadScene;   // game:LoadScene (done after the frame)
     std::function<void()> quit;                                             // game:Quit()
+    std::function<void(int)> enterVehicle;                                  // vehicle:Enter()
+    std::function<void()> exitVehicle;                                      // vehicle:Exit()
+    const int* driving = nullptr;                                           // the vehicle the player is in
     std::string sceneName;
     std::function<bool()> getFullscreen;
     std::function<void(bool)> setFullscreen;
@@ -83,6 +86,7 @@ public:
     void clicked(int buttonId);             // a TextButton was clicked
     void soundEnded(int soundId);           // a Sound finished playing
     void animationFinished(int animId);     // an Animation reached its end
+    void vehicleEvent(int id, const char* name) { fire(id, name, {}); }   // Entered, Exited
     void multiplayerEvents();               // PlayerJoined, PlayerLeft, Received (from ctx.net)
     void guiEvent(int id, const char* event, const std::vector<slc::Value>& args);   // MouseDown, MouseEnter, Submitted...
     void resetShared();                     // a new test: `shared` starts empty (LoadScene keeps it)

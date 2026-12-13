@@ -33,7 +33,7 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `postfx.cpp` | HDR targets and the camera picture: `begin3D` draws into an RGBA16F target with a second output for normals and roughness; `endScene` runs SSAO, bounce light (screen-space GI), bloom (5-level down/up chain), screen-space reflections, contact shadows, sun rays, exposure, ACES tone mapping, color grading, vignette and FXAA. FXAA writes the depth back, so lines and the gizmo drawn later are still depth-tested. When the post chain is off or unavailable the mesh shader tone maps directly (`uDirect`). |
 | `assets.*` | OBJ/MTL parser, model cache (CPU and GPU), import into `assets/`, texture listing |
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
-| `player.*` | First-person physics: axis-separated movement, step-up, ramps |
+| `player.*` | First-person movement: momentum, coyote time and jump buffering, axis-separated collisions, step-up, ramps, ice and sand |
 | `ui.*` | Immediate-mode UI: buttons, drag fields, sliders, text fields, checkboxes, clipping, blocking for menus |
 | `anim.*` | Animations: keys, sampling, rest poses, playing; quaternion math |
 | `gltf.*` | glTF 2.0 import (.glb / .gltf): meshes to .obj, animations baked into keys |
@@ -49,7 +49,7 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `updater.*` | Update check and install: GitHub Releases API over WinHTTP (on a background thread), a small JSON reader, version compare, exe swap |
 | `audio.*` | Sound files (WAV reader, OGG through stb_vorbis) and the mixer: voices with volume, pitch, pan and looping, mixed on a thread into waveOut (Windows) |
 | `sounds.*` | Sound objects: play / stop / pause, 3D volume and panning from the camera, `Ended` |
-| `physics.*` | Unfrozen parts: gravity, axis-separated box collisions, ramps, friction, sleeping, pushing by the player |
+| `physics.*` | Rigid bodies: convex shapes and spheres, separating-axis contacts, a sequential impulse solver with friction and bounce, sleeping, Models as one body, pushing by the player, raycasts; vehicles: raycast wheels with springs, dampers and anti-roll bars, a slip-angle tire model with load sensitivity and a friction circle, gearbox, drag and downforce, Normal-mode assists |
 | `vfx.*` | Effects: particle simulation (live in the editor too) and camera-facing quads; drawn by `Renderer::drawParticles` (normal ones sorted, glowing ones added) |
 | `datasave.*` | DataSave: a JSON file per game in the settings folder, written safely through a temporary file |
 | `timeline.*` | The test recorder for rewind: light snapshots 30 times a second, full copies of every object seen, rebuilding any moment |

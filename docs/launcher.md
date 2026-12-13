@@ -43,6 +43,8 @@ New projects go to **Documents\SLC Projects** (on Linux: `~/Documents/SLC Projec
 3. Pick what to **start from**:
    - **Baseplate**: an empty world with a large floor and a player start.
    - **Demo**: the sample level with crates, crystals, a lamp and the Welcome script.
+   - **Multiplayer**: the Multiplayer Test with shared crystals, a lift and a scoreboard. See [Multiplayer](multiplayer.md).
+   - **PHSX Test**: a playground for physics and movement: two cars on an oval race track with a jump, cones and a wall of crates; concrete, sand and ice to drive on; a crate pyramid and balls on a slope; and a parkour course with stairs, gaps, a beam, a moving platform and a tower with a goal. See [Vehicles](vehicles.md) and [Physics](physics.md).
 4. Click **Create** (or press `Enter`). The project opens in the editor.
 
 ### Opening a project

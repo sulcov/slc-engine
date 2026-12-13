@@ -5,7 +5,7 @@
 1. Download `SLCEngine.exe` (or the zip) from the [Releases](https://github.com/sulcov/slc-engine/releases) page.
 2. Put it in a folder you can write to, for example `C:\Games\SLC Engine` (not `C:\Program Files`, so it can update itself).
 3. Run it. Windows may show *"Windows protected your PC"* because the exe isn't code-signed. Click **More info → Run anyway**.
-4. The **launcher** opens. Click **+ New project**, give your game a name, pick **Baseplate** (empty) or **Demo** (the sample level) and click **Create**.
+4. The **launcher** opens. Click **+ New project**, give your game a name, pick **Baseplate** (empty), **Demo** (the sample level), **Multiplayer** or **PHSX Test** (cars, physics and parkour) and click **Create**.
 
 Each project is its own folder in `Documents\SLC Projects`, with its scenes (`.slc`) and imported assets (`assets/`). From then on the launcher shows the project as a card with a picture; double-click it to continue. The launcher also tells you when a new version of the engine is out and installs it with one click. See [Launcher, projects and updates](launcher.md).
 

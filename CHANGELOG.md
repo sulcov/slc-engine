@@ -6,7 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+Real physics: objects that tip over and roll, cars you can drive, and movement with weight. 🚗💨
+
+### ✨ Added
+- **Rigid body physics.** Unfrozen objects now turn, tip over, roll and knock each other over. Cubes, ramps, pyramids and cylinders collide with their real (rotated) shape and spheres roll. Stacks and pyramids of crates stand until something hits them.
+- **Materials matter**: every material has a density, friction and bounce. **Mass** is in kg (a 1 m wooden crate weighs 600 kg, a metal one 7800 kg), ice slides, plastic bounces.
+- **Unfrozen Models** move as one rigid body: build a cart, a seesaw or a wrecking ball from several parts.
+- **Vehicles.** Walk up to a car and press **E** to drive: W / S gas and brake (hold S to reverse), A / D steer, **Space** handbrake, **E** to get out. A chase camera follows the car (the mouse looks around, then it swings back) and a speedometer shows km/h, the gear, the engine speed and skids.
+  - Every wheel is a spring with a damper: the car **leans** in corners, the nose **dips** when braking and the car **squats** when speeding up.
+  - Tires with a **slip angle** grip curve, more grip under more weight and a **friction circle** (brake hard in a corner and you run wide). Drifts with the handbrake.
+  - Surfaces: best grip on concrete, less on grass, sand slows you down, ice is slippery.
+  - An automatic gearbox, air drag and downforce.
+  - Two driving models: **Normal** (easy: gentler steering at speed, the car straightens itself and doesn't roll over easily) and **Simulation** (no help).
+  - Every handling value can be changed in Properties (**Vehicle**, **Tires**, **Suspension**) and by scripts.
+- **Any Model can be a vehicle**: name the wheels "Wheel…", tick **Vehicle** in Properties.
+- **Scripts**: `car.Speed`, `Gear`, `RPM`, `Skidding`, `Driver`, all handling values, `DrivingModel`, `Throttle`, `Steer`, `Brake`, `Handbrake` (to drive a car from a script), `car:Enter()`, `car:Exit()`, and the `Entered` and `Exited` events. `Frozen` and `IsVehicle` on Models.
+- **The INSERT window** has a **Vehicles and physics** category: **Car**, **Physics crate** and **Ball**.
+- **The PHSX Test template**: a playground for everything new. Two cars on an oval race track with a jump, cones and a wall of crates; concrete, sand and ice to drive on; a crate pyramid and balls on a slope; and a parkour course with stairs, gaps, a beam, a moving platform and a tower with a goal. Also in the MCP `create_project` tool (`"physics"`).
+- New docs page: **Vehicles**. The **Physics** page is rewritten.
+
+### 🔄 Changed
+- **Player movement has weight**: the player speeds up and slows down smoothly instead of instantly, keeps the jump's speed in the air (with a little air control), slides on ice and walks slower on sand.
+- **Late and early jumps**: a jump still works for a moment after walking off an edge, and a jump pressed just before landing happens on landing.
+- The camera dips a little after a landing.
+- `ApplyImpulse` is a real impulse in kg·m/s (it adds `impulse / Mass` to the velocity, with Mass in kg). Multiply by `part.Mass` to change the speed by an exact amount.
+- The key hints, the crystal counter and the "The test changed…" bar are in normal case.
 
 ## [0.18.2] - 2026-12-13
 

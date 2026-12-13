@@ -125,6 +125,7 @@ The window has a **search** field at the top (just start typing; **Enter** inser
 | PARTS | CUBE, SPHERE, CYLINDER, PYRAMID, RAMP: a `Part` with that shape |
 | GAMEPLAY | PLAYER START (only one per scene), CRYSTAL (a glowing collectible), LAVA (restarts the player), GOAL (wins the game) |
 | LIGHT AND EFFECTS | POINT LIGHT, SPOT LIGHT, EFFECT (particles, designed in the VFX MAKER; with a part selected it sits on the part, see [VFX maker](vfx.md)) |
+| VEHICLES AND PHYSICS | CAR (a car you can drive, see [Vehicles](vehicles.md)), PHYSICS CRATE (an unfrozen wooden crate), BALL (an unfrozen ball). See [Physics](physics.md). |
 | ORGANIZE | MODEL, FOLDER: empty groups |
 | SCRIPTS AND ANIMATION | SCRIPT (opens in the code editor), MODULE SCRIPT (for `require`), ANIMATION (into the selected Model or part, opens the animator) |
 | SOUND | SOUND. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |

@@ -102,8 +102,35 @@ struct Entity {
     // scripts
     std::string source;               // SLC code
 
-    // physics: frozen objects never move by themselves; the others fall, slide and can be pushed
+    // physics: frozen objects never move by themselves; the others fall, tumble, slide and can be pushed.
+    // An unfrozen Model moves as one rigid body made of its parts.
     bool        frozen = true;
+
+    // vehicles: a Model that drives. Its parts named "Wheel..." are the wheels; the biggest other part
+    // is the body (its front is its -Z side). Values like a car's handling file (G = 9.81 m/s2).
+    bool        vehicle = false;
+    struct VehicleCfg {
+        float mass = 1400;            // kg
+        float driveForce = 0.40f;     // engine pull in first gear, in G
+        float topSpeed = 170;         // km/h
+        int   gears = 5;
+        float driveBias = 0.0f;       // 0 = rear-wheel drive, 1 = front, 0.5 = all wheels
+        float brakeForce = 0.9f;      // in G
+        float brakeBias = 0.6f;       // share of braking on the front wheels
+        float handbrake = 0.8f;       // in G, rear wheels
+        float steerLock = 35;         // degrees
+        float gripMax = 1.7f;         // tire grip in G at the best slip
+        float gripMin = 1.4f;         // grip in G while sliding
+        float slipAngle = 10;         // degrees of tire slip with the most grip
+        float stiffness = 0.8f;       // springs: 1 = the car sits halfway down its travel
+        float damping = 0.45f;        // dampers: 1 = no bounce at all
+        float travel = 0.25f;         // suspension length in meters
+        float antiRoll = 0.3f;        // anti-roll bars: less lean in corners
+        float downforce = 0.0f;       // extra grip at top speed, in G
+        float rollCentre = 0.2f;       // 0 = side forces at the road (more body roll), 1 = at the center of mass
+        vec3  comOffset{0, -0.2f, 0};  // center of mass, from the middle of the body
+        int   mode = 0;               // 0 Normal (assisted), 1 Simulation
+    } veh;
 
     // sounds (the file is in `audio`; `range` is how far a 3D sound is heard)
     std::string audio;
@@ -162,6 +189,7 @@ struct Entity {
     float time = 0;
     bool  collected = false;
     vec3  vel;                        // unfrozen parts
+    vec3  angVel;                     // turning speed (radians per second, world axes)
     bool  asleep = false;             // resting: not simulated until something touches it
     int   voice = 0;                  // the playing sound
     bool  animPlaying = false;        // animations
@@ -240,6 +268,10 @@ public:
     void    makeDefault();                   // demo scene for the first launch
     void    makeBaseplate();                 // an empty world: a floor and a player start
     void    makeMultiplayer();               // the Multiplayer Test template: shared gems, a lift, a scoreboard
+    void    makePhysicsTest();               // the PHSX Test template: a car, a race track, a parkour course, crates
+    // a drivable car (a vehicle Model with a body, a cabin, lights and 4 wheels), standing on `ground` (y);
+    // it faces yawDeg (0 = -Z). Returns the Model's id.
+    int     addCar(const vec3& at, float yawDeg = 0, int parent = WORKSPACE, const vec3& color = {0.75f, 0.1f, 0.1f});
 
     // hierarchy
     std::vector<int> children(int parent) const;     // in order

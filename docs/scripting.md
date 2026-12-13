@@ -424,11 +424,11 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Touched` | event | Fires when the player starts touching it |
 | `Frozen` | boolean | `false` = physics moves it (falls, slides, can be pushed). See [Physics](physics.md). |
 | `Velocity` | vector | Speed of an unfrozen part. Setting it launches the part. |
-| `Mass` | number | Its volume in m³. Read-only. |
+| `Mass` | number | In kg: its volume times its material's density. Read-only. |
 
 | Method | |
 |---|---|
-| `part:ApplyImpulse(vector)` | Pushes an unfrozen part: adds `vector / Mass` to its velocity |
+| `part:ApplyImpulse(vector)` | Pushes an unfrozen part with an impulse in kg·m/s: adds `vector / Mass` to its velocity |
 
 ### Light
 
@@ -486,6 +486,8 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 | Property | |
 |---|---|
 | `Pivot` | Center of everything inside. Setting it moves all children (same as `:PivotTo`). |
+| `Frozen` | Model only. `false` = the whole Model is one rigid body. See [Physics](physics.md#models-are-one-body). |
+| `IsVehicle` | Model only. A car the player can drive. Vehicles have many more properties, methods and events: see [Vehicles](vehicles.md#scripts). |
 
 ### Script
 

@@ -866,7 +866,19 @@ std::string Scene::serialize() const {
         o << "class " << kindKey(e.kind) << "\n";
         o << "parent " << e.parent << "\n";
         o << "name " << e.name << "\n";
-        if (e.isGroup()) { o << "end\n"; continue; }
+        if (e.isGroup()) {
+            if (!e.frozen) o << "frozen 0\n";
+            if (e.vehicle) {
+                const Entity::VehicleCfg& v = e.veh;
+                o << "vehicle " << v.mass << " " << v.driveForce << " " << v.topSpeed << " " << v.gears << " " << v.driveBias << " "
+                  << v.brakeForce << " " << v.brakeBias << " " << v.handbrake << " " << v.steerLock << " " << v.gripMax << " "
+                  << v.gripMin << " " << v.slipAngle << " " << v.stiffness << " " << v.damping << " " << v.travel << " "
+                  << v.antiRoll << " " << v.downforce << " " << v.rollCentre << " " << v.comOffset.x << " " << v.comOffset.y << " "
+                  << v.comOffset.z << " " << v.mode << "\n";
+            }
+            o << "end\n";
+            continue;
+        }
         if (e.kind == Kind::Effect) {
             putVec(o, "pos", e.pos);
             putVec(o, "color", e.color);
@@ -1080,6 +1092,15 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "lightshadows") cur.lightShadows = std::atoi(r) != 0;
         else if (key == "spot") { cur.spot = true; cur.spotAngle = (float)std::atof(r); }
         else if (key == "frozen") cur.frozen = std::atoi(r) != 0;
+        else if (key == "vehicle") {
+            Entity::VehicleCfg& v = cur.veh;
+            cur.vehicle = true;
+            std::istringstream vs(rest);
+            vs >> v.mass >> v.driveForce >> v.topSpeed >> v.gears >> v.driveBias >> v.brakeForce >> v.brakeBias >> v.handbrake >>
+                v.steerLock >> v.gripMax >> v.gripMin >> v.slipAngle >> v.stiffness >> v.damping >> v.travel >> v.antiRoll >>
+                v.downforce >> v.rollCentre >> v.comOffset.x >> v.comOffset.y >> v.comOffset.z >> v.mode;
+            v.gears = std::max(1, std::min(8, v.gears));
+        }
         else if (key == "colorend") cur.colorEnd = readVec(r);
         else if (key == "rate") cur.rate = (float)std::atof(r);
         else if (key == "burst") cur.burst = std::atoi(r);
@@ -1253,4 +1274,183 @@ int Scene::pick(const vec3& origin, const vec3& dir, bool includeLights, float* 
     }
     if (outDist) *outDist = bestT;
     return best;
+}
+
+// ---------------------------------------------------------------- a car
+
+int Scene::addCar(const vec3& at, float yawDeg, int parent, const vec3& color) {
+    Entity& car = add(Kind::Model, Shape::Cube, parent);
+    car.name = uniqueName("Car");
+    car.vehicle = true;
+    car.frozen = false;
+    int id = car.id;
+    float yr = -yawDeg * PI / 180.0f;
+    auto place = [&](const vec3& local) {   // turned around Y like the car
+        float c = std::cos(yr), s = std::sin(yr);
+        return at + vec3(local.x * c + local.z * s, local.y, -local.x * s + local.z * c);
+    };
+    auto part = [&](const char* name, Shape sh, const vec3& local, const vec3& size, const vec3& col, int mat, float rz = 0) {
+        Entity& e = add(Kind::Part, sh, id);
+        e.name = name;
+        e.pos = place(local);
+        e.scale = size;
+        e.rot = {0, yawDeg, rz};
+        e.color = col;
+        applyMaterial(e, mat);
+        e.frozen = true;
+        return e.id;
+    };
+    int body = part("Body", Shape::Cube, {0, 0.78f, 0}, {1.9f, 0.55f, 4.4f}, color, 1);
+    find(body)->roughness = 0.22f;
+    part("Cabin", Shape::Cube, {0, 1.28f, 0.25f}, {1.65f, 0.5f, 2.1f}, {0.12f, 0.14f, 0.18f}, 6);
+    part("Bumper Front", Shape::Cube, {0, 0.62f, -2.22f}, {1.95f, 0.22f, 0.12f}, {0.75f, 0.75f, 0.78f}, 1);
+    part("Bumper Rear", Shape::Cube, {0, 0.62f, 2.22f}, {1.95f, 0.22f, 0.12f}, {0.75f, 0.75f, 0.78f}, 1);
+    int hl = part("Headlight L", Shape::Cube, {-0.62f, 0.82f, -2.2f}, {0.38f, 0.14f, 0.06f}, {1, 0.97f, 0.85f}, 8);
+    int hr = part("Headlight R", Shape::Cube, {0.62f, 0.82f, -2.2f}, {0.38f, 0.14f, 0.06f}, {1, 0.97f, 0.85f}, 8);
+    int tl = part("Taillight L", Shape::Cube, {-0.65f, 0.82f, 2.2f}, {0.36f, 0.12f, 0.06f}, {1, 0.08f, 0.05f}, 8);
+    int tr = part("Taillight R", Shape::Cube, {0.65f, 0.82f, 2.2f}, {0.36f, 0.12f, 0.06f}, {1, 0.08f, 0.05f}, 8);
+    for (int l : {hl, hr, tl, tr}) find(l)->solid = false;
+    const char* names[4] = {"Wheel FL", "Wheel FR", "Wheel RL", "Wheel RR"};
+    for (int i = 0; i < 4; ++i) {
+        float x = (i & 1) ? 0.95f : -0.95f, z = (i & 2) ? 1.42f : -1.42f;
+        int w = part(names[i], Shape::Cylinder, {x, 0.37f, z}, {0.74f, 0.3f, 0.74f}, {0.07f, 0.07f, 0.08f}, 0, 90);
+        find(w)->roughness = 0.9f;
+        find(w)->solid = false;
+    }
+    find(id)->pos = place({0, 0.8f, 0});
+    return id;
+}
+
+// ---------------------------------------------------------------- the PHSX Test template
+
+void Scene::makePhysicsTest() {
+    clear();
+    gravity = 20.0f;
+    applyPreset(lighting, 0);
+    lighting.sunRays = 0.6f;
+    lighting.fogDensity = 0.0035f;
+    auto part = [&](const std::string& name, Shape sh, const vec3& pos, const vec3& size, const vec3& col, int mat, int parent = WORKSPACE,
+                    float yaw = 0) -> Entity& {
+        Entity& e = add(Kind::Part, sh, parent);
+        e.name = name;
+        e.pos = pos;
+        e.scale = size;
+        e.rot = {0, yaw, 0};
+        e.color = col;
+        applyMaterial(e, mat);
+        return e;
+    };
+    auto group = [&](const std::string& name, Kind k = Kind::Folder) { Entity& g = add(k, Shape::Cube); g.name = name; return g.id; };
+
+    // the ground
+    part("Ground", Shape::Cube, {0, -0.5f, 0}, {420, 1, 420}, {0.36f, 0.55f, 0.28f}, 10);
+
+    // the race track: an oval, 14 m wide, two straights and two curves
+    int track = group("Race track");
+    const vec3 asphalt{0.22f, 0.22f, 0.24f};
+    const float R = 42, L = 120, W = 14;
+    part("Straight East", Shape::Cube, {R, 0.1f, 0}, {W, 0.2f, L + 0.5f}, asphalt, 4, track);
+    part("Straight West", Shape::Cube, {-R, 0.1f, 0}, {W, 0.2f, L + 0.5f}, asphalt, 4, track);
+    const int N = 18;
+    for (int side = 0; side < 2; ++side) {
+        float cz = side ? L * 0.5f : -L * 0.5f;
+        for (int i = 0; i < N; ++i) {
+            float a0 = PI * i / N, a1 = PI * (i + 1) / N, am = (a0 + a1) * 0.5f;
+            // around the end of the oval: x = R cos, z = cz -/+ R sin
+            float sgn = side ? 1.0f : -1.0f;
+            vec3 c{R * std::cos(am), 0.1f, cz + sgn * R * std::sin(am)};
+            float chord = 2 * (R + W * 0.5f) * std::sin((a1 - a0) * 0.5f) + 0.6f;
+            vec3 tangent{-std::sin(am), 0, sgn * std::cos(am)};
+            float yaw = std::atan2(tangent.x, -tangent.z) * 180.0f / PI;
+            part("Curve", Shape::Cube, c, {W, 0.2f, chord}, asphalt, 4, track, yaw);
+            // kerbs on the inside, red and white
+            vec3 kc{(R - W * 0.5f - 0.5f) * std::cos(am), 0.12f, cz + sgn * (R - W * 0.5f - 0.5f) * std::sin(am)};
+            Entity& k = part("Kerb", Shape::Cube, kc, {1.0f, 0.24f, chord * (R - W * 0.5f) / (R + W * 0.5f)},
+                             i % 2 ? vec3(0.9f, 0.9f, 0.9f) : vec3(0.85f, 0.12f, 0.1f), 0, track, yaw);
+            (void)k;
+        }
+    }
+    part("Start line", Shape::Cube, {R, 0.205f, 20}, {W, 0.02f, 1.2f}, {0.95f, 0.95f, 0.95f}, 0, track).solid = false;
+    // a jump on the west straight (cars go north on the east side, south on the west side)
+    part("Jump", Shape::Ramp, {-R, 0.95f, -10}, {8, 1.5f, 10}, {0.85f, 0.6f, 0.15f}, 4, track, 180);
+    part("Landing", Shape::Ramp, {-R, 0.95f, 14}, {8, 1.5f, 10}, {0.85f, 0.6f, 0.15f}, 4, track);
+    // traffic cones to knock over on the east straight
+    int cones = group("Cones");
+    for (int i = 0; i < 10; ++i) {
+        Entity& c = part("Cone", Shape::Cylinder, {R + ((i % 2) ? 2.5f : -2.5f), 0.6f, -14.0f - i * 5.0f}, {0.45f, 0.8f, 0.45f},
+                         {1.0f, 0.45f, 0.08f}, 0, cones);
+        c.frozen = false;
+    }
+
+    // surfaces in the middle: concrete, sand and ice (drive onto them from the track)
+    part("Skid pad (concrete)", Shape::Cube, {0, -0.38f, -25}, {40, 1, 30}, {0.6f, 0.6f, 0.6f}, 4);
+    part("Sand", Shape::Cube, {-8, -0.38f, 15}, {20, 1, 24}, {0.86f, 0.76f, 0.52f}, 11);
+    part("Ice", Shape::Cube, {14, -0.38f, 15}, {20, 1, 24}, {0.78f, 0.9f, 1.0f}, 9);
+
+    // a wall of crates to drive through, and a pyramid of crates
+    int crates = group("Crates");
+    for (int row = 0; row < 4; ++row)
+        for (int i = 0; i < 6; ++i) {
+            Entity& c = part("Crate", Shape::Cube, {-R - 5 + i * 1.65f + (row % 2) * 0.8f, 0.4f + 0.81f + row * 0.81f, -48},
+                             {1.6f, 0.8f, 0.8f}, {0.62f, 0.42f, 0.22f}, 2, crates);
+            c.frozen = false;
+        }
+    for (int lvl = 0; lvl < 5; ++lvl)
+        for (int i = 0; i < 5 - lvl; ++i) {
+            Entity& c = part("Crate", Shape::Cube, {64.0f + i * 1.05f + lvl * 0.525f, 0.5f + lvl * 1.0f, 38}, {1, 1, 1},
+                             {0.55f, 0.37f, 0.2f}, 2, crates);
+            c.frozen = false;
+        }
+    // balls on a slope
+    part("Ball slope", Shape::Ramp, {72, 2.5f, 20}, {8, 5, 12}, {0.5f, 0.55f, 0.6f}, 4, WORKSPACE, 0);
+    for (int i = 0; i < 6; ++i) {
+        Entity& b = part("Ball", Shape::Sphere, {69.5f + i * 1.0f, 5.8f + (i % 2) * 0.4f, 15.5f}, {0.8f, 0.8f, 0.8f},
+                         i % 2 ? vec3(0.95f, 0.2f, 0.25f) : vec3(0.25f, 0.5f, 0.95f), i % 3 == 0 ? 1 : 0);
+        b.frozen = false;
+    }
+
+    // the parkour course, east of the track: stairs, gaps, a beam, a moving platform, a tower
+    int pk = group("Parkour");
+    const vec3 stone{0.55f, 0.55f, 0.58f}, hi{0.95f, 0.65f, 0.2f};
+    for (int i = 0; i < 6; ++i) part("Step", Shape::Cube, {62, 0.25f + i * 0.5f, -5.0f - i * 1.2f}, {4, 0.5f + i * 1.0f, 1.2f}, stone, 3, pk).pos.y = (0.5f + i * 1.0f) * 0.5f;
+    float y = 6.0f;
+    float z = -16;
+    const float gaps[5] = {2.0f, 2.5f, 3.0f, 3.5f, 4.0f};
+    part("Platform", Shape::Cube, {62, y - 0.25f, -14}, {4, 0.5f, 3}, hi, 4, pk);
+    for (int i = 0; i < 5; ++i) {
+        z -= gaps[i] + 3;
+        part("Platform", Shape::Cube, {62, y - 0.25f + i * 0.5f, z}, {3, 0.5f, 3}, i % 2 ? hi : stone, 4, pk);
+    }
+    float zb = z - 3;
+    part("Beam", Shape::Cube, {62, y + 2 - 0.15f, zb - 5}, {0.5f, 0.3f, 10}, {0.62f, 0.42f, 0.22f}, 2, pk);
+    Entity& lift = part("Moving platform", Shape::Cube, {62, y + 2, zb - 13}, {3, 0.5f, 3}, {0.3f, 0.7f, 1.0f}, 1, pk);
+    lift.behavior = Behavior::Bob;
+    part("Ramp up", Shape::Ramp, {62, y + 3.5f, zb - 20}, {4, 3, 8}, stone, 3, pk, 180);
+    Entity& top = part("Tower top", Shape::Cube, {62, y + 4.75f, zb - 28}, {6, 0.5f, 6}, hi, 4, pk);
+    (void)top;
+    part("Goal", Shape::Cylinder, {62, y + 5.1f, zb - 28}, {2, 0.2f, 2}, {0.3f, 1.0f, 0.4f}, 8, pk).behavior = Behavior::Goal;
+    // crates on the tower, to push off
+    for (int i = 0; i < 3; ++i) {
+        Entity& c = part("Crate", Shape::Cube, {60.5f + i * 1.5f, y + 5.5f, zb - 26}, {1, 1, 1}, {0.62f, 0.42f, 0.22f}, 2, pk);
+        c.frozen = false;
+    }
+
+    // the player and the car
+    Entity& s = add(Kind::Part, Shape::Spawn);
+    s.name = "Player start";
+    s.pos = {54, 0.9f, 22};
+    s.rot = {0, -90, 0};
+    addCar({R, 0.2f, 24}, 0);
+    addCar({R - 4, 0.2f, 30}, 0, WORKSPACE, {0.15f, 0.35f, 0.85f});
+
+    // a short welcome
+    Entity& sc = add(Kind::Script, Shape::Cube);
+    sc.name = "Welcome";
+    sc.source =
+        "message(\"PHSX Test\", 3)\n"
+        "print(\"Walk to a car and press E to drive\")\n"
+        "print(\"Cars: W S gas / brake, A D steer, Space handbrake, E get out\")\n"
+        "print(\"Try the jump, the cones, the crate wall, sand and ice in the middle\")\n"
+        "print(\"Parkour: east of the track, up the stairs to the green goal\")\n";
+    refresh();
 }

@@ -23,15 +23,26 @@ public:
     float jumpSpeed = 7.0f;
     float gravity = 20.0f;
     float stepHeight = 0.55f;
+    // how movement feels (m/s per second): speeding up, slowing down, turning around, steering in the air
+    float groundAccel = 32.0f;
+    float groundDecel = 26.0f;
+    float turnAccel = 48.0f;
+    float airAccel = 9.0f;
+    float coyoteTime = 0.12f;      // a jump still works this long after walking off an edge
+    float jumpBufferTime = 0.12f;  // a jump pressed this long before landing happens on landing
+    float landDip = 0;             // how far the camera dips after a landing (goes back up by itself)
+    int   groundMaterial = -1;     // the material under the feet (-1 = in the air)
 
     AABB boxAt(const vec3& p) const {
         return {{p.x - radius, p.y, p.z - radius}, {p.x + radius, p.y + height, p.z + radius}};
     }
-    vec3 eye() const { return pos + vec3(0, eyeHeight, 0); }
+    vec3 eye() const { return pos + vec3(0, eyeHeight - landDip, 0); }
 
     void update(const Scene& scene, const PlayerInput& in, float yaw, float dt);
 
 private:
+    float coyote = 0, jumpBuffer = 0;
+    bool  jumpWasDown = false;
     bool moveAxis(const Scene& s, int axis, float amount);
     bool rampSurface(const Scene& s, const vec3& p, float& surfaceY) const;
 };

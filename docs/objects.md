@@ -47,7 +47,7 @@ The basic building block: a solid shape.
 | `Behavior` | BEHAVIOR | `behavior` | enum | `None` | What it does in play mode. See [Gameplay](gameplay.md#behaviors). |
 | `Frozen` | FROZEN | `frozen` | bool | true | Stays in place. Unfrozen parts fall, slide and can be pushed in the game. See [Physics](physics.md). |
 | `Velocity` | – | – | vector | 0, 0, 0 | Scripts only: speed of an unfrozen part |
-| `Mass` | – | – | number | volume | Scripts only, read-only |
+| `Mass` | – | – | number | kg | Scripts only, read-only: volume × material density |
 
 ### Shapes
 
@@ -104,12 +104,14 @@ The 16 lights nearest to the camera are used at a time. When a point light is se
 
 ## Model
 
-Groups objects into one "thing". It has no properties besides `Name` and `Parent`.
+Groups objects into one "thing".
 
 | Panel item | Description |
 |---|---|
 | CONTAINS | Number of objects inside (at any depth) |
 | PIVOT | Center of everything inside. Editing it moves all children. |
+| FROZEN | On (default): the parts inside follow their own Frozen setting. Off: the whole Model is one rigid body. See [Physics](physics.md#models-are-one-body). |
+| VEHICLE | The Model is a car the player can drive, with its handling values below. See [Vehicles](vehicles.md). |
 | UNGROUP | Moves the children to the Model's parent and deletes the Model |
 
 Clicking any part of a Model in the viewport selects the whole Model.

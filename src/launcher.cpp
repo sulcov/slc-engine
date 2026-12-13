@@ -479,10 +479,10 @@ void Launcher::drawNewDialog() {
     yy += 24 * s;
     ui.label(px, yy, UI::nice("START FROM").c_str(), theme::dim);
     yy += 10 * s;
-    float tw = (iw - 12 * s) / 3, th = 50 * s;
-    const char* names[] = {"BASEPLATE", "DEMO", "MULTIPLAYER"};
-    const char* desc[] = {"Empty world", "Sample level", "Play together"};
-    for (int t = 0; t < 3; ++t) {
+    float tw = (iw - 18 * s) / 4, th = 50 * s;
+    const char* names[] = {"BASEPLATE", "DEMO", "MULTIPLAYER", "PHSX TEST"};
+    const char* desc[] = {"Empty world", "Sample level", "Play together", "Car, track, parkour"};
+    for (int t = 0; t < 4; ++t) {
         float tx = px + t * (tw + 6 * s);
         std::string id = std::string("np_t") + std::to_string(t);
         bool sel = newTemplate == t;
@@ -498,13 +498,21 @@ void Launcher::drawNewDialog() {
             ui.rect(ix + 2 * s, iy + 6 * s, 6 * s, 8 * s, {0.70f, 0.50f, 0.30f});
             ui.rect(ix + 17 * s, iy + 2 * s, 5 * s, 5 * s, {0.4f, 0.8f, 1.0f});
         }
+        if (t == 3) {   // a car and crates
+            ui.rect(ix + 1 * s, iy + 8 * s, 12 * s, 4 * s, {0.85f, 0.2f, 0.2f});
+            ui.rect(ix + 3 * s, iy + 5 * s, 7 * s, 3 * s, {0.2f, 0.22f, 0.28f});
+            ui.rect(ix + 2 * s, iy + 12 * s, 3 * s, 2 * s, {0.1f, 0.1f, 0.1f});
+            ui.rect(ix + 9 * s, iy + 12 * s, 3 * s, 2 * s, {0.1f, 0.1f, 0.1f});
+            ui.rect(ix + 16 * s, iy + 9 * s, 5 * s, 5 * s, {0.62f, 0.42f, 0.22f});
+            ui.rect(ix + 18 * s, iy + 4 * s, 5 * s, 5 * s, {0.55f, 0.37f, 0.2f});
+        }
         if (t == 2) {   // two players
             ui.rect(ix + 3 * s, iy + 6 * s, 4 * s, 8 * s, {0.95f, 0.45f, 0.25f});
             ui.rect(ix + 17 * s, iy + 6 * s, 4 * s, 8 * s, {0.26f, 0.56f, 0.96f});
             ui.rect(ix + 3 * s, iy + 3 * s, 4 * s, 3 * s, {0.95f, 0.85f, 0.72f});
             ui.rect(ix + 17 * s, iy + 3 * s, 4 * s, 3 * s, {0.95f, 0.85f, 0.72f});
         }
-        ui.label(tx + 6 * s, yy + 29 * s, names[t], theme::text);
+        ui.label(tx + 6 * s, yy + 29 * s, UI::nice(names[t]).c_str(), theme::text);
         ui.label(tx + 6 * s, yy + 39 * s, fit(ui, desc[t], tw - 10 * s).c_str(), theme::dim, s * 0.75f);
         if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) newTemplate = t;
     }
@@ -529,7 +537,8 @@ void Launcher::drawNewDialog() {
         ProjectInfo info;
         std::string err;
         if (!project::create(library->parentDir, name,
-                             newTemplate == 1 ? project::Template::Demo : newTemplate == 2 ? project::Template::Multiplayer : project::Template::Baseplate,
+                             newTemplate == 1 ? project::Template::Demo : newTemplate == 2 ? project::Template::Multiplayer
+                             : newTemplate == 3 ? project::Template::PhysicsTest : project::Template::Baseplate,
                              info, err)) {
             newError = err;
             return;

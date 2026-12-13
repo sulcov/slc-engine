@@ -41,17 +41,55 @@ void Player::update(const Scene& s, const PlayerInput& in, float yaw, float dt) 
     vec3 wish = fwd * in.forward + rgt * in.right;
     if (length(wish) > 1.0f) wish = normalize(wish);
 
-    float speed = in.crouch ? crouchSpeed : (in.sprint ? sprintSpeed : walkSpeed);
+    // what the player stands on: ice is slippery, sand is slow
+    float traction = 1.0f, surfaceSpeed = 1.0f;
+    groundMaterial = -1;
+    if (onGround) {
+        if (int g = s.overlapping(boxAt(pos - vec3(0, 0.06f, 0)))) {
+            if (const Entity* ge = s.find(g)) groundMaterial = ge->material;
+        }
+        if (groundMaterial == 9) traction = 0.12f;
+        if (groundMaterial == 11) surfaceSpeed = 0.8f;
+    }
+
+    float speed = (in.crouch ? crouchSpeed : (in.sprint ? sprintSpeed : walkSpeed)) * surfaceSpeed;
     vec3 target = wish * speed;
     wishVel = target;
-    float accel = onGround ? 14.0f : 2.5f;
-    float t = clampf(accel * dt, 0.0f, 1.0f);
-    vel.x = lerpf(vel.x, target.x, t);
-    vel.z = lerpf(vel.z, target.z, t);
 
-    if (onGround && in.jump) { vel.y = jumpSpeed; onGround = false; }
+    // momentum: speed builds up and dies down instead of snapping to the target
+    vec3 hv{vel.x, 0, vel.z};
+    if (onGround) {
+        bool turning = length(wish) > 0.1f && dot(hv, target) < 0;   // pushing against the way you go
+        float rate = (length(wish) > 0.1f ? (turning ? turnAccel : groundAccel) : groundDecel) * traction;
+        vec3 d = target - hv;
+        float dl = length(d);
+        if (dl > 1e-5f) hv = hv + d * (std::fmin(rate * dt, dl) / dl);
+    } else {
+        // in the air you can steer a little, and you keep the speed you jumped with
+        float cap = std::fmax(length(hv), speed);
+        if (length(wish) > 0.1f) {
+            hv = hv + wish * (airAccel * dt);
+            float l = length(hv);
+            if (l > cap) hv = hv * (cap / l);
+        }
+    }
+    vel.x = hv.x;
+    vel.z = hv.z;
+
+    // jumping: a short grace time after walking off an edge, and a press shortly before landing still counts
+    bool pressed = in.jump && !jumpWasDown;
+    jumpWasDown = in.jump;
+    coyote = onGround ? coyoteTime : std::fmax(0.0f, coyote - dt);
+    jumpBuffer = pressed ? jumpBufferTime : std::fmax(0.0f, jumpBuffer - dt);
+    if (jumpBuffer > 0 && coyote > 0) {
+        vel.y = jumpSpeed;
+        onGround = false;
+        coyote = jumpBuffer = 0;
+    }
     vel.y -= gravity * dt;
     if (vel.y < -50.0f) vel.y = -50.0f;
+    bool wasOnGround = onGround;
+    float fallSpeed = -vel.y;
 
     for (int axis : {0, 2}) {
         float amount = (&vel.x)[axis] * dt;
@@ -92,4 +130,8 @@ void Player::update(const Scene& s, const PlayerInput& in, float yaw, float dt) 
             onGround = true;
         }
     }
+
+    // landing: the camera dips a little, more after a long fall
+    if (onGround && !wasOnGround && fallSpeed > 4.0f) landDip = std::fmin(0.35f, (fallSpeed - 4.0f) * 0.03f + 0.06f);
+    landDip = std::fmax(0.0f, landDip - dt * 1.2f);
 }

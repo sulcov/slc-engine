@@ -1823,6 +1823,7 @@ const PixelIcon IC_FRAME = {{"#########", "#+++++++#", "#+.....+#", "#+.....+#",
 const PixelIcon IC_LABEL = {{"#########", "#########", "...###...", "...###...", "...###...", "...###...", "...###...", "...###...", "........."}};
 const PixelIcon IC_BUTTON = {{".........", ".#######.", "#+++++++#", "#+w---++#", "#+++++++#", "#-------#", ".#######.", ".........", "........."}};
 const PixelIcon IC_TEXTBOX = {{"#########", "#+++++++#", "#+#+++++#", "#+#+++++#", "#+#+++++#", "#+++++++#", "#########", ".........", "........."}};
+const PixelIcon IC_CAR = {{".........", "..#####..", ".#+w+w+#.", "#########", "#+#####+#", "#########", ".kk...kk.", ".kk...kk.", "........."}};
 const PixelIcon IC_IMAGE = {{"#########", "#+++++w+#", "#+++++++#", "#++#++++#", "#+###+#+#", "#######+#", "#########", ".........", "........."}};
 
 void drawPixelIcon(UI& ui, const PixelIcon& ic, float x, float y, float cell, const vec3& main, bool dim) {
@@ -1866,7 +1867,10 @@ const PixelIcon& iconFor(const Entity* e, int serviceId, vec3& col) {
         return IC_GUI;
     }
     switch (e->kind) {
-        case Kind::Model: col = {0.95f, 0.60f, 0.25f}; return IC_MODEL;
+        case Kind::Model:
+            if (e->vehicle) { col = {0.85f, 0.2f, 0.2f}; return IC_CAR; }
+            col = {0.95f, 0.60f, 0.25f};
+            return IC_MODEL;
         case Kind::Folder: col = {0.85f, 0.70f, 0.40f}; return IC_FOLDER;
         case Kind::Light: col = {1.00f, 0.85f, 0.35f}; return e->spot ? IC_SPOT : IC_LIGHT;
         case Kind::Effect: col = {1.00f, 0.50f, 0.85f}; return IC_EFFECT;
@@ -1908,14 +1912,18 @@ void Editor::freezeSelected() {
         if (in) parts.push_back(&e);
     }
     if (parts.empty()) { status("SELECT PARTS TO FREEZE"); return; }
-    bool all = true;
-    for (Entity* e : parts) all = all && e->frozen;
+    bool all = selectionFrozen();
     for (Entity* e : parts) e->frozen = !all;
+    // a selected Model moves as one body when it isn't frozen
+    for (int id : selection)
+        if (Entity* m = scene.find(id)) if (m->kind == Kind::Model) m->frozen = !all;
     status(std::string(all ? "UNFROZE " : "FROZE ") + std::to_string(parts.size()) + (parts.size() == 1 ? " PART" : " PARTS"));
 }
 
 bool Editor::selectionFrozen() const {
-    // the selected parts and the parts inside selected groups: all frozen?
+    // the selected parts and the parts inside selected groups: all frozen? (an unfrozen Model counts as unfrozen)
+    for (int id : selection)
+        if (const Entity* m = scene.find(id)) if (m->kind == Kind::Model && !m->frozen) return false;
     bool any = false;
     for (const Entity& e : scene.entities) {
         if (!e.isGeometry()) continue;
@@ -3045,6 +3053,52 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
                 }
             }
         }
+        if (e0.kind == Kind::Model) {
+            Entity& m = *scene.find(id);
+            bool loose = !m.frozen;
+            if (ui.checkbox("mfrozen", x, y, iw, "Frozen", m.frozen)) loose = !m.frozen;
+            y += rh + p;
+            (void)loose;
+            ui.checkbox("mvehicle", x, y, iw, "Vehicle (drive it with E)", m.vehicle);
+            y += rh + p;
+            if (m.vehicle) {
+                Entity::VehicleCfg& v = m.veh;
+                sectionRow(ui, x, y, iw, "Vehicle");
+                auto num = [&](const char* label, const char* idp, float& val, float speed, int dec, float lo, float hi) {
+                    rowLabel(label);
+                    if (ui.dragFloat(idp, fx, y, fw, rh, val, speed, dec)) val = clampf(val, lo, hi);
+                    y += rh + p;
+                };
+                rowLabel("Driving");
+                if (ui.button("vmode", fx, y, fw, rh, v.mode ? "Simulation" : "Normal")) v.mode = 1 - v.mode;
+                y += rh + p;
+                num("Mass kg", "vmass", v.mass, 5, 0, 50, 100000);
+                num("Max km/h", "vtop", v.topSpeed, 0.5f, 0, 5, 600);
+                num("Power", "vpow", v.driveForce, 0.002f, 2, 0, 5);
+                float gears = (float)v.gears;
+                num("Gears", "vgears", gears, 0.05f, 0, 1, 8);
+                v.gears = (int)std::round(gears);
+                num("Drive front", "vbias", v.driveBias, 0.005f, 2, 0, 1);
+                sectionRow(ui, x, y, iw, "Tires");
+                num("Grip", "vgmax", v.gripMax, 0.005f, 2, 0.05f, 5);
+                num("Slide grip", "vgmin", v.gripMin, 0.005f, 2, 0.05f, 5);
+                num("Slip angle", "vslip", v.slipAngle, 0.05f, 1, 1, 45);
+                num("Steering", "vsteer", v.steerLock, 0.1f, 0, 1, 80);
+                num("Brakes", "vbrake", v.brakeForce, 0.005f, 2, 0, 5);
+                num("Brakes front", "vbbias", v.brakeBias, 0.005f, 2, 0, 1);
+                num("Handbrake", "vhand", v.handbrake, 0.005f, 2, 0, 5);
+                sectionRow(ui, x, y, iw, "Suspension");
+                num("Stiffness", "vstiff", v.stiffness, 0.005f, 2, 0.1f, 10);
+                num("Damping", "vdamp", v.damping, 0.005f, 2, 0, 3);
+                num("Travel m", "vtravel", v.travel, 0.002f, 2, 0.02f, 2);
+                num("Anti-roll", "vanti", v.antiRoll, 0.005f, 2, 0, 5);
+                num("Roll centre", "vroll", v.rollCentre, 0.005f, 2, 0, 1);
+                num("Downforce", "vdown", v.downforce, 0.005f, 2, 0, 5);
+                vecRow("Weight at", "vcom", v.comOffset, 0.01f, 2, -1e9f);
+                y += wrapText(ui, x, y, iw, "Parts named Wheel... are the wheels. The biggest other part is the body; its front is its -Z side. "
+                                            "Normal helps you steer; Simulation is heavy and slides more.", theme::dim) + p;
+            }
+        }
         y += p;
         y += wrapText(ui, x, y, iw, e0.kind == Kind::Model
                           ? "A MODEL GROUPS OBJECTS INTO ONE THING: CLICKING ANY PART IN THE VIEW SELECTS THE WHOLE MODEL."
@@ -3430,6 +3484,9 @@ std::string Editor::gameName() const {
 void Editor::startPlay(bool here) {
     if (playing) return;
     quitRequested = false;
+    physics::reset();
+    driving = 0;
+    chaseInit = false;
     closeAnimator();
     keepOffer = false;
     rewinding = false;
@@ -3520,7 +3577,10 @@ void Editor::startPlay(bool here) {
     ctx.guiFocus = &guiFocus;
     ctx.camera = &camState;
     ctx.loadScene = [this](const std::string& name, const std::string& at) { pendingScene = name; pendingStart = at; };
-    ctx.quit = [this]() { quitRequested = true; };   // a built game closes; a test goes back to the editor
+    ctx.quit = [this]() { quitRequested = true; };
+    ctx.enterVehicle = [this](int id) { if (driving != id) { if (driving) exitVehicle(); enterVehicle(id); } };
+    ctx.exitVehicle = [this]() { if (driving) exitVehicle(); };
+    ctx.driving = &driving;   // a built game closes; a test goes back to the editor
     ctx.sceneName = playSceneName;
     ctx.getFullscreen = []() { return plat::isFullscreen(); };
     ctx.setFullscreen = [this](bool on) {
@@ -3618,6 +3678,8 @@ void Editor::switchScene() {
 }
 
 void Editor::stopPlay() {
+    driving = 0;
+    physics::reset();
     if (!playing) return;
     scripts.stop();
     sounds::stopAll(scene);
@@ -3650,6 +3712,7 @@ void Editor::stopPlay() {
 }
 
 void Editor::respawn() {
+    if (driving) exitVehicle();
     // speeds set by scripts survive a respawn
     float walk = player.walkSpeed, sprint = player.sprintSpeed, jump = player.jumpSpeed;
     bool keep = playing && scripts.running();
@@ -3830,17 +3893,70 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     float left = dt;
     while (left > 0) {
         float step = left > 1.0f / 120.0f ? 1.0f / 120.0f : left;
-        player.update(scene, pi, playCam.yaw, step);
         physics::Body body;
-        body.exists = true;
-        body.box = player.boxAt(player.pos);
-        body.vel = player.wishVel;
+        if (driving) {
+            // in a vehicle: the player rides along, the vehicle takes the keys
+            const Entity* car = scene.find(driving);
+            if (!car || !car->vehicle || !car->live) exitVehicle();
+            else {
+                bool keys = active && !liveCode && !typing;
+                float thr = keys ? (in.down[plat::KEY_W] ? 1.f : 0.f) - (in.down[plat::KEY_S] ? 1.f : 0.f) : 0;
+                float str = keys ? (in.down[plat::KEY_D] ? 1.f : 0.f) - (in.down[plat::KEY_A] ? 1.f : 0.f) : 0;
+                physics::setVehicleInput(driving, thr, 0, str, keys && in.down[plat::KEY_SPACE]);
+            }
+        } else {
+            player.update(scene, pi, playCam.yaw, step);
+            body.exists = true;
+            body.box = player.boxAt(player.pos);
+            body.vel = player.wishVel;
+        }
         physics::step(scene, step, body);
         left -= step;
     }
     float targetEye = pi.crouch ? 1.0f : 1.62f;
     player.eyeHeight = lerpf(player.eyeHeight, targetEye, clampf(dt * 12.0f, 0, 1));
     playCam.pos = player.eye();
+
+    // vehicles: get in and out with E, the chase camera behind the car
+    nearVehicle = driving ? 0 : vehicleNear();
+    bool useKey = active && !liveCode && !typing && controls.defaultKeys && in.pressed[plat::KEY_E];
+    if (useKey && driving) exitVehicle();
+    else if (useKey && nearVehicle) enterVehicle(nearVehicle);
+    if (driving) {
+        vec3 cp, cf, cu, cv;
+        if (physics::vehicleFrame(driving, cp, cf, cu, cv)) {
+            player.pos = cp - vec3(0, 0.5f, 0);
+            player.vel = cv;
+            // the camera swings behind the car; the mouse looks around, then it comes back
+            if (plat::mouseLocked() && (in.mouseDX != 0 || in.mouseDY != 0)) {
+                chaseYaw += in.mouseDX * 0.004f;
+                chasePitch = clampf(chasePitch + in.mouseDY * 0.003f, -0.2f, 1.1f);
+                chaseIdle = 0;
+            } else chaseIdle += dt;
+            if (chaseIdle > 1.2f) {
+                chaseYaw *= std::exp(-3.0f * dt);
+                chasePitch = lerpf(chasePitch, 0.18f, clampf(2.0f * dt, 0, 1));
+            }
+            vec3 flat = normalize(vec3(cf.x, 0, cf.z));
+            if (length(flat) < 0.1f) flat = vec3(0, 0, -1);
+            float baseYaw = std::atan2(flat.x, -flat.z) + chaseYaw;
+            vec3 back{-std::sin(baseYaw), 0, std::cos(baseYaw)};
+            float dist = 7.0f + clampf(length(cv) * 0.04f, 0, 2.5f);
+            vec3 want = cp + back * (dist * std::cos(chasePitch)) + vec3(0, 1.4f + dist * std::sin(chasePitch), 0);
+            // don't go through walls
+            vec3 look = cp + vec3(0, 1.0f, 0);
+            vec3 dir = want - look;
+            float dl = length(dir);
+            float hit = dl > 0.01f ? physics::raycast(scene, look, dir * (1.0f / dl), dl, nullptr, driving) : -1;
+            if (hit >= 0) want = look + dir * ((hit - 0.3f) / dl);
+            if (!chaseInit) { chasePos = want; chaseInit = true; }
+            chasePos = chasePos + (want - chasePos) * clampf(8.0f * dt, 0, 1);
+            vec3 d = normalize(look - chasePos);
+            playCam.pos = chasePos;
+            playCam.yaw = std::atan2(d.x, -d.z);
+            playCam.pitch = std::asin(clampf(d.y, -0.99f, 0.99f));
+        }
+    }
 
     // object interaction
     AABB pb = player.boxAt(player.pos);
@@ -3930,26 +4046,58 @@ void Editor::drawPlayHud(const plat::Input& in) {
     }
     float s = ui.s;
     float cx = winW * 0.5f, cy = winH * 0.5f;
-    if (mouseFree) {
-        // no crosshair: the mouse is for the GUI
+    // vehicles: "E Drive" next to a car, the speedometer while driving
+    if (controls.defaultKeys && nearVehicle && !driving) {
+        const char* t = "E  Drive";
+        float tw = ui.textW(t) + 12 * s;
+        ui.rect(cx - tw * 0.5f, cy + 30 * s, tw, 13 * s, {0, 0, 0}, 0.5f);
+        ui.label(cx - tw * 0.5f + 6 * s, cy + 33 * s, t, {1, 1, 1});
+    }
+    if (driving) {
+        physics::VehicleState st;
+        if (physics::vehicleState(driving, st)) {
+            char sp[16], gr[16];
+            std::snprintf(sp, sizeof(sp), "%d", (int)std::round(std::fabs(st.speed)));
+            std::snprintf(gr, sizeof(gr), "%s", st.gear < 0 ? "R" : std::to_string(st.gear).c_str());
+            float bw = 70 * s, bh = 36 * s, bx = winW - bw - 10 * s, by = winH - bh - 10 * s;
+            ui.rect(bx, by, bw, bh, {0, 0, 0}, 0.5f);
+            renderer.text2D(bx + 6 * s, by + 5 * s, s * 2.6f, sp, {1, 1, 1});
+            ui.label(bx + 8 * s + Renderer::textWidth(sp, s * 2.6f), by + 14 * s, "km/h", {0.8f, 0.8f, 0.85f});
+            ui.label(bx + 6 * s, by + bh - 10 * s, (std::string("Gear ") + gr).c_str(), {0.8f, 0.8f, 0.85f});
+            // the engine's speed
+            float rw = bw - 40 * s;
+            ui.rect(bx + 34 * s, by + bh - 8 * s, rw, 3 * s, {0.25f, 0.25f, 0.28f});
+            ui.rect(bx + 34 * s, by + bh - 8 * s, rw * clampf(st.rpm, 0, 1), 3 * s, st.rpm > 0.9f ? vec3(1, 0.3f, 0.2f) : vec3(0.3f, 0.8f, 1.0f));
+            if (st.skidding) ui.label(bx + bw - 30 * s, by + 4 * s, "Skid", {1, 0.6f, 0.2f});
+            const char* dk = "W S  Gas / brake    A D  Steer    Space  Handbrake    E  Get out";
+            float dw = ui.textW(dk) + 10 * s;
+            ui.rect((winW - dw) * 0.5f, 8 * s, dw, 13 * s, {0, 0, 0}, 0.45f);
+            ui.label((winW - dw) * 0.5f + 5 * s, 11 * s, dk, {1, 1, 1});
+        }
+    }
+    if (mouseFree || driving) {
+        // no crosshair: the mouse is for the GUI, or the player sits in a car
     } else if (plat::mouseLocked()) {
         ui.rect(cx - 9, cy - 1, 18, 2, {1, 1, 1}, 0.85f);
         ui.rect(cx - 1, cy - 9, 2, 18, {1, 1, 1}, 0.85f);
     } else {
         ui.rect(0, 0, (float)winW, (float)winH, {0, 0, 0}, 0.45f);
-        const char* t = "CLICK TO CONTINUE";
+        std::string ct = UI::nice("CLICK TO CONTINUE");
+        const char* t = ct.c_str();
         ui.label((winW - ui.textW(t) * 1.5f) * 0.5f, cy - 10 * s, t, {1, 1, 1}, s * 1.5f);
     }
     char buf[64];
     if (gemsTotal > 0) {
-        std::snprintf(buf, sizeof(buf), "CRYSTALS %d/%d", gemsTaken, gemsTotal);
+        std::snprintf(buf, sizeof(buf), "Crystals %d/%d", gemsTaken, gemsTotal);
         ui.rect(8 * s, 8 * s, ui.textW(buf) + 10 * s, 13 * s, {0, 0, 0}, 0.45f);
         ui.label(13 * s, 11 * s, buf, {0.6f, 1.0f, 1.0f});
     }
-    const char* t = controls.defaultKeys
+    const char* t0 = controls.defaultKeys
                         ? (standalone ? "ESC = QUIT   F = FLASHLIGHT   R = RESTART   ALT = MOUSE"
                                       : "ESC = EDITOR   F1 = REWIND   F2 = CODE   F = LIGHT   R = RESTART   ALT = MOUSE")
                         : (standalone ? "ESC = QUIT   ALT = MOUSE" : "ESC = EDITOR   F1 = REWIND   F2 = CODE   ALT = MOUSE");
+    std::string tn = UI::nice(t0);
+    const char* t = tn.c_str();
     // the key hints: for the first seconds of a test, and while Tab is held; never in the finished game
     float hintAlpha = 0;
     if (!standalone) {
@@ -4274,7 +4422,7 @@ void Editor::keepTestChanges(bool selectedOnly) {
         Scene before = scene;
         scene = testEnd;
         cleanAfterTest(scene, before);
-        status("KEPT EVERYTHING THE TEST CHANGED (CTRL+Z TO UNDO)");
+        status("Kept everything the test changed (Ctrl+Z to undo)");
     }
     committed = scene.serialize();
     keepOffer = false;
@@ -4283,7 +4431,7 @@ void Editor::keepTestChanges(bool selectedOnly) {
 
 void Editor::drawKeepBanner() {
     float s = ui.s;
-    std::string t = "THE TEST CHANGED " + std::to_string(keepCount) + (keepCount == 1 ? " OBJECT" : " OBJECTS");
+    std::string t = "The test changed " + std::to_string(keepCount) + (keepCount == 1 ? " object" : " objects");
     float bh = 16 * s, by = vy + vh - bh - 6 * s;
     float bx = vx + 6 * s;
     float w1 = ui.textW("KEEP ALL") + 14 * s, w2 = selection.empty() ? -4 * s : ui.textW("KEEP SELECTED") + 14 * s, w3 = 14 * s;
@@ -4958,6 +5106,9 @@ const InsertItem INSERT_ITEMS[] = {
     {"SCRIPTS AND ANIMATION", "MODULE SCRIPT", Kind::Script, Shape::Cube, 11, {0.35f, 0.85f, 0.70f}, "{"},
     {"SCRIPTS AND ANIMATION", "ANIMATION", Kind::Animation, Shape::Cube, 0, {0.98f, 0.62f, 0.25f}, "A"},
     {"SOUND", "SOUND", Kind::Sound, Shape::Cube, 0, {0.40f, 0.80f, 0.95f}, "~"},
+    {"VEHICLES AND PHYSICS", "CAR", Kind::Model, Shape::Cube, 20, {0.85f, 0.2f, 0.2f}, ""},
+    {"VEHICLES AND PHYSICS", "PHYSICS CRATE", Kind::Part, Shape::Cube, 21, {0.62f, 0.42f, 0.22f}, ""},
+    {"VEHICLES AND PHYSICS", "BALL", Kind::Part, Shape::Sphere, 22, {0.9f, 0.9f, 0.92f}, ""},
     {"GUI", "FRAME", Kind::Frame, Shape::Cube, 0, {0.80f, 0.82f, 0.88f}, "#"},
     {"GUI", "LABEL", Kind::TextLabel, Shape::Cube, 0, {0.80f, 0.82f, 0.88f}, "T"},
     {"GUI", "BUTTON", Kind::TextButton, Shape::Cube, 0, {0.45f, 0.70f, 1.00f}, "B"},
@@ -5069,6 +5220,7 @@ void Editor::drawPicker(const plat::Input& in) {
             tmp.color = it.icon;
             tmp.spot = it.preset == 10;
             tmp.module = it.preset == 11;
+            tmp.vehicle = it.preset == 20;
             vec3 icol;
             const PixelIcon& pic = iconFor(&tmp, 0, icol);
             drawPixelIcon(ui, pic, ix, iy, s, icol, false);
@@ -5094,12 +5246,23 @@ void Editor::drawPicker(const plat::Input& in) {
         picker.open = picker.standalone = false;
         ui.clearFocus();
         insertCounts[it.label]++;
+        if (it.preset == 20) {
+            // a car where the camera looks, facing the same way
+            vec3 at = placeInFront(0.0f);
+            int car = scene.addCar(at, edCam.yaw / DEG, insertParentFor(Kind::Model));
+            scene.refresh();
+            select(car);
+            status("CAR ADDED - TEST AND PRESS E NEXT TO IT TO DRIVE");
+            return;
+        }
         size_t before = scene.entities.size();
         addObject(it.kind, it.shape, it.preset >= 10 ? 0 : it.preset);
         if (scene.entities.size() > before) {
             Entity& e = scene.entities.back();
             if (it.preset == 10) { e.spot = true; e.name = scene.uniqueName("SpotLight"); }
             if (it.preset == 11) { e.module = true; e.name = scene.uniqueName("Module"); }
+            if (it.preset == 21) { e.frozen = false; applyMaterial(e, 2); e.color = {0.62f, 0.42f, 0.22f}; e.name = scene.uniqueName("Crate"); }
+            if (it.preset == 22) { e.frozen = false; applyMaterial(e, 0); e.color = {0.9f, 0.9f, 0.92f}; e.name = scene.uniqueName("Ball"); }
         }
     }
 }
@@ -5223,4 +5386,55 @@ void Editor::drawViewCube() {
     ui.record("viewcube", vcX - vcR * 2, vcY - vcR * 2, vcR * 4, vcR * 4);
     if (vcHover >= 0) ui.record(std::string("viewcube:") + CUBE_FACES[vcHover].name, mx - 1, my - 1, 2, 2);
     if (vcHover >= 0 && ui.in->mousePressed[plat::MOUSE_LEFT] && !menu.open && !picker.open) lookFromSide(vcHover);
+}
+
+// ================================================================ vehicles
+
+int Editor::vehicleNear() const {
+    vec3 c = player.pos + vec3(0, 0.9f, 0);
+    int best = 0;
+    float bestD = 3.2f;
+    for (const Entity& e : scene.entities) {
+        if (!e.live || !e.vehicle) continue;
+        // the nearest of its parts
+        for (const Entity& p : scene.entities) {
+            if (!p.isGeometry() || !p.live) continue;
+            bool inside = false;
+            for (const Entity* q = scene.find(p.parent); q; q = scene.find(q->parent)) if (q->id == e.id) { inside = true; break; }
+            if (!inside) continue;
+            AABB b = p.bounds();
+            vec3 cl{clampf(c.x, b.min.x, b.max.x), clampf(c.y, b.min.y, b.max.y), clampf(c.z, b.min.z, b.max.z)};
+            float d = length(c - cl);
+            if (d < bestD) { bestD = d; best = e.id; }
+        }
+    }
+    return best;
+}
+
+void Editor::enterVehicle(int id) {
+    driving = id;
+    chaseInit = false;
+    chaseYaw = 0;
+    chasePitch = 0.18f;
+    if (const Entity* e = scene.find(id)) addOutput("Driving " + e->name + " (E = get out)", false);
+    scripts.vehicleEvent(id, "Entered");
+}
+
+void Editor::exitVehicle() {
+    int id = driving;
+    driving = 0;
+    physics::setVehicleInput(id, 0, 0.3f, 0, true);
+    vec3 cp, cf, cu, cv;
+    if (physics::vehicleFrame(id, cp, cf, cu, cv)) {
+        // out on the left side, on the ground
+        vec3 rightV = normalize(cross(cf, cu));
+        vec3 spot = cp - rightV * 2.2f + vec3(0, 1.5f, 0);
+        vec3 n;
+        float t = physics::raycast(scene, spot, {0, -1, 0}, 10, &n);
+        player.pos = t >= 0 ? spot - vec3(0, t - 0.02f, 0) : cp + vec3(0, 2, 0);
+        player.vel = vec3();
+        playCam.yaw = std::atan2(cf.x, -cf.z);
+        playCam.pitch = 0;
+    }
+    if (scene.find(id)) scripts.vehicleEvent(id, "Exited");
 }
