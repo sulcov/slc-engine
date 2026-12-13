@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.18.2] - 2026-12-13
+
 ### 🐛 Fixed
 - **Freeze** shows **Frozen** for a selected Model or Folder whose parts are all frozen (before, it only looked at selected parts).
 - At the bottom of Properties, **Duplicate** and **Delete** were hidden under the status bar for some objects; Properties now scrolls far enough.
@@ -458,7 +462,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.18.2...HEAD
+[0.18.2]: https://github.com/sulcov/slc-engine/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/sulcov/slc-engine/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/sulcov/slc-engine/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/sulcov/slc-engine/compare/v0.16.0...v0.17.0
