@@ -14,7 +14,7 @@ Every element can react to the mouse (MouseDown, MouseUp, MouseEnter, MouseLeave
 
 ## Building a GUI
 
-1. Click **FRAME**, **LABEL**, **BUTTON** or **IMAGE** in the Insert panel (or select **GUI** in the Explorer and use the buttons in Properties).
+1. Right-click **GUI** in the Explorer > **INSERT** and choose **FRAME**, **LABEL**, **BUTTON**, **TEXT BOX** or **IMAGE** (or select **GUI** and use the buttons in Properties).
 2. New elements go into **GUI**, or **inside the selected Frame**. Elements inside a Frame are placed relative to it and move with it.
 3. **Click an element in the view** to select it and **drag it** to move it (with SNAP on, in steps of 5 pixels). The selected element has a blue outline and a white dot at its anchor point.
 4. Set the text, colors and size in Properties.

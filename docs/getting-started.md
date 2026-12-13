@@ -15,25 +15,25 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 
 ```
 +------------------------------------------------------------------------+
-| SLC ENGINE  NEW SAVE OPEN  FILE:[scene].SLC  IMPORT  MOVE ROTATE SCALE |  top bar
-+------------+------------------------------------------+----------------+
-| INSERT     |                                          | EXPLORER       |
-|  CUBE      |                                          |  Workspace     |
-|  SPHERE    |                                          |  Lighting      |
-|  ...       |            3D viewport                   |  GameStorage   |
-|            |                                          +----------------+
-|            |                                          | PROPERTIES     |
-|            |                                          |  Part  Crate 1 |
-|            |                                          |  DATA          |
-|            +------------------------------------------+  TRANSFORM ... |
-|            | OUTPUT  print() and script errors        |                |
-+------------+------------------------------------------+----------------+
+| SLC ENGINE  NEW SAVE OPEN  FILE:[scene].SLC  + INSERT  IMPORT  MOVE ... |  top bar
++-------------------------------------------------------+----------------+
+|                                                       | EXPLORER       |
+|                                                       |  Workspace     |
+|                                                       |  Lighting      |
+|                     3D viewport                       |  GameStorage   |
+|                                                       +----------------+
+|                                                       | PROPERTIES     |
+|                                                       |  Part  Crate 1 |
+|                                                       |  DATA          |
++-------------------------------------------------------+  TRANSFORM ... |
+| OUTPUT  print() and script errors                     |                |
++-------------------------------------------------------+----------------+
 | status messages                          scene.slc | OBJECTS | FPS     |  status bar
 +------------------------------------------------------------------------+
 ```
 
-- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo, **TEST** (its arrow has **TEST HERE**) and the **AI** light.
-- **Insert** (left): buttons that add objects to the scene.
+- **Top bar**: new / save / open scene, the scene file name, **+ INSERT**, import, transform tools, snapping, undo / redo, **TEST** (its arrow has **TEST HERE**) and the **AI** light.
+- **Inserting objects**: right-click a row in the Explorer and point at **INSERT**, or click **+ INSERT** in the top bar. See [Editor](editor.md#inserting-objects).
 - **Viewport** (middle): the 3D view of Workspace. When a script is open, tabs above it switch between the scene and the code.
 - **Output** (middle, bottom): what scripts print, and their errors.
 - **Explorer** (right, top): the tree of everything in the scene. See [Explorer](explorer.md).
@@ -45,10 +45,10 @@ Every panel can be **resized**: drag the border between two panels. See [Editor 
 ## Your first level in five minutes
 
 1. **Look around.** Hold the **right mouse button** and use `W` `A` `S` `D` to fly. `Q` / `E` move down / up. The mouse wheel zooms.
-2. **Add a floor.** Click **CUBE** in Insert. In Properties set **Scale** to `20`, `1`, `20` and **Position Y** to `-0.5`. Tick **CHECKER** for a tiled look.
+2. **Add a floor.** Click **+ INSERT** and **CUBE**. In Properties set **Scale** to `20`, `1`, `20` and **Position Y** to `-0.5`. Tick **CHECKER** for a tiled look.
 3. **Add some platforms.** Add more cubes and drag the colored arrows to move them. Press `R` and drag to resize, `E` to rotate.
 4. **Add a goal.** Click **GOAL** and place it on the highest platform.
-5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Click **LIGHT** in Insert to add lamps, and set their **Color** and **Brightness**.
+5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Add lamps with **+ INSERT** > **POINT LIGHT**, and set their **Color** and **Brightness**.
 6. **Test.** Press `F5` or the green **TEST** button (`F6`, or the arrow next to it → **TEST HERE**, starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
 7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
 8. **Script it.** Click **SCRIPT**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).

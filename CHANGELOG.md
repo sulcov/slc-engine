@@ -6,7 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+### ✨ Added
+- **The INSERT window**: right-click a row in the Explorer and point at **INSERT**, or click **+ INSERT** in the top bar. Every kind of object is there in categories (Parts, Gameplay, Light and effects, Organize, Scripts and animation, Sound, GUI), with a **search** field and **FREQUENTLY USED** at the top.
+- **SPOT LIGHT** and **MODULE SCRIPT** can be inserted directly.
+
+### 🔄 Changed
+- The Insert panel on the left is gone: the 3D view is wider.
+- The right-click menu has one **INSERT** item that opens the window to the side, instead of a long list.
 
 ## [0.17.0] - 2026-12-13
 

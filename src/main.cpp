@@ -266,6 +266,15 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         UI::Rect r;
         if (rect(id, r)) t.click(r.x + r.w * 0.5f, r.y + r.h * 0.5f);
     };
+    // + INSERT in the top bar, then the item in the INSERT window (found by typing its name)
+    auto insertVia = [&](const std::string& label) {
+        clickId("insert");
+        t.frame(2);
+        t.type(label.c_str());
+        t.frame(2);
+        clickId("pick:" + label);
+        t.frame(2);
+    };
     auto findName = [&](const std::string& n) {
         for (const Entity& e : ed.scene.entities) if (e.name == n) return e.id;
         return 0;
@@ -481,7 +490,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.frame(2);
     size_t n0 = ed.scene.entities.size();
     t.key(plat::KEY_ESC);
-    clickId("ins:CUBE");
+    insertVia("CUBE");
     t.check(ed.scene.entities.size() == n0 + 1, "INSERT CUBE added an object");
     int crate = ed.primary();
     clickId("name");
@@ -546,10 +555,38 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         clickId("menu:MOVE TO WORKSPACE");
         t.check(ed.scene.find(crate)->parent == WORKSPACE, "menu: Move to Workspace");
     }
+    // right click > INSERT: the INSERT window opens next to the menu, with categories and a search field
+    {
+        UI::Rect r;
+        int folder = findName("Crates");
+        if (folder && rect(rowId(folder), r)) {
+            t.move(r.x + r.w * 0.6f, r.y + r.h * 0.5f);
+            t.in.mouseDown[1] = true; t.in.mousePressed[1] = true; t.frame();
+            t.in.mouseDown[1] = false; t.in.mouseReleased[1] = true; t.frame();
+        }
+        UI::Rect ir;
+        if (rect("menu:INSERT", ir)) t.move(ir.x + ir.w * 0.5f, ir.y + ir.h * 0.5f);
+        t.frame(2);
+        t.check(ed.menuOpen() && ed.pickerOpen(), "hovering INSERT opens the INSERT window");
+        t.shot("06b_insert_window");
+        t.type("lig");
+        t.frame(2);
+        t.shot("06c_insert_search");
+        UI::Rect pr;
+        t.check(rect("pick:POINT LIGHT", pr) && rect("pick:SPOT LIGHT", pr), "the search shows the lights");
+        size_t n1 = ed.scene.entities.size();
+        clickId("pick:SPOT LIGHT");
+        t.frame(2);
+        const Entity* nl = ed.scene.find(ed.primary());
+        t.check(ed.scene.entities.size() == n1 + 1 && nl && nl->kind == Kind::Light && nl->spot && nl->parent == folder,
+                "SPOT LIGHT goes into the right-clicked folder");
+        t.check(!ed.menuOpen() && !ed.pickerOpen(), "inserting closes the menu");
+        t.key(plat::KEY_DELETE);
+    }
 
     // a light, then night lighting
     t.key(plat::KEY_ESC);
-    clickId("ins:LIGHT");
+    insertVia("POINT LIGHT");
     int light = ed.primary();
     t.check(ed.scene.find(light) && ed.scene.find(light)->kind == Kind::Light, "INSERT LIGHT");
     ed.scene.find(light)->color = {0.3f, 0.6f, 1.0f};
@@ -622,7 +659,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     }
 
     // a new script, typed in the editor
-    clickId("ins:SCRIPT");
+    insertVia("SCRIPT");
     int myScript = ed.editingScript();
     t.check(myScript && ed.scene.find(myScript)->kind == Kind::Script && ed.codeOpen(), "INSERT SCRIPT opens a new script");
     {
@@ -804,7 +841,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         // a 3D sound inside the platform
         ed.select(findName("Platform"));
         t.frame(2);
-        clickId("ins:SOUND");
+        insertVia("SOUND");
         const Entity* s3 = ed.scene.find(ed.primary());
         t.check(s3 && s3->kind == Kind::Sound && s3->parent == findName("Platform"), "a Sound inserted with a part selected goes inside it (3D)");
         t.shot("22_sound_properties");
@@ -813,10 +850,10 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         // GUI: insert, nest, drag
         ed.select(GUI_SERVICE);
         t.frame(2);
-        clickId("ins:FRAME");
+        insertVia("FRAME");
         int frame = ed.primary();
         t.check(ed.scene.find(frame) && ed.scene.find(frame)->parent == GUI_SERVICE, "FRAME goes into GUI");
-        clickId("ins:BUTTON");
+        insertVia("BUTTON");
         int btn = ed.primary();
         t.check(ed.scene.find(btn) && ed.scene.find(btn)->parent == frame, "BUTTON with a frame selected goes inside the frame");
         ed.scene.find(btn)->name = "PlayButton";
@@ -825,7 +862,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.scene.find(btn)->anchor = {0.5f, 1, 0};
         ed.select(frame);
         t.frame(1);
-        clickId("ins:LABEL");
+        insertVia("LABEL");
         int lbl = ed.primary();
         ed.scene.find(lbl)->name = "Status";
         ed.scene.find(lbl)->text = "Hello GUI";
@@ -997,7 +1034,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         // an effect from the Insert panel, with a part selected: it sits on the part
         ed.select(findName("Platform"));
         t.frame(1);
-        clickId("ins:EFFECT");
+        insertVia("EFFECT");
         int fx = ed.primary();
         const Entity* fe = ed.scene.find(fx);
         t.check(fe && fe->kind == Kind::Effect && fe->parent == findName("Platform"), "EFFECT with a part selected goes on the part");
@@ -1226,11 +1263,11 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.markSaved();
         ed.clearSelection();
         t.frame(2);
-        clickId("ins:ANIMATION");
+        insertVia("ANIMATION");
         t.check(ed.animatorOpen() == 0, "ANIMATION needs something selected to animate");
         int plat = findName("Platform");
         ed.select(plat);
-        clickId("ins:ANIMATION");
+        insertVia("ANIMATION");
         int an = ed.animatorOpen();
         const Entity* ae = ed.scene.find(an);
         t.check(an && ae && ae->kind == Kind::Animation && ae->parent == plat, "ANIMATION goes into the selected part and opens the animator");

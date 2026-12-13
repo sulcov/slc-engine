@@ -84,7 +84,7 @@ An Animation is a list of **keys**. A key says where an object is at one moment.
 
 ## The animator
 
-1. Select a part or a Model and click **ANIMATION** in the Insert panel (or right-click > **INSERT ANIMATION**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
+1. Select a part or a Model and right-click it > **INSERT** > **ANIMATION** (or **+ INSERT** > **ANIMATION**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
 2. Click or drag on the timeline to put the **playhead** (the blue line) at a moment.
 3. Move, turn or scale objects with the tools or in Properties. **Each change becomes a key at the playhead.** The first key of an object also gets a key at 0 s for its rest pose, so it moves from where it was.
 4. Press **> PLAY** to watch it. **|<** goes back to the start.
@@ -674,7 +674,6 @@ end)
 
 | Panel | Where | Content |
 |---|---|---|
-| Insert | Left | Buttons that add objects |
 | Viewport | Middle | The 3D view, or the code editor when a script tab is active |
 | Output | Middle, bottom | `print()` output and script errors ([Scripting](scripting.md#the-output-window)) |
 | Explorer | Right, top | The scene tree ([Explorer](explorer.md)) |
@@ -682,7 +681,6 @@ end)
 
 **Resizing:** move the mouse over the border between two panels. The cursor changes and the border lights up blue. Then drag:
 
-- the border between **Insert** and the viewport changes the Insert width (narrow = one column of buttons),
 - the border between the viewport and the **right column** changes the width of Explorer and Properties,
 - the border between **Explorer** and **Properties** changes how the column is shared,
 - the border above **Output** changes its height. Click the OUTPUT title to fold it.
@@ -753,21 +751,22 @@ The last selected object is the **primary** selection. Its properties are shown 
 
 ## Inserting objects
 
-The **Insert** panel adds:
+There are two ways to open the **INSERT** window:
 
-| Button | Creates |
+- **right-click** a row in the Explorer (Workspace, a Model, a Folder, GUI…) and point at **INSERT**: the window opens next to the menu, and the new object goes into the row you clicked;
+- click **+ INSERT** in the top bar: the new object goes into (or next to) the selection.
+
+The window has a **search** field at the top (just start typing; **Enter** inserts the first match) and a scrolling list in categories. **FREQUENTLY USED** at the top shows what you inserted most. When you right-click in **GUI**, the GUI category comes first.
+
+| Category | Items |
 |---|---|
-| CUBE, SPHERE, CYLINDER, PYRAMID, RAMP | A `Part` with that shape |
-| START | The player start (only one per scene) |
-| CRYSTAL | A glowing collectible pyramid |
-| LAVA | A flat glowing part that restarts the player |
-| GOAL | A flat glowing cylinder that wins the game |
-| LIGHT | A point `Light` |
-| MODEL, FOLDER | An empty group |
-| SCRIPT | A `Script`, opened in the code editor |
-| SOUND | A `Sound`. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |
-| FRAME, LABEL, BUTTON, IMAGE | GUI elements, in **GUI** or inside the selected Frame. See [GUI](gui.md). |
-| EFFECT | An `Effect` (particles), designed in the VFX MAKER. With a part selected it sits on the part. See [VFX maker](vfx.md). |
+| PARTS | CUBE, SPHERE, CYLINDER, PYRAMID, RAMP: a `Part` with that shape |
+| GAMEPLAY | PLAYER START (only one per scene), CRYSTAL (a glowing collectible), LAVA (restarts the player), GOAL (wins the game) |
+| LIGHT AND EFFECTS | POINT LIGHT, SPOT LIGHT, EFFECT (particles, designed in the VFX MAKER; with a part selected it sits on the part, see [VFX maker](vfx.md)) |
+| ORGANIZE | MODEL, FOLDER: empty groups |
+| SCRIPTS AND ANIMATION | SCRIPT (opens in the code editor), MODULE SCRIPT (for `require`), ANIMATION (into the selected Model or part, opens the animator) |
+| SOUND | SOUND. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |
+| GUI | FRAME, LABEL, BUTTON, TEXT BOX, IMAGE: in **GUI** or inside the selected Frame. See [GUI](gui.md). |
 
 New objects are placed where the camera is looking. **Where they go in the tree** depends on the selection:
 
@@ -849,7 +848,7 @@ A **Model** has a **Pivot** property in Properties. Changing it moves every chil
 
 Groups have no position of their own. Children keep their world positions, so moving an object into or out of a group never moves it in the world.
 
-Create groups with **MODEL** / **FOLDER** in Insert, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
+Create groups with **INSERT** > **MODEL** / **FOLDER**, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
 
 ## Working with the tree
 
@@ -866,7 +865,7 @@ Create groups with **MODEL** / **FOLDER** in Insert, or select objects and press
 
 | Item | Action |
 |---|---|
-| INSERT PART / LIGHT / MODEL / FOLDER / SCRIPT | Adds a new object inside (or next to) the clicked row |
+| INSERT > | Opens the INSERT window next to the menu: every kind of object in categories, with a search field. The new object goes inside (or next to) the clicked row. See [Editor](editor.md#inserting-objects). |
 | EDIT SCRIPT | Opens a Script in the code editor |
 | DUPLICATE | Copies the object with everything inside it |
 | RENAME | Starts editing the name |
@@ -1151,25 +1150,25 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 
 ```
 +------------------------------------------------------------------------+
-| SLC ENGINE  NEW SAVE OPEN  FILE:[scene].SLC  IMPORT  MOVE ROTATE SCALE |  top bar
-+------------+------------------------------------------+----------------+
-| INSERT     |                                          | EXPLORER       |
-|  CUBE      |                                          |  Workspace     |
-|  SPHERE    |                                          |  Lighting      |
-|  ...       |            3D viewport                   |  GameStorage   |
-|            |                                          +----------------+
-|            |                                          | PROPERTIES     |
-|            |                                          |  Part  Crate 1 |
-|            |                                          |  DATA          |
-|            +------------------------------------------+  TRANSFORM ... |
-|            | OUTPUT  print() and script errors        |                |
-+------------+------------------------------------------+----------------+
+| SLC ENGINE  NEW SAVE OPEN  FILE:[scene].SLC  + INSERT  IMPORT  MOVE ... |  top bar
++-------------------------------------------------------+----------------+
+|                                                       | EXPLORER       |
+|                                                       |  Workspace     |
+|                                                       |  Lighting      |
+|                     3D viewport                       |  GameStorage   |
+|                                                       +----------------+
+|                                                       | PROPERTIES     |
+|                                                       |  Part  Crate 1 |
+|                                                       |  DATA          |
++-------------------------------------------------------+  TRANSFORM ... |
+| OUTPUT  print() and script errors                     |                |
++-------------------------------------------------------+----------------+
 | status messages                          scene.slc | OBJECTS | FPS     |  status bar
 +------------------------------------------------------------------------+
 ```
 
-- **Top bar**: new / save / open scene, the scene file name, import, transform tools, snapping, undo / redo, **TEST** (its arrow has **TEST HERE**) and the **AI** light.
-- **Insert** (left): buttons that add objects to the scene.
+- **Top bar**: new / save / open scene, the scene file name, **+ INSERT**, import, transform tools, snapping, undo / redo, **TEST** (its arrow has **TEST HERE**) and the **AI** light.
+- **Inserting objects**: right-click a row in the Explorer and point at **INSERT**, or click **+ INSERT** in the top bar. See [Editor](editor.md#inserting-objects).
 - **Viewport** (middle): the 3D view of Workspace. When a script is open, tabs above it switch between the scene and the code.
 - **Output** (middle, bottom): what scripts print, and their errors.
 - **Explorer** (right, top): the tree of everything in the scene. See [Explorer](explorer.md).
@@ -1181,10 +1180,10 @@ Every panel can be **resized**: drag the border between two panels. See [Editor 
 ## Your first level in five minutes
 
 1. **Look around.** Hold the **right mouse button** and use `W` `A` `S` `D` to fly. `Q` / `E` move down / up. The mouse wheel zooms.
-2. **Add a floor.** Click **CUBE** in Insert. In Properties set **Scale** to `20`, `1`, `20` and **Position Y** to `-0.5`. Tick **CHECKER** for a tiled look.
+2. **Add a floor.** Click **+ INSERT** and **CUBE**. In Properties set **Scale** to `20`, `1`, `20` and **Position Y** to `-0.5`. Tick **CHECKER** for a tiled look.
 3. **Add some platforms.** Add more cubes and drag the colored arrows to move them. Press `R` and drag to resize, `E` to rotate.
 4. **Add a goal.** Click **GOAL** and place it on the highest platform.
-5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Click **LIGHT** in Insert to add lamps, and set their **Color** and **Brightness**.
+5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Add lamps with **+ INSERT** > **POINT LIGHT**, and set their **Color** and **Brightness**.
 6. **Test.** Press `F5` or the green **TEST** button (`F6`, or the arrow next to it → **TEST HERE**, starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
 7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
 8. **Script it.** Click **SCRIPT**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).
@@ -1330,7 +1329,7 @@ Every element can react to the mouse (MouseDown, MouseUp, MouseEnter, MouseLeave
 
 ## Building a GUI
 
-1. Click **FRAME**, **LABEL**, **BUTTON** or **IMAGE** in the Insert panel (or select **GUI** in the Explorer and use the buttons in Properties).
+1. Right-click **GUI** in the Explorer > **INSERT** and choose **FRAME**, **LABEL**, **BUTTON**, **TEXT BOX** or **IMAGE** (or select **GUI** and use the buttons in Properties).
 2. New elements go into **GUI**, or **inside the selected Frame**. Elements inside a Frame are placed relative to it and move with it.
 3. **Click an element in the view** to select it and **drag it** to move it (with SNAP on, in steps of 5 pixels). The selected element has a blue outline and a white dot at its anchor point.
 4. Set the text, colors and size in Properties.
@@ -1540,9 +1539,9 @@ end)
 local health = 100
 local function hurt(amount)
     health = math.max(0, health - amount)
-    gui.Health.Bar.SizeScale = Vector(health / 100, 1, 0)
 )SLCDOC";
-        t += R"SLCDOC(    if health == 0 then message("Game over", 3) end
+        t += R"SLCDOC(    gui.Health.Bar.SizeScale = Vector(health / 100, 1, 0)
+    if health == 0 then message("Game over", 3) end
 end
 workspace.Spikes.Touched:Connect(function() hurt(25) end)
 ```
@@ -1795,7 +1794,7 @@ Sun shadows use 4 cascades: a sharp one close to the camera and bigger ones furt
 
 ## Lights
 
-Insert one with **LIGHT** in the Insert panel or the context menu. Then set:
+Insert one with **INSERT** > **POINT LIGHT** or **SPOT LIGHT** (right-click in the Explorer, or **+ INSERT** in the top bar). Then set:
 
 | Property | Tip |
 |---|---|
@@ -2521,7 +2520,7 @@ Contents:
 
 ### Creating a script
 
-- Click **SCRIPT** in the Insert panel, or right-click in the Explorer and choose **INSERT SCRIPT**.
+- Right-click in the Explorer > **INSERT** > **SCRIPT** (or **+ INSERT** > **SCRIPT**). **MODULE SCRIPT** makes a script for `require`.
 - The new script opens in the **code editor**, in a tab above the viewport.
 - Like any object, a Script has a name and a parent. You can put it inside a Model or Folder.
 
@@ -3281,7 +3280,7 @@ Games sound better with sound. SLC Engine plays **WAV**, **OGG** and **MP3** fil
 ## Adding a sound
 
 1. **Import the file.** Click **IMPORT** (`Ctrl+I`) or drag a `.wav`, `.ogg` or `.mp3` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
-2. **Or insert an empty Sound** with **SOUND** in the Insert panel and choose the file in Properties → **FILE** (the `<` `>` arrows go through every sound in `assets/`).
+2. **Or insert an empty Sound** with **INSERT** > **SOUND** and choose the file in Properties → **FILE** (the `<` `>` arrows go through every sound in `assets/`).
 3. Click **> PREVIEW** to hear it in the editor. Click **STOP** to stop it. You can also right-click the Sound in the Explorer → **PLAY SOUND**.
 
 If a Sound is selected when you import a file, the file goes into that Sound instead of a new one.
@@ -3472,7 +3471,7 @@ An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, expl
 
 ## Making an effect
 
-1. Click **EFFECT** in the Insert panel. With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
+1. Choose **INSERT** > **EFFECT** (right-click in the Explorer, or **+ INSERT** in the top bar). With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
 2. Pick a **preset**: SPARKLE, FIRE, SMOKE, SPARKS, MAGIC, SNOW, RAIN, EXPLOSION, FOUNTAIN, DUST.
 3. Change anything you like. The editor shows the result right away. **> EMIT NOW** shoots a burst to try it.
 4. Press **Test**. Particles also fly in the game, of course.

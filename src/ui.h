@@ -48,6 +48,7 @@ public:
     void clearBlock() { blockOn = false; }
     // start editing a text field on its next draw (e.g. F2 = rename)
     void requestFocus(const char* id) { pendingFocus = id; }
+    void clearFocus() { focus = 0; }
     // last drawn rectangle of a widget, by its id (used by the automatic test)
     struct Rect { float x, y, w, h; };
     void record(const std::string& id, float x, float y, float w, float h) { rects[id] = {x, y, w, h}; }

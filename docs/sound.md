@@ -5,7 +5,7 @@ Games sound better with sound. SLC Engine plays **WAV**, **OGG** and **MP3** fil
 ## Adding a sound
 
 1. **Import the file.** Click **IMPORT** (`Ctrl+I`) or drag a `.wav`, `.ogg` or `.mp3` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
-2. **Or insert an empty Sound** with **SOUND** in the Insert panel and choose the file in Properties → **FILE** (the `<` `>` arrows go through every sound in `assets/`).
+2. **Or insert an empty Sound** with **INSERT** > **SOUND** and choose the file in Properties → **FILE** (the `<` `>` arrows go through every sound in `assets/`).
 3. Click **> PREVIEW** to hear it in the editor. Click **STOP** to stop it. You can also right-click the Sound in the Explorer → **PLAY SOUND**.
 
 If a Sound is selected when you import a file, the file goes into that Sound instead of a new one.

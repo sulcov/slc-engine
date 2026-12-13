@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <map>
 
 enum class GizmoMode { Move, Rotate, Scale };
 
@@ -261,6 +262,24 @@ private:
         int target = 0;
         std::vector<std::string> items;
     } menu;
+    // INSERT: a small window with every kind of object, in categories, with a search field. It opens
+    // next to the context menu's INSERT item, or under the + INSERT button in the top bar.
+    struct Picker {
+        bool  open = false;
+        bool  standalone = false;   // from the top bar (no context menu with it)
+        float x = 0, y = 0, w = 0, h = 0;
+        float scroll = 0, wheel = 0, maxH = 0;
+        std::string search;
+    } picker;
+    std::map<std::string, int> insertCounts;   // FREQUENTLY USED
+    void openPicker(float x, float y, bool standalone);
+    void drawPicker(const plat::Input& in);
+    bool overPicker(float x, float y) const {
+        return picker.open && x >= picker.x && x < picker.x + picker.w && y >= picker.y && y < picker.y + picker.h;
+    }
+public:
+    bool pickerOpen() const { return picker.open; }
+private:
 
     // texture and sound pickers
     std::vector<std::string> textureList;
@@ -306,7 +325,6 @@ private:
     void drawGizmo();
     void drawUI(const plat::Input& in);
     void drawTopBar();
-    void drawLeftPanel(const plat::Input& in);
     void drawExplorer(const plat::Input& in, float x0, float y0, float w, float h);
     void drawProperties(const plat::Input& in);
     void drawPropertiesContent(float x, float& y, float iw);

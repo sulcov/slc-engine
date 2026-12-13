@@ -74,8 +74,7 @@ void Editor::handleSplitters(plat::Input& in) {
     float rightX = winW - rightW;
     splitHover = 0;
     if (!menu.open && !flying && gizmoDrag < 0 && !rowDragging) {
-        if (inBody && std::fabs(mx - leftW) <= grab) splitHover = 1;
-        else if (inBody && std::fabs(mx - rightX) <= grab) splitHover = 2;
+        if (inBody && std::fabs(mx - rightX) <= grab) splitHover = 2;
         else if (mx > rightX && std::fabs(my - propY) <= grab) splitHover = 3;
         else if (outputOpen && mx > leftW && mx < rightX && std::fabs(my - outY) <= grab) splitHover = 4;
     }
@@ -491,14 +490,14 @@ void Editor::layout() {
     leftUnits = clampf(leftUnits, 60, 200);
     rightUnits = clampf(rightUnits, 110, 330);
     explorerFrac = clampf(explorerFrac, 0.08f, 0.92f);
-    leftW = leftUnits * s;
+    leftW = 0;   // no panel on the left: objects are inserted from the INSERT menu
     rightW = rightUnits * s;
     float colH = winH - topH - statusH;
     float minView = 160 * s;
     if (winW - leftW - rightW < minView) {
         float over = minView - (winW - leftW - rightW);
         rightW = std::fmax(110 * s, rightW - over);
-        leftW = std::fmax(60 * s, winW - rightW - minView);
+        leftW = 0;
     }
     expH = std::round(clampf(colH * explorerFrac, 3 * ui.rowH(), colH - 4 * ui.rowH()));
     propY = topH + expH;
@@ -624,14 +623,23 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     std::vector<std::string> dropped;
     if (plat::takeDroppedFiles(dropped) && !playing) importFiles(dropped);
 
-    // an open context menu: a click outside closes it and does nothing else
-    if (menu.open && !playing) {
-        bool inside = in.mouseX >= menu.x && in.mouseX < menu.x + menu.w && in.mouseY >= menu.y && in.mouseY < menu.y + menu.h;
-        if ((in.mousePressed[plat::MOUSE_LEFT] || in.mousePressed[plat::MOUSE_RIGHT]) && !inside) {
+    // an open context menu (and the INSERT window next to it): a click outside closes them and does nothing else
+    if (!menu.open && !picker.standalone) picker.open = false;
+    if ((menu.open || picker.open) && !playing) {
+        bool inMenu = menu.open && in.mouseX >= menu.x && in.mouseX < menu.x + menu.w && in.mouseY >= menu.y && in.mouseY < menu.y + menu.h;
+        bool inPicker = overPicker(in.mouseX, in.mouseY);
+        if ((in.mousePressed[plat::MOUSE_LEFT] || in.mousePressed[plat::MOUSE_RIGHT]) && !inMenu && !inPicker) {
             menu.open = false;
+            picker.open = picker.standalone = false;
             in.mousePressed[plat::MOUSE_LEFT] = in.mousePressed[plat::MOUSE_RIGHT] = false;
         }
-        if (in.pressed[plat::KEY_ESC]) { menu.open = false; in.pressed[plat::KEY_ESC] = false; }
+        picker.wheel = 0;
+        if (inPicker) { picker.wheel = in.wheel; in.wheel = 0; }
+        if (in.pressed[plat::KEY_ESC]) {
+            menu.open = false;
+            picker.open = picker.standalone = false;
+            in.pressed[plat::KEY_ESC] = false;
+        }
     }
 
     bool modal = askExit != Exit::None || showSettings || showJoin || showBuild;
@@ -1591,11 +1599,14 @@ void Editor::drawGizmo() {
 
 void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
-    if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
+    if (menu.open && picker.open) {
+        float bx = std::fmin(menu.x, picker.x), by = std::fmin(menu.y, picker.y);
+        ui.setBlock(bx, by, std::fmax(menu.x + menu.w, picker.x + picker.w) - bx, std::fmax(menu.y + menu.h, picker.y + picker.h) - by);
+    } else if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
+    else if (picker.open) ui.setBlock(picker.x, picker.y, picker.w, picker.h);
     if (askExit != Exit::None || showSettings || showJoin || showBuild) ui.setBlock(0, 0, (float)winW, (float)winH);
     if (!(showCode && code.isOpen())) drawGui(true);
     drawTopBar();
-    drawLeftPanel(in);
     drawExplorer(in, winW - rightW, topH, rightW, expH);
     drawProperties(in);
     drawStatusBar();
@@ -1624,6 +1635,7 @@ void Editor::drawUI(const plat::Input& in) {
     if (showCode && code.isOpen()) {
         ui.clearBlock();
         if (menu.open) drawMenu(in);
+        if (picker.open) drawPicker(in);
         if (showSettings) drawSettings();
         if (showJoin) drawJoin();
         if (showBuild) drawBuild();
@@ -1652,6 +1664,7 @@ void Editor::drawUI(const plat::Input& in) {
     }
     ui.clearBlock();
     if (menu.open) drawMenu(in);
+    if (picker.open) drawPicker(in);
     if (showSettings) drawSettings();
     if (showJoin) drawJoin();
     if (showBuild) drawBuild();
@@ -1707,6 +1720,18 @@ void Editor::drawTopBar() {
     x += 56 * s + 2 * s;
     ui.label(x, (topH - ui.textH()) * 0.5f, ".SLC", theme::dim);
     x += ui.textW(".SLC") + 8 * s;
+    {
+        // + INSERT: the INSERT window under the button, for the selected object
+        float bw = ui.textW("+ INSERT") + 8 * s;
+        if (ui.button("insert", x, y, bw, h, "+ INSERT", picker.open && picker.standalone, &theme::accent)) {
+            if (picker.open && picker.standalone) picker.open = picker.standalone = false;
+            else {
+                menu.open = false;
+                openPicker(x, y + h + s, true);
+            }
+        }
+        x += bw + 2 * s;
+    }
     if (btn("import", "IMPORT")) {
         std::vector<std::string> files;
         if (plat::openFileDialog(files)) importFiles(files);
@@ -1777,45 +1802,6 @@ void Editor::drawClaudeBadge(float x, float y, float h, bool compact) {
     ui.rect(x + 3 * s, y + (h - d) * 0.5f, d, d, col * pulse + theme::bgDark * (1 - pulse));
     ui.label(x + 9 * s + 2 * s, y + (h - ui.textH()) * 0.5f, t.c_str(), on ? (busy ? col : theme::text) : col);
     ui.record(compact ? "claude_badge" : "claude_view_badge", x, y, w, h);
-}
-
-void Editor::drawLeftPanel(const plat::Input& in) {
-    (void)in;
-    float s = ui.s;
-    float x0 = 0, y0 = topH, w = leftW, h = winH - topH - statusH;
-    ui.rect(x0, y0, w, h, theme::bg);
-    ui.rect(x0 + w - s * 0.5f, y0, s * 0.5f, h, theme::bgDark);
-    float p = ui.pad();
-    ui.rect(x0, y0, w, ui.rowH(), theme::header);
-    ui.label(x0 + p, y0 + (ui.rowH() - ui.textH()) * 0.5f, "INSERT", theme::text);
-    float y = y0 + ui.rowH() + p;
-
-    struct B { const char* t; Kind kind; Shape sh; int preset; };
-    const B buttons[] = {
-        {"CUBE", Kind::Part, Shape::Cube, 0},      {"SPHERE", Kind::Part, Shape::Sphere, 0},
-        {"CYLINDER", Kind::Part, Shape::Cylinder, 0}, {"PYRAMID", Kind::Part, Shape::Pyramid, 0},
-        {"RAMP", Kind::Part, Shape::Ramp, 0},      {"START", Kind::Part, Shape::Spawn, 0},
-        {"CRYSTAL", Kind::Part, Shape::Pyramid, 1}, {"LAVA", Kind::Part, Shape::Cube, 2},
-        {"GOAL", Kind::Part, Shape::Cylinder, 3},  {"LIGHT", Kind::Light, Shape::Cube, 0},
-        {"MODEL", Kind::Model, Shape::Cube, 0},    {"FOLDER", Kind::Folder, Shape::Cube, 0},
-        {"SCRIPT", Kind::Script, Shape::Cube, 0},  {"SOUND", Kind::Sound, Shape::Cube, 0},
-        {"FRAME", Kind::Frame, Shape::Cube, 0},    {"LABEL", Kind::TextLabel, Shape::Cube, 0},
-        {"BUTTON", Kind::TextButton, Shape::Cube, 0}, {"IMAGE", Kind::ImageLabel, Shape::Cube, 0},
-        {"EFFECT", Kind::Effect, Shape::Cube, 0},  {"ANIMATION", Kind::Animation, Shape::Cube, 0},
-        {"TEXTBOX", Kind::TextBox, Shape::Cube, 0},
-    };
-    const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
-    // one column when the panel is narrow, two when there is room for the labels
-    int cols = w >= ui.textW("CYLINDER") * 2 + 8 * s + 3 * p ? 2 : 1;
-    float bw = (w - (cols + 1) * p) / cols, bh = ui.rowH();
-    ui.setClip(x0, y, w, y0 + h - y);
-    for (int i = 0; i < nb; ++i) {
-        float bx = x0 + p + (i % cols) * (bw + p);
-        float by = y + (i / cols) * (bh + s * 2);
-        std::string id = std::string("ins:") + buttons[i].t;
-        if (ui.button(id.c_str(), bx, by, bw, bh, buttons[i].t)) addObject(buttons[i].kind, buttons[i].sh, buttons[i].preset);
-    }
-    ui.clearClip();
 }
 
 // small triangle for the explorer: pointing right (collapsed) or down (expanded)
@@ -2018,8 +2004,8 @@ void Editor::openMenu(int target, float x, float y) {
     if (target == LIGHTING) {
         menu.items = {"PRESET: DAY", "PRESET: SUNSET", "PRESET: NIGHT", "PRESET: FOG"};
     } else {
-        if (inGui) menu.items = {"INSERT FRAME", "INSERT TEXTLABEL", "INSERT TEXTBUTTON", "INSERT TEXTBOX", "INSERT IMAGELABEL", "INSERT SOUND"};
-        else menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT", "INSERT SOUND", "INSERT EFFECT", "INSERT ANIMATION"};
+        (void)inGui;
+        menu.items = {"INSERT"};
         if (!isService(target)) {
             const Entity* e = scene.find(target);
             menu.items.push_back("-");
@@ -2045,7 +2031,8 @@ void Editor::openMenu(int target, float x, float y) {
         w = std::fmax(w, ui.textW(it.c_str()));
         h += it == "-" ? 5 * s : ui.rowH();
     }
-    menu.w = w + 16 * s;
+    menu.w = std::fmax(w + 16 * s, 90 * s);
+    picker.open = picker.standalone = false;
     menu.h = h + 2 * s;
     menu.x = std::fmin(x, winW - menu.w - 2);
     menu.y = std::fmin(y, winH - menu.h - 2);
@@ -2068,11 +2055,17 @@ void Editor::drawMenu(const plat::Input& in) {
         }
         std::string id = "menu:" + it.substr(0, it.find("  "));
         bool danger = it.rfind("DELETE", 0) == 0;
-        bool over = ui.mouseIn(menu.x, y, menu.w, ui.rowH());
-        if (over) ui.rect(menu.x + s, y, menu.w - 2 * s, ui.rowH(), danger ? theme::danger : theme::accent * 0.8f);
+        bool sub = it == "INSERT";   // opens the INSERT window to the side
+        bool over = ui.mouseIn(menu.x, y, menu.w, ui.rowH()) && !overPicker(ui.in->mouseX, ui.in->mouseY);
+        if (over && !sub && picker.open) picker.open = false;      // another item: the side window closes
+        if (over && sub && !picker.open) openPicker(menu.x + menu.w - s, y - 2 * s, false);
+        bool lit = over || (sub && picker.open);
+        if (lit) ui.rect(menu.x + s, y, menu.w - 2 * s, ui.rowH(), danger ? theme::danger : theme::accent * 0.8f);
         ui.record(id, menu.x, y, menu.w, ui.rowH());
         ui.label(menu.x + 8 * s, y + (ui.rowH() - ui.textH()) * 0.5f, it.c_str(), theme::text);
-        if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) clicked = it;
+        if (sub) ui.label(menu.x + menu.w - 10 * s, y + (ui.rowH() - ui.textH()) * 0.5f, ">", theme::text);
+        if (over && sub && ui.in->mousePressed[plat::MOUSE_LEFT] && !picker.open) openPicker(menu.x + menu.w - s, y - 2 * s, false);
+        else if (over && !sub && ui.in->mousePressed[plat::MOUSE_LEFT]) clicked = it;
         y += ui.rowH();
     }
     if (!clicked.empty()) {
@@ -4643,5 +4636,175 @@ void Editor::drawBuild() {
     if (close) {
         gamebuild::save(project.folder, buildCfg);
         showBuild = false;
+    }
+}
+
+// ================================================================ INSERT window
+
+namespace {
+struct InsertItem {
+    const char* category;
+    const char* label;
+    Kind kind;
+    Shape shape;
+    int preset;          // addObject presets: 1 crystal, 2 lava, 3 goal; 10 = spot light
+    vec3 icon;
+    const char* letter;
+};
+const InsertItem INSERT_ITEMS[] = {
+    {"PARTS", "CUBE", Kind::Part, Shape::Cube, 0, {0.62f, 0.66f, 0.74f}, ""},
+    {"PARTS", "SPHERE", Kind::Part, Shape::Sphere, 0, {0.62f, 0.66f, 0.74f}, "O"},
+    {"PARTS", "CYLINDER", Kind::Part, Shape::Cylinder, 0, {0.62f, 0.66f, 0.74f}, "U"},
+    {"PARTS", "PYRAMID", Kind::Part, Shape::Pyramid, 0, {0.62f, 0.66f, 0.74f}, "A"},
+    {"PARTS", "RAMP", Kind::Part, Shape::Ramp, 0, {0.62f, 0.66f, 0.74f}, "/"},
+    {"GAMEPLAY", "PLAYER START", Kind::Part, Shape::Spawn, 0, {0.35f, 0.85f, 0.45f}, "P"},
+    {"GAMEPLAY", "CRYSTAL", Kind::Part, Shape::Pyramid, 1, {0.25f, 0.95f, 1.0f}, "*"},
+    {"GAMEPLAY", "LAVA", Kind::Part, Shape::Cube, 2, {1.0f, 0.42f, 0.12f}, "~"},
+    {"GAMEPLAY", "GOAL", Kind::Part, Shape::Cylinder, 3, {0.98f, 0.85f, 0.25f}, "G"},
+    {"LIGHT AND EFFECTS", "POINT LIGHT", Kind::Light, Shape::Cube, 0, {1.0f, 0.90f, 0.45f}, "*"},
+    {"LIGHT AND EFFECTS", "SPOT LIGHT", Kind::Light, Shape::Cube, 10, {1.0f, 0.90f, 0.45f}, "V"},
+    {"LIGHT AND EFFECTS", "EFFECT", Kind::Effect, Shape::Cube, 0, {1.0f, 0.55f, 0.85f}, "+"},
+    {"ORGANIZE", "MODEL", Kind::Model, Shape::Cube, 0, {0.95f, 0.60f, 0.25f}, "M"},
+    {"ORGANIZE", "FOLDER", Kind::Folder, Shape::Cube, 0, {0.80f, 0.68f, 0.45f}, "F"},
+    {"SCRIPTS AND ANIMATION", "SCRIPT", Kind::Script, Shape::Cube, 0, {0.35f, 0.85f, 0.70f}, ">"},
+    {"SCRIPTS AND ANIMATION", "MODULE SCRIPT", Kind::Script, Shape::Cube, 11, {0.35f, 0.85f, 0.70f}, "{"},
+    {"SCRIPTS AND ANIMATION", "ANIMATION", Kind::Animation, Shape::Cube, 0, {0.98f, 0.62f, 0.25f}, "A"},
+    {"SOUND", "SOUND", Kind::Sound, Shape::Cube, 0, {0.40f, 0.80f, 0.95f}, "~"},
+    {"GUI", "FRAME", Kind::Frame, Shape::Cube, 0, {0.80f, 0.82f, 0.88f}, "#"},
+    {"GUI", "LABEL", Kind::TextLabel, Shape::Cube, 0, {0.80f, 0.82f, 0.88f}, "T"},
+    {"GUI", "BUTTON", Kind::TextButton, Shape::Cube, 0, {0.45f, 0.70f, 1.00f}, "B"},
+    {"GUI", "TEXT BOX", Kind::TextBox, Shape::Cube, 0, {0.95f, 0.95f, 0.97f}, "_"},
+    {"GUI", "IMAGE", Kind::ImageLabel, Shape::Cube, 0, {0.80f, 0.82f, 0.88f}, "I"},
+};
+const int INSERT_COUNT = (int)(sizeof(INSERT_ITEMS) / sizeof(INSERT_ITEMS[0]));
+
+std::string upper(std::string t) {
+    for (char& c : t) c = (char)std::toupper((unsigned char)c);
+    return t;
+}
+}  // namespace
+
+void Editor::openPicker(float x, float y, bool standalone) {
+    float s = ui.s;
+    picker.open = true;
+    picker.standalone = standalone;
+    picker.search.clear();
+    picker.scroll = 0;
+    picker.w = 118 * s;
+    picker.maxH = picker.h = std::fmin(190 * s, winH - topH - statusH - 4 * s);
+    // next to the menu, flipped to the left when there is no room on the right
+    if (!standalone && x + picker.w > winW - 2) x = menu.x - picker.w + s;
+    picker.x = std::fmax(2.0f, std::fmin(x, winW - picker.w - 2));
+    picker.y = std::fmax(topH, std::fmin(y, winH - statusH - picker.h - 2));
+    ui.requestFocus("pick_search");
+}
+
+void Editor::drawPicker(const plat::Input& in) {
+    (void)in;
+    float s = ui.s;
+    float x = picker.x, y = picker.y, w = picker.w;
+    float rh = ui.rowH(), p = ui.pad();
+    std::string q = upper(picker.search);
+
+    // which items: in the GUI, its elements come first
+    const Entity* te = scene.find(primary());
+    bool inGui = primary() == GUI_SERVICE || (te && te->isGui());
+    struct Row { std::string header; int item = -1; };
+    std::vector<Row> rows;
+    auto matches = [&](const InsertItem& it) {
+        return q.empty() || std::string(it.label).find(q) != std::string::npos || std::string(it.category).find(q) != std::string::npos;
+    };
+    if (q.empty()) {
+        // the most inserted ones (this session)
+        std::vector<std::pair<int, int>> used;
+        for (int i = 0; i < INSERT_COUNT; ++i) {
+            auto f = insertCounts.find(INSERT_ITEMS[i].label);
+            if (f != insertCounts.end()) used.push_back({f->second, i});
+        }
+        std::stable_sort(used.begin(), used.end(), [](const std::pair<int, int>& a, const std::pair<int, int>& b) { return a.first > b.first; });
+        if (!used.empty()) {
+            rows.push_back({"FREQUENTLY USED"});
+            for (size_t k = 0; k < used.size() && k < 4; ++k) rows.push_back({"", used[k].second});
+        }
+    }
+    std::vector<std::string> cats;
+    if (inGui) cats.push_back("GUI");
+    for (int i = 0; i < INSERT_COUNT; ++i)
+        if (std::find(cats.begin(), cats.end(), INSERT_ITEMS[i].category) == cats.end()) cats.push_back(INSERT_ITEMS[i].category);
+    for (const std::string& c : cats) {
+        bool any = false;
+        for (int i = 0; i < INSERT_COUNT; ++i) {
+            if (c != INSERT_ITEMS[i].category || !matches(INSERT_ITEMS[i])) continue;
+            if (!any) rows.push_back({c});
+            any = true;
+            rows.push_back({"", i});
+        }
+    }
+
+    // the window: as tall as its list, up to its full height
+    float headH = 10 * s, itemH = rh + s;
+    float total = 0;
+    for (const Row& r : rows) total += r.item < 0 ? headH : itemH;
+    float fy = y + 3 * s;
+    float ly = fy + rh + 3 * s;
+    float h = std::fmin(picker.maxH, ly - y + std::fmax(total, itemH) + 3 * s);
+    picker.h = h;
+    float lh = y + h - ly - 2 * s;
+    ui.rect(x + 2 * s, y + 2 * s, w, h, {0, 0, 0}, 0.35f);   // shadow
+    ui.rect(x, y, w, h, theme::bg);
+    ui.outline(x, y, w, h, theme::bgDark, s * 0.5f);
+    ui.record("picker", x, y, w, h);
+    // the search field
+    ui.textField("pick_search", x + 3 * s, fy, w - 6 * s, rh, picker.search);
+    if (picker.search.empty() && !ui.wantsKeyboard())
+        ui.label(x + 3 * s + p, fy + (rh - ui.textH()) * 0.5f, "SEARCH", theme::dim);
+    picker.scroll = clampf(picker.scroll - picker.wheel * itemH * 2, 0, std::fmax(0.0f, total - lh));
+    ui.setClip(x, ly, w, lh);
+    float ry = ly - picker.scroll;
+    int chosen = -1;
+    for (const Row& r : rows) {
+        if (r.item < 0) {
+            if (ry + headH > ly && ry < ly + lh) ui.label(x + 5 * s, ry + 2 * s, r.header.c_str(), theme::accent, s * 0.75f);
+            ry += headH;
+            continue;
+        }
+        const InsertItem& it = INSERT_ITEMS[r.item];
+        if (ry + itemH > ly && ry < ly + lh) {
+            std::string id = std::string("pick:") + it.label;
+            bool over = ui.mouseIn(x + s, std::fmax(ry, ly), w - 2 * s, std::fmin(ry + itemH, ly + lh) - std::fmax(ry, ly));
+            if (over) ui.rect(x + s, ry, w - 5 * s, itemH, theme::accent * 0.8f);
+            ui.record(id, x + s, ry, w - 5 * s, itemH);
+            float isz = 8 * s, ix = x + 6 * s, iy = ry + (itemH - isz) * 0.5f;
+            ui.rect(ix, iy, isz, isz, it.icon);
+            if (*it.letter) ui.labelCentered(ix, iy, isz, isz, it.letter, {0.08f, 0.08f, 0.1f});
+            ui.label(ix + isz + 5 * s, ry + (itemH - ui.textH()) * 0.5f, it.label, over ? theme::textOn(theme::accent * 0.8f) : theme::text);
+            if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) chosen = r.item;
+        }
+        ry += itemH;
+    }
+    if (rows.empty()) ui.label(x + 5 * s, ly + 3 * s, "NOTHING FOUND", theme::dim);
+    ui.clearClip();
+    if (total > lh) {
+        float bh = lh * lh / total;
+        float by = ly + (lh - bh) * (picker.scroll / (total - lh));
+        ui.rect(x + w - 3 * s, by, 1.5f * s, bh, theme::hover);
+    }
+    // Enter inserts the first match
+    if (chosen < 0 && !q.empty() && ui.in->pressed[plat::KEY_ENTER])
+        for (const Row& r : rows) if (r.item >= 0) { chosen = r.item; break; }
+
+    if (chosen >= 0) {
+        const InsertItem& it = INSERT_ITEMS[chosen];
+        menu.open = false;
+        picker.open = picker.standalone = false;
+        ui.clearFocus();
+        insertCounts[it.label]++;
+        size_t before = scene.entities.size();
+        addObject(it.kind, it.shape, it.preset >= 10 ? 0 : it.preset);
+        if (scene.entities.size() > before) {
+            Entity& e = scene.entities.back();
+            if (it.preset == 10) { e.spot = true; e.name = scene.uniqueName("SpotLight"); }
+            if (it.preset == 11) { e.module = true; e.name = scene.uniqueName("Module"); }
+        }
     }
 }

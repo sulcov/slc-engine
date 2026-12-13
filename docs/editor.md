@@ -4,7 +4,6 @@
 
 | Panel | Where | Content |
 |---|---|---|
-| Insert | Left | Buttons that add objects |
 | Viewport | Middle | The 3D view, or the code editor when a script tab is active |
 | Output | Middle, bottom | `print()` output and script errors ([Scripting](scripting.md#the-output-window)) |
 | Explorer | Right, top | The scene tree ([Explorer](explorer.md)) |
@@ -12,7 +11,6 @@
 
 **Resizing:** move the mouse over the border between two panels. The cursor changes and the border lights up blue. Then drag:
 
-- the border between **Insert** and the viewport changes the Insert width (narrow = one column of buttons),
 - the border between the viewport and the **right column** changes the width of Explorer and Properties,
 - the border between **Explorer** and **Properties** changes how the column is shared,
 - the border above **Output** changes its height. Click the OUTPUT title to fold it.
@@ -83,21 +81,22 @@ The last selected object is the **primary** selection. Its properties are shown 
 
 ## Inserting objects
 
-The **Insert** panel adds:
+There are two ways to open the **INSERT** window:
 
-| Button | Creates |
+- **right-click** a row in the Explorer (Workspace, a Model, a Folder, GUI…) and point at **INSERT**: the window opens next to the menu, and the new object goes into the row you clicked;
+- click **+ INSERT** in the top bar: the new object goes into (or next to) the selection.
+
+The window has a **search** field at the top (just start typing; **Enter** inserts the first match) and a scrolling list in categories. **FREQUENTLY USED** at the top shows what you inserted most. When you right-click in **GUI**, the GUI category comes first.
+
+| Category | Items |
 |---|---|
-| CUBE, SPHERE, CYLINDER, PYRAMID, RAMP | A `Part` with that shape |
-| START | The player start (only one per scene) |
-| CRYSTAL | A glowing collectible pyramid |
-| LAVA | A flat glowing part that restarts the player |
-| GOAL | A flat glowing cylinder that wins the game |
-| LIGHT | A point `Light` |
-| MODEL, FOLDER | An empty group |
-| SCRIPT | A `Script`, opened in the code editor |
-| SOUND | A `Sound`. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |
-| FRAME, LABEL, BUTTON, IMAGE | GUI elements, in **GUI** or inside the selected Frame. See [GUI](gui.md). |
-| EFFECT | An `Effect` (particles), designed in the VFX MAKER. With a part selected it sits on the part. See [VFX maker](vfx.md). |
+| PARTS | CUBE, SPHERE, CYLINDER, PYRAMID, RAMP: a `Part` with that shape |
+| GAMEPLAY | PLAYER START (only one per scene), CRYSTAL (a glowing collectible), LAVA (restarts the player), GOAL (wins the game) |
+| LIGHT AND EFFECTS | POINT LIGHT, SPOT LIGHT, EFFECT (particles, designed in the VFX MAKER; with a part selected it sits on the part, see [VFX maker](vfx.md)) |
+| ORGANIZE | MODEL, FOLDER: empty groups |
+| SCRIPTS AND ANIMATION | SCRIPT (opens in the code editor), MODULE SCRIPT (for `require`), ANIMATION (into the selected Model or part, opens the animator) |
+| SOUND | SOUND. With a part selected it goes inside the part (3D sound). See [Sound](sound.md). |
+| GUI | FRAME, LABEL, BUTTON, TEXT BOX, IMAGE: in **GUI** or inside the selected Frame. See [GUI](gui.md). |
 
 New objects are placed where the camera is looking. **Where they go in the tree** depends on the selection:
 

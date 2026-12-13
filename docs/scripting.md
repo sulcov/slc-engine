@@ -34,7 +34,7 @@ Contents:
 
 ### Creating a script
 
-- Click **SCRIPT** in the Insert panel, or right-click in the Explorer and choose **INSERT SCRIPT**.
+- Right-click in the Explorer > **INSERT** > **SCRIPT** (or **+ INSERT** > **SCRIPT**). **MODULE SCRIPT** makes a script for `require`.
 - The new script opens in the **code editor**, in a tab above the viewport.
 - Like any object, a Script has a name and a parent. You can put it inside a Model or Folder.
 

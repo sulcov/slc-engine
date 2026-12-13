@@ -47,7 +47,7 @@ Sun shadows use 4 cascades: a sharp one close to the camera and bigger ones furt
 
 ## Lights
 
-Insert one with **LIGHT** in the Insert panel or the context menu. Then set:
+Insert one with **INSERT** > **POINT LIGHT** or **SPOT LIGHT** (right-click in the Explorer, or **+ INSERT** in the top bar). Then set:
 
 | Property | Tip |
 |---|---|

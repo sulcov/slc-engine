@@ -20,7 +20,7 @@ An Animation is a list of **keys**. A key says where an object is at one moment.
 
 ## The animator
 
-1. Select a part or a Model and click **ANIMATION** in the Insert panel (or right-click > **INSERT ANIMATION**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
+1. Select a part or a Model and right-click it > **INSERT** > **ANIMATION** (or **+ INSERT** > **ANIMATION**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
 2. Click or drag on the timeline to put the **playhead** (the blue line) at a moment.
 3. Move, turn or scale objects with the tools or in Properties. **Each change becomes a key at the playhead.** The first key of an object also gets a key at 0 s for its rest pose, so it moves from where it was.
 4. Press **> PLAY** to watch it. **|<** goes back to the start.

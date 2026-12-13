@@ -46,7 +46,7 @@ A **Model** has a **Pivot** property in Properties. Changing it moves every chil
 
 Groups have no position of their own. Children keep their world positions, so moving an object into or out of a group never moves it in the world.
 
-Create groups with **MODEL** / **FOLDER** in Insert, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
+Create groups with **INSERT** > **MODEL** / **FOLDER**, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
 
 ## Working with the tree
 
@@ -63,7 +63,7 @@ Create groups with **MODEL** / **FOLDER** in Insert, or select objects and press
 
 | Item | Action |
 |---|---|
-| INSERT PART / LIGHT / MODEL / FOLDER / SCRIPT | Adds a new object inside (or next to) the clicked row |
+| INSERT > | Opens the INSERT window next to the menu: every kind of object in categories, with a search field. The new object goes inside (or next to) the clicked row. See [Editor](editor.md#inserting-objects). |
 | EDIT SCRIPT | Opens a Script in the code editor |
 | DUPLICATE | Copies the object with everything inside it |
 | RENAME | Starts editing the name |
