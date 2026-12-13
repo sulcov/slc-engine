@@ -3,8 +3,10 @@
 // The sun's shadow atlas holds 4 cascades side by side (2 x 2): a sharp one close to the camera and
 // bigger, blurrier ones further away. The lamp atlas holds 6 faces for each of LAMP_SHADOWS lamps
 // (one row per lamp). The mesh shader in renderer.cpp builds the same projections to read them.
+#include "profiler.h"
 #include "renderer.h"
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 
@@ -146,10 +148,24 @@ void Renderer::endShadowPass() {
     glDisable(GL_BLEND);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glUseProgram(shadowProg);
+    // casters with the same mesh are drawn together (instanced)
+    std::sort(casters.begin(), casters.end(), [](const ShadowCaster& a, const ShadowCaster& b) { return a.mesh < b.mesh; });
+    std::vector<InstanceData> batch;
+    const Mesh* batchMesh = nullptr;
+    auto flush = [&]() {
+        if (batch.empty() || !batchMesh) return;
+        glBindVertexArray(batchMesh->vao);
+        glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer());
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(InstanceData) * batch.size()), batch.data(), GL_STREAM_DRAW);
+        glDrawElementsInstanced(GL_TRIANGLES, batchMesh->indexCount, GL_UNSIGNED_INT, nullptr, (GLsizei)batch.size());
+        prof::countDraw();
+        batch.clear();
+    };
     auto draw = [&](const ShadowCaster& sc) {
-        glUniformMatrix4fv(uShadowModel, 1, GL_FALSE, sc.model.m);
-        glBindVertexArray(sc.mesh->vao);
-        glDrawElements(GL_TRIANGLES, sc.mesh->indexCount, GL_UNSIGNED_INT, nullptr);
+        if (sc.mesh != batchMesh) { flush(); batchMesh = sc.mesh; }
+        InstanceData d;
+        std::memcpy(d.model, sc.model.m, sizeof(d.model));
+        batch.push_back(d);
     };
 
     if (sunShadowsOn) {
@@ -167,6 +183,7 @@ void Renderer::endShadowPass() {
                 if (std::fabs(q.x) > m || std::fabs(q.y) > m) continue;
                 draw(sc);
             }
+            flush();
         }
     }
 
@@ -190,6 +207,7 @@ void Renderer::endShadowPass() {
                     if (dot(d, A) < -sc.radius) continue;              // behind this face
                     draw(sc);
                 }
+                flush();
             }
         }
     }

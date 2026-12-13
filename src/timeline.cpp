@@ -82,5 +82,6 @@ void Timeline::rebuild(int i, const Scene& base, Scene& out) const {
         out.entities.push_back(e);
     }
     out.nextId = std::max(base.nextId, maxId + 1);
+    out.invalidateIndex();
     out.refresh();
 }

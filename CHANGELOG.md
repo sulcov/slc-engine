@@ -6,7 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Nothing yet.
+Much faster big maps, and fixes. ⚡
+
+### ⚡ Faster
+- **Big maps run many times faster.** In a city map with 5100 parts, the work the engine does every frame (besides the graphics card's) dropped from over 100 ms to a few ms.
+- **Batched drawing**: objects with the same shape and texture are drawn together. 5000 parts take about 10 to 40 draw calls instead of 5000.
+- **Only what the camera sees is drawn**: objects outside the view, beyond the draw distance, or smaller than a pixel are skipped.
+- **Level of detail**: spheres and cylinders use simpler meshes when they are small on the screen.
+- **Draw distance**: a new **Workspace** setting (**View m**, 1000 m by default) and `workspace.DrawDistance` for scripts.
+- **Finding objects is instant**: the scene keeps an index by id. Before, every look-up searched the whole scene, so big scenes slowed down everything (scripts, physics, the Explorer, vehicles).
+- **Physics** prepares the frozen world once and keeps it until something in it changes, and a grid finds what is near a moving object. Physics in the test map went from 13 ms to 0.3 ms per frame.
+- **The editor** no longer writes the whole scene every frame to check for changes (for undo and the unsaved marker): a quick checksum tells when something changed.
+- The **Explorer** builds its tree once per frame instead of searching the scene for every row.
+
+### ✨ Added
+- **F3** shows the performance numbers in the editor and in a test: FPS, objects drawn and skipped, draw calls, and the time spent in physics, the player, scripts, shadows, drawing, the camera picture and the UI.
+- **Transparency** for parts and mesh parts (Properties, scripts and MCP): 0 = solid, 1 = invisible. Glass starts at 0.7; lower it for tinted glass. Very see-through objects (0.5 or more) cast no shadow.
+- `SLCEngine.exe --bench scene.slc [width height]` times a scene in the editor and in a test.
+- New docs page: **Performance**.
+
+### 🐛 Fixed
+- **Bounce light** could leave black squares on walls and in the sky (one bad pixel spread by the blur). Bad values are now filtered out, in the bounce light and in bloom.
+- **Glass** hid other see-through objects behind it. See-through objects no longer block each other.
+- **Metal** had a blotchy pattern on big surfaces that looked like rust. It now has fine brushed lines that fade out with distance.
+- `car.Throttle`, `Steer`, `Brake` and `Handbrake` can be read, not only set. Setting one no longer resets the others, and setting them before the car first moves works too.
+- `get_object` (MCP) shows a Model's **Frozen** and **IsVehicle**, and all handling values of a vehicle.
 
 ## [0.19.0] - 2026-12-13
 

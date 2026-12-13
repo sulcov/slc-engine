@@ -38,6 +38,7 @@ The basic building block: a solid shape.
 | `Solid` | SOLID | `solid` | bool | true | The player collides with it |
 | `Visible` | VISIBLE | `visible` | bool | true | Drawn in play mode. An invisible solid part is an invisible wall. In the editor it shows as a ghost. |
 | `Glow` | GLOW | `glow` | bool | false | Ignores lighting and appears self-lit. Doesn't light other objects (use a Light for that). |
+| `Transparency` | Transparency | `transparency` | number | 0 | 0 = solid, 1 = invisible. Glass starts at 0.7 (lower it for tinted glass). Objects with 0.5 or more cast no shadow. |
 | `Checker` | CHECKER | `checker` | bool | false | Adds a one-meter checker pattern, handy for floors |
 | `Material` | MATERIAL | `material` (1st value) | enum | `Plastic` | Surface type: Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass, Sand. See [Graphics](graphics.md#materials). |
 | `Roughness` | ROUGHNESS | `material` (2nd value) | number | 0.45 | 0 = mirror, 1 = matte |
@@ -140,6 +141,7 @@ Properties also shows the number of lines, whether the code has a syntax error, 
 | Property | Panel | File key | Default | Description |
 |---|---|---|---|---|
 | `Gravity` | GRAVITY | `workspace gravity` | 20 | Downward acceleration of the player in m/s² (Earth is 9.8; games usually feel better higher) |
+| `DrawDistance` | View m | `workspace drawdistance` | 1000 | Objects further away (in meters) aren't drawn. See [Performance](performance.md). |
 
 ## Lighting (service)
 

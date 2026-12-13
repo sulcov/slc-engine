@@ -108,6 +108,7 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `Ctrl+I` | Import a model or image |
 | `F` | Focus selection |
 | `F5` / `F6` | Test / Test here |
+| `F3` | Show or hide the performance numbers. See [Performance](performance.md). |
 | `F11` | Fullscreen |
 | `W` / `E` / `R` | Move / rotate / scale tool |
 

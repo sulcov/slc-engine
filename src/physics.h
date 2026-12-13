@@ -48,6 +48,8 @@ struct VehicleState {
     bool  skidding = false;
 };
 void setVehicleInput(int id, float throttle, float brake, float steer, bool handbrake);
+// what a vehicle is told to do right now (false: it isn't simulated yet)
+bool vehicleInput(int id, float& throttle, float& brake, float& steer, bool& handbrake);
 bool vehicleState(int id, VehicleState& out);
 // Where the vehicle is and which way it faces (for the camera); false if it isn't simulated yet.
 bool vehicleFrame(int id, vec3& pos, vec3& forward, vec3& up, vec3& vel);

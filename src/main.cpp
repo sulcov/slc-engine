@@ -17,6 +17,7 @@
 #include <sstream>
 #include "gui.h"
 #include "physics.h"
+#include "profiler.h"
 #include "vfx.h"
 #include "datasave.h"
 #include "mcpstatus.h"
@@ -562,6 +563,31 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
                 for (const std::string& o : outp) if (o.find("veh true true Simulation") != std::string::npos) seen = true;
                 if (!seen) { for (auto& o : outp) std::printf("    out: %s\n", o.c_str()); for (auto& o : errs) std::printf("    err: %s\n", o.c_str()); }
                 t.check(ok && seen, "scripts read and change a car's handling");
+            }
+            {
+                // Transparency, a car's inputs read back, the draw distance
+                std::vector<std::string> outp, errs;
+                bool ok = ed.runCommand("local c = workspace[\"Car 1\"]\nlocal p = new(\"Part\")\np.Material = \"Glass\"\n"
+                                        "local g0 = p.Transparency\np.Transparency = 0.25\n"
+                                        "workspace.DrawDistance = 400\n"
+                                        "print(\"tr \" .. tostring(math.abs(g0 - 0.7) < 0.001) .. \" \" .. p.Transparency .. \" \" .. workspace.DrawDistance .. \" \" .. c.Throttle)\n"
+                                        "p:Destroy()\nworkspace.DrawDistance = 1000", &outp, &errs);
+                bool seen = false;
+                for (const std::string& o : outp) if (o.find("tr true 0.25 400 0") != std::string::npos) seen = true;
+                if (!seen) { for (auto& o : outp) std::printf("    out: %s\n", o.c_str()); for (auto& o : errs) std::printf("    err: %s\n", o.c_str()); }
+                t.check(ok && seen, "Transparency, Throttle and DrawDistance work in scripts");
+            }
+            {
+                // only what the camera sees is drawn
+                Camera keep = ed.edCam;
+                ed.edCam.pos = {0, 30, 0};
+                ed.edCam.pitch = 1.4f;   // looking up at the sky
+                t.frame(2);
+                int drawnSky = ed.lastDrawn;
+                ed.edCam = keep;
+                t.frame(2);
+                std::printf("  drawn looking up %d, looking at the track %d (skipped %d)\n", drawnSky, ed.lastDrawn, ed.lastCulled);
+                t.check(drawnSky < 5 && ed.lastDrawn > 20, "objects outside the view are skipped");
             }
             ed.edCam.pos = {80, 38, 75};
             ed.edCam.yaw = -0.85f;
@@ -2432,14 +2458,68 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     return t.fails;
 }
 
+// ---------------------------------------------------------------- performance benchmark (--bench scene.slc)
+static int runBench(Editor& ed, const std::string& file, int w, int h) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 1024);
+    std::string f = file;
+    if (f.size() > 4 && f.substr(f.size() - 4) == ".slc") f = f.substr(0, f.size() - 4);
+    if (!ed.scene.load(f + ".slc")) { std::fprintf(stderr, "can't load %s\n", file.c_str()); return 1; }
+    ed.fileName = f;
+    ed.markSaved();
+    std::printf("bench: %zu objects, %dx%d\n", ed.scene.entities.size(), w, h);
+    plat::Input in{};
+    auto run = [&](const char* what, int frames) {
+        double t0 = plat::timeSeconds();
+        for (int i = 0; i < frames; ++i) {
+            plat::Input dummy;
+            plat::pollEvents(dummy);
+            if (ed.playing) in.down[plat::KEY_W] = (i / 60) % 2 == 0;
+            ed.frame(in, 1.0f / 60.0f, w, h);
+            plat::swapBuffers();
+            std::memset(in.pressed, 0, sizeof(in.pressed));
+        }
+        glFinish();
+        double ms = (plat::timeSeconds() - t0) * 1000.0 / frames;
+        std::printf("  %-8s %7.2f ms/frame (%5.1f fps) |", what, ms, 1000.0 / ms);
+        for (int s = 1; s < prof::COUNT; ++s) if (prof::average(s) > 0.005) std::printf(" %s %.2f", prof::name(s), prof::average(s));
+        std::printf(" | draws %d\n", prof::drawCalls());
+    };
+    run("editor", 60);
+    run("editor", 60);
+    if (const char* shot = std::getenv("SLC_BENCH_SHOT")) {
+        plat::Input dummy;
+        plat::pollEvents(dummy);
+        ed.frame(in, 1.0f / 60.0f, w, h);
+        glFinish();
+        savePPM(std::string(shot) + "_editor.ppm", w, h);
+        plat::swapBuffers();
+    }
+    ed.startPlay();
+    run("play", 60);
+    run("play", 120);
+    if (const char* shot = std::getenv("SLC_BENCH_SHOT")) {
+        // a picture of the game, to check how it looks
+        plat::Input dummy;
+        plat::pollEvents(dummy);
+        ed.frame(in, 1.0f / 60.0f, w, h);
+        glFinish();
+        savePPM(std::string(shot) + "_play.ppm", w, h);
+        plat::swapBuffers();
+    }
+    in.down[plat::KEY_W] = false;
+    ed.stopPlay();
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    std::string playFile, testDir, projectArg;
+    std::string playFile, testDir, projectArg, benchFile;
     bool mcp = false, fullscreen = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--mcp")) mcp = true;
         if (!std::strcmp(argv[i], "--fullscreen")) fullscreen = true;
         if (!std::strcmp(argv[i], "--play") && i + 1 < argc) playFile = argv[++i];
         else if (!std::strcmp(argv[i], "--test") && i + 1 < argc) testDir = argv[++i];
+        else if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) benchFile = argv[++i];
         else if (!std::strcmp(argv[i], "--project") && i + 1 < argc) projectArg = argv[++i];
         else if (!std::strcmp(argv[i], "--build") && i + 1 < argc) {
             // build a game without opening the editor: SLCEngine.exe --build "C:/path/to/project"
@@ -2518,6 +2598,17 @@ int main(int argc, char** argv) {
     App app(editor);
     audio::init();
 
+    if (!benchFile.empty()) {
+        // performance: SLCEngine.exe --bench scene.slc [width height] - times the editor and the game
+        int bw = argc > 3 ? std::atoi(argv[argc - 2]) : 1600, bh = argc > 3 ? std::atoi(argv[argc - 1]) : 900;
+        if (bw < 64 || bh < 64) { bw = 1600; bh = 900; }
+        audio::init();
+        int r = runBench(editor, benchFile, bw, bh);
+        audio::shutdown();
+        editor.shutdown();
+        plat::destroyWindow();
+        return r;
+    }
     if (test) {
         app.init(false);
         int r = runTest(editor, app, testDir, 1600, 900);

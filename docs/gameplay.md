@@ -20,6 +20,7 @@ Scripts can react to any key and mouse button with [Controls](controls.md), and 
 | `Esc` | Back to the editor (or quit, in standalone mode) |
 | `F1` | Rewind: pause and go back in time. See [Testing](testing.md#rewind). |
 | `F2` | Live code: change scripts while the game runs |
+| `F3` | The performance numbers. See [Performance](performance.md). |
 
 If the window loses focus, the mouse is released. Click to continue.
 

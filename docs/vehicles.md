@@ -81,7 +81,7 @@ A vehicle Model has these properties besides the usual ones:
 | `car.RPM` | number | The engine speed, 0 to 1. Read-only. |
 | `car.Skidding` | boolean | The tires slide. Read-only. |
 | `car.Driver` | boolean | The player sits in it. Read-only. |
-| `car.Throttle` | number | -1 to 1. Set it to drive the car from a script (a car without a driver). |
+| `car.Throttle` | number | -1 to 1. Read what the car is told to do, or set it to drive the car from a script (a car without a driver). |
 | `car.Steer` | number | -1 (left) to 1 (right) |
 | `car.Brake` | number | 0 to 1 |
 | `car.Handbrake` | boolean | |

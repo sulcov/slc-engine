@@ -86,6 +86,7 @@ struct Entity {
     float       checker = 0;          // checker: 0 = off, 1 = one-meter tiles
     bool        glow = false;
     bool        castShadow = true;
+    float       transparency = 0;     // 0 = solid, 1 = invisible (Glass starts at 0.7)
 
     // physics and gameplay
     bool        solid = true;         // the player collides with it
@@ -251,16 +252,23 @@ void applyPreset(Lighting& l, int preset);
 Light makeLight(const Lighting& l);
 
 class Scene {
+    mutable std::vector<int> idx_;            // id -> position in entities (-1 = none)
+    mutable size_t idxSize_ = (size_t)-1;     // entities.size() when idx_ was built
+    void rebuildIndex() const;
 public:
     std::vector<Entity> entities;
     Lighting lighting;
     float gravity = 20.0f;     // Workspace.Gravity (m/s^2)
+    float drawDistance = 1000.0f;   // Workspace.DrawDistance: objects further away aren't drawn (meters)
     int nextId = 1;
 
     // creating
     Entity& add(Kind kind, Shape shape = Shape::Cube, int parent = WORKSPACE);
     int     duplicate(int id, int parent);   // copies the whole subtree; returns the new root id
-    int     indexOf(int id) const;
+    // a quick checksum of everything that is saved: when it doesn't change, the saved text doesn't either
+    unsigned long long fingerprint() const;
+    int     indexOf(int id) const;          // O(1): a lookup table from id to position, rebuilt when the list changes
+    void    invalidateIndex() const { idxSize_ = (size_t)-1; }
     Entity* find(int id);
     const Entity* find(int id) const;
     void    removeTree(int id);              // removes the object and everything inside it

@@ -45,7 +45,9 @@ void main() {
     vec3 N = normalize(mat3(uView) * (nb.xyz * 2.0 - 1.0));
     float ang = hash12(gl_FragCoord.xy) * 6.2831853;
     vec3 rnd = vec3(cos(ang), sin(ang), 0.0);
-    vec3 T = normalize(rnd - N * dot(rnd, N));
+    vec3 Tr = rnd - N * dot(rnd, N);
+    if (dot(Tr, Tr) < 1e-4) Tr = cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));   // rnd along the normal
+    vec3 T = normalize(Tr);
     vec3 B = cross(N, T);
     float radius = uRadius * clamp(-P.z * 0.08 + 0.6, 0.6, 2.5);
     float occ = 0.0;
@@ -119,13 +121,17 @@ void main() {
         float dist = length(D);
         if (dist < 0.05 || dist > radius * 1.5) continue;
         D /= dist;
-        vec3 NQ = normalize(mat3(uView) * (qn.xyz * 2.0 - 1.0));
+        vec3 nq = qn.xyz * 2.0 - 1.0;
+        if (dot(nq, nq) < 1e-4) continue;
+        vec3 NQ = normalize(mat3(uView) * nq);
         float w = max(dot(N, D), 0.0) * max(dot(NQ, -D), 0.0) / (1.0 + dist * dist * 0.5);
         vec3 col = texture(uColor, suv).rgb;
-        if (any(isnan(col))) col = vec3(0.0);
-        sum += min(col, vec3(8.0)) * w;
+        if (any(isnan(col)) || any(isinf(col))) continue;
+        sum += clamp(col, vec3(0.0), vec3(8.0)) * w;
     }
-    fragColor = vec4(sum / float(COUNT) * 2.0, 1.0);
+    vec3 gi = sum / float(COUNT) * 2.0;
+    if (any(isnan(gi)) || any(isinf(gi))) gi = vec3(0.0);   // one bad pixel would turn into a black square after the blur
+    fragColor = vec4(gi, 1.0);
 }
 )";
 
@@ -314,7 +320,8 @@ void main() {
         if (uGIAmt > 0.0) {
             // the bounced light takes the color of this surface (roughly: its hue)
             vec3 hue = clamp(c / max(max(c.r, max(c.g, c.b)), 1e-3), 0.0, 1.0);
-            c += texture(uGI, vUV).rgb * uGIAmt * (0.15 + 0.6 * hue);
+            vec3 g = texture(uGI, vUV).rgb;
+            if (!(any(isnan(g)) || any(isinf(g)))) c += clamp(g, vec3(0.0), vec3(8.0)) * uGIAmt * (0.15 + 0.6 * hue);
         }
         if (uContact > 0.0) {
             vec3 P = viewPos(uDepth, vUV);
@@ -325,7 +332,11 @@ void main() {
         c *= mix(1.0, texture(uAO, vUV).r, uAOAmt);
         if (uSSR == 1) c = reflection(c, nb);
     }
-    if (uHasBloom == 1) c += texture(uBloom, vUV).rgb * uBloomAmt;
+    if (uHasBloom == 1) {
+        vec3 b = texture(uBloom, vUV).rgb;
+        if (!(any(isnan(b)) || any(isinf(b)))) c += b * uBloomAmt;
+    }
+    if (any(isnan(c)) || any(isinf(c))) c = texture(uColor, vUV).rgb;
     if (uRays > 0.0) c += sunRays() * uRays;
     c = aces(c * uExposure);
     // white balance: warm (+) or cold (-)

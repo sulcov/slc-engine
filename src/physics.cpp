@@ -1,5 +1,7 @@
 // SLC Engine - physics: rigid bodies (sequential impulses) and raycast vehicles. See physics.h.
 #include "physics.h"
+#include <cstring>
+#include <unordered_map>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -401,14 +403,78 @@ struct RBody {
 struct World {
     std::map<int, RBody> bodies;
     std::map<int, vec3> impulses;
-    std::vector<WShape> shapes;
+    std::vector<WShape> shapes;      // the static ones first (kept while the static world doesn't change), then the bodies'
     const Scene* scene = nullptr;
+    // the static world: built again only when something in it changed
+    unsigned long long staticSig = 0;
+    size_t staticCount = 0;
+    bool staticOk = false;
+    // a grid over the static shapes, so a body only looks at what is near it
+    std::unordered_map<long long, std::vector<int>> cells;
+    std::vector<int> bigStatics;     // shapes too big for the grid (the ground)
+    std::vector<unsigned> stamp;
+    unsigned stampId = 0;
+    struct Input { float t = 0, b = 0, s = 0; bool h = false; };
+    std::map<int, Input> pendingInput;   // vehicle inputs set before the vehicle's first step
 };
 static World g;
+static const float CELL = 8.0f;
+
+static long long cellKey(int x, int y, int z) {
+    return ((long long)(x & 0x1FFFFF) << 42) | ((long long)(y & 0x1FFFFF) << 21) | (long long)(z & 0x1FFFFF);
+}
+
+static void buildGrid() {
+    g.cells.clear();
+    g.bigStatics.clear();
+    for (size_t i = 0; i < g.staticCount; ++i) {
+        const AABB& b = g.shapes[i].box;
+        int x0 = (int)std::floor(b.min.x / CELL), x1 = (int)std::floor(b.max.x / CELL);
+        int y0 = (int)std::floor(b.min.y / CELL), y1 = (int)std::floor(b.max.y / CELL);
+        int z0 = (int)std::floor(b.min.z / CELL), z1 = (int)std::floor(b.max.z / CELL);
+        long long n = (long long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+        if (n > 64) { g.bigStatics.push_back((int)i); continue; }
+        for (int x = x0; x <= x1; ++x)
+            for (int y = y0; y <= y1; ++y)
+                for (int z = z0; z <= z1; ++z) g.cells[cellKey(x, y, z)].push_back((int)i);
+    }
+    g.stamp.assign(g.staticCount, 0);
+    g.stampId = 0;
+}
+
+// every static shape whose cell touches the box (each once)
+template <class F> static void forStaticsNear(const AABB& b, F&& f) {
+    for (int i : g.bigStatics) f(i);
+    int x0 = (int)std::floor(b.min.x / CELL), x1 = (int)std::floor(b.max.x / CELL);
+    int y0 = (int)std::floor(b.min.y / CELL), y1 = (int)std::floor(b.max.y / CELL);
+    int z0 = (int)std::floor(b.min.z / CELL), z1 = (int)std::floor(b.max.z / CELL);
+    long long n = (long long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+    if (n > 512) {   // a huge box: just look at everything
+        for (size_t i = 0; i < g.staticCount; ++i) {
+            bool big = false;
+            for (int k : g.bigStatics) if (k == (int)i) { big = true; break; }
+            if (!big) f((int)i);
+        }
+        return;
+    }
+    if (++g.stampId == 0) { std::fill(g.stamp.begin(), g.stamp.end(), 0u); g.stampId = 1; }
+    for (int x = x0; x <= x1; ++x)
+        for (int y = y0; y <= y1; ++y)
+            for (int z = z0; z <= z1; ++z) {
+                auto it = g.cells.find(cellKey(x, y, z));
+                if (it == g.cells.end()) continue;
+                for (int i : it->second)
+                    if (g.stamp[(size_t)i] != g.stampId) { g.stamp[(size_t)i] = g.stampId; f(i); }
+            }
+}
 
 void reset() {
     g.bodies.clear();
     g.impulses.clear();
+    g.shapes.clear();
+    g.staticOk = false;
+    g.staticCount = 0;
+    g.pendingInput.clear();
 }
 
 void applyImpulse(const Scene& s, const Entity& e, const vec3& j) {
@@ -417,9 +483,25 @@ void applyImpulse(const Scene& s, const Entity& e, const vec3& j) {
     g.impulses[r] += j;
 }
 
+bool vehicleInput(int id, float& throttle, float& brake, float& steer, bool& handbrake) {
+    auto it = g.bodies.find(id);
+    if (it == g.bodies.end()) {
+        auto pi = g.pendingInput.find(id);
+        if (pi != g.pendingInput.end()) { throttle = pi->second.t; brake = pi->second.b; steer = pi->second.s; handbrake = pi->second.h; }
+        else { throttle = brake = steer = 0; handbrake = false; }
+        return false;
+    }
+    const RBody& b = it->second;
+    throttle = b.throttle; brake = b.brake; steer = b.steerIn; handbrake = b.handbrake;
+    return true;
+}
+
 void setVehicleInput(int id, float throttle, float brake, float steer, bool handbrake) {
     auto it = g.bodies.find(id);
-    if (it == g.bodies.end()) return;
+    if (it == g.bodies.end()) {
+        g.pendingInput[id] = {clampf(throttle, -1, 1), clampf(brake, 0, 1), clampf(steer, -1, 1), handbrake};
+        return;
+    }
     RBody& b = it->second;
     b.throttle = clampf(throttle, -1, 1);
     b.brake = clampf(brake, 0, 1);
@@ -767,8 +849,7 @@ static float rayShape(const WShape& s, const vec3& o, const vec3& d, float maxDi
 
 static float rayWorld(const vec3& o, const vec3& d, float maxDist, int ignoreBody, vec3& n, int& material, int& hitBody) {
     float best = -1;
-    for (const WShape& s : g.shapes) {
-        if (s.body >= 0 && s.body == ignoreBody) continue;
+    auto test = [&](const WShape& s) {
         // a quick test against its box (slabs)
         float t0 = 0, t1 = best < 0 ? maxDist : best;
         bool miss = false;
@@ -781,7 +862,7 @@ static float rayWorld(const vec3& o, const vec3& d, float maxDist, int ignoreBod
             t1 = std::min(t1, a2);
             if (t0 > t1) miss = true;
         }
-        if (miss) continue;
+        if (miss) return;
         vec3 nn;
         float t = rayShape(s, o, d, best < 0 ? maxDist : best, nn);
         if (t >= 0 && (best < 0 || t < best)) {
@@ -790,6 +871,14 @@ static float rayWorld(const vec3& o, const vec3& d, float maxDist, int ignoreBod
             material = s.material;
             hitBody = s.body;
         }
+    };
+    vec3 e = o + d * maxDist;
+    AABB rb{{std::min(o.x, e.x), std::min(o.y, e.y), std::min(o.z, e.z)}, {std::max(o.x, e.x), std::max(o.y, e.y), std::max(o.z, e.z)}};
+    forStaticsNear(rb, [&](int i) { test(g.shapes[(size_t)i]); });
+    for (size_t i = g.staticCount; i < g.shapes.size(); ++i) {
+        const WShape& s = g.shapes[i];
+        if (s.body >= 0 && s.body == ignoreBody) continue;
+        test(s);
     }
     return best;
 }
@@ -1019,6 +1108,11 @@ void step(Scene& s, float dt, const Body& player) {
             RBody b;
             b.v = e->vel;
             buildBody(s, *e, b);
+            auto pi = g.pendingInput.find(kv.first);   // a script drove it before it moved
+            if (pi != g.pendingInput.end()) {
+                b.throttle = pi->second.t; b.brake = pi->second.b; b.steerIn = pi->second.s; b.handbrake = pi->second.h;
+                g.pendingInput.erase(pi);
+            }
             g.bodies[kv.first] = b;
             continue;
         }
@@ -1046,19 +1140,42 @@ void step(Scene& s, float dt, const Body& player) {
     }
 
     // --- shapes: static (frozen, solid) and the bodies'
-    g.shapes.clear();
     order.clear();
     for (auto& kv : g.bodies) order.push_back(&kv.second);
-    for (const Entity& e : s.entities) {
-        if (!e.live || !e.isGeometry() || !e.solid || e.collected) continue;
-        if (e.kind == Kind::Part && e.shape == Shape::Spawn) continue;
-        if (rootOf(s, e)) continue;
-        WShape w;
-        w.body = -1;
-        placeShape(w, e, fromEuler(e.rot), e.pos);
-        g.shapes.push_back(std::move(w));
+    {
+        // the static world is placed again only when it changed (moved, added, removed, frozen...)
+        auto isStatic = [&](const Entity& e) {
+            if (!e.live || !e.isGeometry() || !e.solid || e.collected) return false;
+            if (e.kind == Kind::Part && e.shape == Shape::Spawn) return false;
+            return rootOf(s, e) == 0;
+        };
+        unsigned long long sig = 1469598103934665603ULL;
+        auto mix = [&](unsigned long long v) { sig ^= v + 0x9e3779b97f4a7c15ULL + (sig << 6) + (sig >> 2); };
+        auto fbits = [](float f) { unsigned u; std::memcpy(&u, &f, 4); return (unsigned long long)u; };
+        for (const Entity& e : s.entities) {
+            if (!isStatic(e)) continue;
+            mix((unsigned long long)e.id);
+            mix(fbits(e.pos.x) | fbits(e.pos.y) << 32); mix(fbits(e.pos.z) | fbits(e.rot.x) << 32);
+            mix(fbits(e.rot.y) | fbits(e.rot.z) << 32); mix(fbits(e.scale.x) | fbits(e.scale.y) << 32);
+            mix(fbits(e.scale.z) | (unsigned long long)e.shape << 32 | (unsigned long long)e.material << 40 | (unsigned long long)e.kind << 48);
+        }
+        if (!g.staticOk || sig != g.staticSig || g.shapes.size() < g.staticCount) {
+            g.shapes.clear();
+            for (const Entity& e : s.entities) {
+                if (!isStatic(e)) continue;
+                WShape w;
+                w.body = -1;
+                placeShape(w, e, fromEuler(e.rot), e.pos);
+                g.shapes.push_back(std::move(w));
+            }
+            g.staticCount = g.shapes.size();
+            g.staticSig = sig;
+            g.staticOk = true;
+            buildGrid();
+        } else {
+            g.shapes.resize(g.staticCount);
+        }
     }
-    size_t staticCount = g.shapes.size();
     for (size_t bi = 0; bi < order.size(); ++bi) {
         RBody& b = *order[bi];
         b.shapes.clear();
@@ -1146,7 +1263,8 @@ void step(Scene& s, float dt, const Body& player) {
         b.touched = false;
         for (int si : b.shapes) {
             const WShape& A = g.shapes[si];
-            for (size_t k = 0; k < staticCount; ++k) collide(contacts, (int)bi, -1, A, g.shapes[k]);
+            AABB near{A.box.min - vec3(0.05f, 0.05f, 0.05f), A.box.max + vec3(0.05f, 0.05f, 0.05f)};
+            forStaticsNear(near, [&](int k) { collide(contacts, (int)bi, -1, A, g.shapes[(size_t)k]); });
             if (playerShape != (size_t)-1) collide(contacts, (int)bi, -1, A, g.shapes[playerShape]);
             for (size_t bj = bi + 1; bj < order.size(); ++bj) {
                 RBody& o = *order[bj];
@@ -1318,6 +1436,22 @@ float raycast(const Scene& s, const vec3& o, const vec3& d, float maxDist, vec3*
     for (const Entity& e : s.entities) {
         if (!e.live || !e.isGeometry() || !e.solid || e.collected) continue;
         if (e.kind == Kind::Part && e.shape == Shape::Spawn) continue;
+        {
+            // a quick test against its box first
+            AABB b = e.bounds();
+            float t0 = 0, t1 = best < 0 ? maxDist : best;
+            bool miss = false;
+            for (int ax = 0; ax < 3 && !miss; ++ax) {
+                float oa = (&o.x)[ax], da = (&dn.x)[ax], mn = (&b.min.x)[ax] - 0.01f, mx = (&b.max.x)[ax] + 0.01f;
+                if (std::fabs(da) < 1e-8f) { if (oa < mn || oa > mx) miss = true; continue; }
+                float a1 = (mn - oa) / da, a2 = (mx - oa) / da;
+                if (a1 > a2) std::swap(a1, a2);
+                t0 = std::max(t0, a1);
+                t1 = std::min(t1, a2);
+                if (t0 > t1) miss = true;
+            }
+            if (miss) continue;
+        }
         if (ignoreRoot && rootOf(s, e) == ignoreRoot) continue;
         WShape w;
         placeShape(w, e, fromEuler(e.rot), e.pos);

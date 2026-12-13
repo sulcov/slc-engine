@@ -350,7 +350,7 @@ Value Server::fromSlc(const slc::Value& v) {
 
 static std::vector<std::string> propNames(const Entity* e, int id) {
     if (!e) {
-        if (id == WORKSPACE) return {"Gravity"};
+        if (id == WORKSPACE) return {"Gravity", "DrawDistance"};
         if (id == LIGHTING)
             return {"Preset", "SunHeight", "SunAngle", "SunPower", "SunColor", "Ambient", "SkyTop", "SkyHorizon",
                     "FogColor", "FogDensity", "Shadows", "ShadowDarkness", "SunDisc", "Exposure", "Bloom", "SoftCorners", "Reflections", "Contrast", "Saturation", "Warmth", "Vignette", "ShadowSoftness", "ContactShadows", "SunRays", "BounceLight"};
@@ -361,16 +361,22 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
     switch (e->kind) {
         case Kind::Part:
             add({"Shape", "Position", "Rotation", "Size", "Color", "Material", "Roughness", "Metalness", "NormalMap", "Texture", "Tiling", "Solid", "Visible", "Glow",
-                 "Checker", "CastsShadow", "Behavior", "Frozen"});
+                 "Transparency", "Checker", "CastsShadow", "Behavior", "Frozen"});
             break;
         case Kind::MeshPart:
-            add({"Mesh", "Position", "Rotation", "Size", "Color", "Material", "Roughness", "Metalness", "NormalMap", "Texture", "Solid", "Visible", "Glow", "CastsShadow",
-                 "Behavior", "Frozen"});
+            add({"Mesh", "Position", "Rotation", "Size", "Color", "Material", "Roughness", "Metalness", "NormalMap", "Texture", "Solid", "Visible", "Glow", "Transparency",
+                 "CastsShadow", "Behavior", "Frozen"});
             break;
         case Kind::Light: add({"Position", "Rotation", "Color", "Brightness", "Range", "Type", "Angle", "Shadows", "Enabled"}); break;
         case Kind::Script: add({"Enabled", "Module"}); break;
         case Kind::Sound: add({"SoundFile", "Volume", "Pitch", "Looped", "Autoplay", "Range", "TimeLength"}); break;
-        case Kind::Model: add({"Pivot"}); break;
+        case Kind::Model:
+            add({"Pivot", "Frozen", "IsVehicle"});
+            if (e->vehicle)
+                add({"DrivingModel", "Mass", "DriveForce", "TopSpeed", "Gears", "DriveBias", "BrakeForce", "BrakeBias", "HandbrakeForce", "SteeringLock",
+                     "GripMax", "GripMin", "SlipAngle", "SuspensionStiffness", "SuspensionDamping", "SuspensionTravel", "AntiRoll", "Downforce",
+                     "RollCentre", "CenterOfMass"});
+            break;
         case Kind::Animation: add({"Length", "Speed", "Looped", "Autoplay"}); break;
         case Kind::Effect:
             add({"Position", "Enabled", "Rate", "Burst", "Limit", "Area", "LifeMin", "LifeMax", "SpeedMin", "SpeedMax",

@@ -412,6 +412,7 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Solid` | boolean | The player collides with it |
 | `Visible` | boolean | |
 | `Glow` | boolean | |
+| `Transparency` | number | 0 = solid, 1 = invisible. Glass starts at 0.7. |
 | `Checker` | boolean | |
 | `Material` | string | `"Plastic"`, `"Metal"`, `"Wood"`, `"Stone"`, `"Concrete"`, `"Brick"`, `"Glass"`, `"Fabric"`, `"Neon"`, `"Ice"`, `"Grass"`, `"Sand"`. Also sets Roughness and Metalness. |
 | `Roughness` | number | 0 = mirror, 1 = matte |
@@ -502,6 +503,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 | Property | |
 |---|---|
 | `Gravity` | Number, m/s² |
+| `DrawDistance` | Number, meters. Objects further away aren't drawn. See [Performance](performance.md). |
 
 ### Lighting
 

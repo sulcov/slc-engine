@@ -51,6 +51,7 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_ARRAY_BUFFER         0x8892
 #define GL_ELEMENT_ARRAY_BUFFER 0x8893
 #define GL_STATIC_DRAW          0x88E4
+#define GL_STREAM_DRAW          0x88E0
 #define GL_DYNAMIC_DRAW         0x88E8
 #define GL_FRAGMENT_SHADER      0x8B30
 #define GL_VERTEX_SHADER        0x8B31
@@ -153,6 +154,8 @@ typedef ptrdiff_t     GLsizeiptr;
     X(void,            glUniform2f,              (GLint, GLfloat, GLfloat)) \
     X(void,            glUniform1f,              (GLint, GLfloat)) \
     X(void,            glGenVertexArrays,        (GLsizei, GLuint*)) \
+    X(void,            glVertexAttribDivisor,    (GLuint, GLuint)) \
+    X(void,            glDrawElementsInstanced,  (GLenum, GLsizei, GLenum, const void*, GLsizei)) \
     X(void,            glBindVertexArray,        (GLuint)) \
     X(void,            glDeleteVertexArrays,     (GLsizei, const GLuint*)) \
     X(void,            glGenBuffers,             (GLsizei, GLuint*)) \

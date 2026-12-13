@@ -84,6 +84,7 @@ public:
     Player& playerMut() { return player; }
     const Camera& playCamera() const { return playCam; }
     Camera& playCameraMut() { return playCam; }
+    int  lastDrawn = 0, lastCulled = 0;   // objects drawn and skipped in the last frame
     const std::string& playMessage() const { return playMsg; }
     bool   gameWon() const { return won; }
     void   markSaved() { savedState = scene.serialize(); committed = savedState; }
@@ -244,6 +245,7 @@ private:
     Renderer renderer;
     UI ui;
     Mesh meshes[(int)Shape::Count];
+    Mesh lodMeshes[2][2];            // [detail level][0 sphere, 1 cylinder]: for objects far away
 
     // editor camera and gizmo
     bool  flying = false;
@@ -400,6 +402,14 @@ public:
     void  setAnimatorTime(float t);
     void  animatorKey();               // KEY: the selected objects (or all) at the playhead
     std::string sceneText() const;     // the scene as saved (objects at rest while animating)
+    const std::string& currentText(bool fresh = false) const;   // sceneText(), remembered until the scene changes
+    mutable std::string textCache, backupCache;
+    mutable unsigned long long textCacheFp = 0, backupCacheFp = 0;
+    mutable bool textCacheOk = false, backupCacheOk = false;
+    mutable unsigned long long fpValue = 0, fpFrame = ~0ULL;
+    unsigned long long frameNo = 0;
+    bool showPerf = false;           // F3: the performance numbers
+    void drawPerf(float x, float y);
 private:
     int   animEdit = 0;
     float animT = 0;

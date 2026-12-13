@@ -1,4 +1,7 @@
 #include "editor.h"
+#include "profiler.h"
+#include <optional>
+#include <unordered_map>
 #include <iomanip>
 #include <sstream>
 #include "settingsui.h"
@@ -32,6 +35,11 @@ bool Editor::init() {
     meshes[(int)Shape::Pyramid]  = meshPyramid();
     meshes[(int)Shape::Ramp]     = meshRamp();
     meshes[(int)Shape::Spawn]    = meshCylinder(20);
+    // simpler round shapes for objects far away (level of detail)
+    lodMeshes[0][0] = meshSphere(14);
+    lodMeshes[0][1] = meshCylinder(14);
+    lodMeshes[1][0] = meshSphere(7);
+    lodMeshes[1][1] = meshCylinder(8);
     edCam.pos = {10, 7.5f, 15};
     edCam.yaw = -0.55f;
     edCam.pitch = -0.38f;
@@ -140,6 +148,7 @@ void Editor::handleSplitters(plat::Input& in) {
 
 void Editor::shutdown() {
     for (Mesh& m : meshes) meshFree(m);
+    for (auto& row : lodMeshes) for (Mesh& m : row) meshFree(m);
     assets::releaseGpu();
     renderer.shutdown();
 }
@@ -450,9 +459,22 @@ bool Editor::openProject(const ProjectInfo& p) {
     return true;
 }
 
+// the scene as saved, made again only when something in it changed (big scenes take milliseconds to write)
+const std::string& Editor::currentText(bool fresh) const {
+    // the checksum is worked out once per frame, unless the caller needs the very latest (undo history)
+    if (fresh || fpFrame != frameNo || !textCacheOk) { fpValue = scene.fingerprint(); fpFrame = frameNo; }
+    unsigned long long fp = fpValue ^ (animEdit ? 0x9e3779b97f4a7c15ULL : 0);
+    if (!textCacheOk || fp != textCacheFp) { textCache = sceneText(); textCacheFp = fp; textCacheOk = true; }
+    return textCache;
+}
+
 bool Editor::dirty() const {
-    if (playing) return playBackup.serialize() != savedState;
-    return sceneText() != savedState;
+    if (playing) {
+        unsigned long long fp = playBackup.fingerprint();
+        if (!backupCacheOk || fp != backupCacheFp) { backupCache = playBackup.serialize(); backupCacheFp = fp; backupCacheOk = true; }
+        return backupCache != savedState;
+    }
+    return currentText() != savedState;
 }
 
 void Editor::requestExit(Exit e) {
@@ -649,6 +671,8 @@ std::string Editor::displayName(int id) const {
 // ================================================================ frame
 
 void Editor::frame(const plat::Input& input, float dt, int w, int h) {
+    prof::Scope frameScope(prof::Frame);
+    struct EndFrame { ~EndFrame() { prof::endFrame(); } } endFrame;   // after frameScope has added its time
     winW = w > 0 ? w : 1;
     winH = h > 0 ? h : 1;
     layout();
@@ -660,6 +684,8 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     if (statusTime > 0) statusTime -= dt;
 
     plat::Input in = input;
+    if (in.pressed[plat::KEY_F3]) showPerf = !showPerf;
+    ++frameNo;
     std::vector<std::string> dropped;
     if (plat::takeDroppedFiles(dropped) && !playing) importFiles(dropped);
 
@@ -786,9 +812,11 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     } else if (playing) {
         light.flashlight = flashlight;
         drawScene(viewCam, light, false);
+        prof::Scope us(prof::Ui);
         drawPlayHud(in);
     } else {
         if (!(showCode && code.isOpen())) drawScene(edCam, light, true);
+        prof::Scope us(prof::Ui);
         drawUI(in);
         updateHistory(in);
     }
@@ -1030,7 +1058,7 @@ void Editor::handleShortcuts(const plat::Input& in) {
 void Editor::updateHistory(const plat::Input& in) {
     if (in.mouseDown[plat::MOUSE_LEFT] || ui.busy() || gizmoDrag >= 0) return;
     if (code.focused && showCode && code.isOpen()) return;  // typing: one undo step when you leave the editor
-    std::string now = sceneText();
+    const std::string& now = currentText(true);
     if (now != committed) {
         undoStack.push_back(committed);
         if (undoStack.size() > 200) undoStack.erase(undoStack.begin());
@@ -1377,7 +1405,40 @@ struct DrawItem {
     mat4 model;
     DrawParams p;
     bool shadow;
+    int  lodShape = -1;   // 0 sphere, 1 cylinder: has simpler versions for far away
 };
+
+// the six planes of the camera's view (a point is inside when dot(n, p) + d >= 0 for all)
+struct Frustum {
+    float pl[6][4];
+    explicit Frustum(const mat4& m) {
+        // rows of the (column-major) matrix
+        auto row = [&](int r, int c) { return m.m[c * 4 + r]; };
+        for (int i = 0; i < 3; ++i)
+            for (int sgn = 0; sgn < 2; ++sgn) {
+                float* p = pl[i * 2 + sgn];
+                float k = sgn ? -1.0f : 1.0f;
+                for (int c = 0; c < 4; ++c) p[c] = row(3, c) + k * row(i, c);
+                float l = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+                if (l > 0) for (float& v : *reinterpret_cast<float(*)[4]>(p)) v /= l;
+            }
+    }
+    bool sphere(const vec3& c, float r) const {
+        for (const auto& p : pl)
+            if (p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] < -r) return false;
+        return true;
+    }
+};
+
+// the bounding sphere of a mesh placed with a matrix
+static void worldSphere(const Mesh& mesh, const mat4& m, vec3& c, float& r) {
+    vec3 lc = (mesh.bmin + mesh.bmax) * 0.5f, he = (mesh.bmax - mesh.bmin) * 0.5f;
+    float sx = std::sqrt(m.m[0] * m.m[0] + m.m[1] * m.m[1] + m.m[2] * m.m[2]);
+    float sy = std::sqrt(m.m[4] * m.m[4] + m.m[5] * m.m[5] + m.m[6] * m.m[6]);
+    float sz = std::sqrt(m.m[8] * m.m[8] + m.m[9] * m.m[9] + m.m[10] * m.m[10]);
+    c = m.transformPoint(lc);
+    r = length(vec3(he.x * sx, he.y * sy, he.z * sz));
+}
 }
 
 static vec3 playerColor(int id) {
@@ -1388,6 +1449,7 @@ static vec3 playerColor(int id) {
 
 void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
     // collect what to draw
+    std::optional<prof::Scope> collectScope(std::in_place, prof::Collect);
     std::vector<DrawItem> items;
     if (playing && !rewinding && mp.active()) {
         // the other players: a body, a head and a visor that shows where they look
@@ -1433,16 +1495,18 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         p.metalness = e.metalness;
         if (!e.normalMap.empty()) p.normalTex = renderer.texture(e.normalMap);
         if (e.material == 8) p.glowPower = 3.5f;   // neon
+        p.alpha = 1.0f - clampf(e.transparency, 0, 1);
         if (spawn) { p.alpha = 0.55f; p.emissive = 0.5f; p.glowPower = 1.0f; }
-        if (!e.visible) { p.alpha = 0.25f; p.emissive = 0.5f; }
-        bool shadow = e.castShadow && e.visible && !spawn;
+        if (!e.visible) { p.alpha *= 0.25f; p.emissive = 0.5f; }
+        bool shadow = e.castShadow && e.visible && !spawn && e.transparency < 0.5f;
         mat4 m = e.model();
         if (e.kind == Kind::Part) {
             p.tex = renderer.texture(e.texture);
             p.texMode = 2;
             p.texScale = e.texScale;
             p.objScale = e.scale;
-            items.push_back({&meshes[(int)e.shape], m, p, shadow});
+            int lod = e.shape == Shape::Sphere ? 0 : e.shape == Shape::Cylinder ? 1 : -1;
+            items.push_back({&meshes[(int)e.shape], m, p, shadow, lod});
         } else {
             ModelAsset* ma = assets::model(e.mesh);
             if (!ma->ok) {  // missing model file: show a placeholder cube
@@ -1463,19 +1527,77 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         }
     }
 
-    // shadows of the sun and the lamps
-    renderer.beginShadowPass(cam, light);
-    for (const DrawItem& it : items)
-        if (it.shadow) renderer.shadowMesh(*it.mesh, it.model);
-    renderer.endShadowPass();
+    collectScope.reset();
 
+    // shadows of the sun and the lamps
+    {
+        prof::Scope ss(prof::Shadows);
+        renderer.beginShadowPass(cam, light);
+        for (const DrawItem& it : items)
+            if (it.shadow) renderer.shadowMesh(*it.mesh, it.model);
+        renderer.endShadowPass();
+    }
+    std::optional<prof::Scope> drawScope(std::in_place, prof::Draw);
+
+    renderer.farPlane = std::fmax(scene.drawDistance * 1.05f, 50.0f);
     renderer.begin3D(vx, vy, vw, vh, winH, cam, light);
     viewProj = renderer.viewProjection();
     renderer.drawSky();
-    for (const DrawItem& it : items)
-        if (it.p.alpha >= 1.0f) renderer.drawMesh(*it.mesh, it.model, it.p);
-    for (const DrawItem& it : items)  // transparent objects last
-        if (it.p.alpha < 1.0f) renderer.drawMesh(*it.mesh, it.model, it.p);
+    {
+        // only what the camera sees: outside the view, beyond the draw distance or smaller than a pixel is skipped;
+        // round shapes far away use simpler meshes; the rest is drawn in batches (one draw call per mesh and texture)
+        Frustum fr(viewProj);
+        float pxPerRad = vh / (2.0f * std::tan(cam.fov * 0.5f));   // pixels per (radius / distance)
+        float maxDist = scene.drawDistance;
+        struct Vis { const DrawItem* it; const Mesh* mesh; float dist; bool blend; };
+        std::vector<Vis> vis;
+        vis.reserve(items.size());
+        int culled = 0;
+        for (const DrawItem& it : items) {
+            vec3 c; float r;
+            worldSphere(*it.mesh, it.model, c, r);
+            float dist = length(c - cam.pos);
+            float near = dist - r;
+            if (near > maxDist || !fr.sphere(c, r)) { ++culled; continue; }
+            float px = near > 0.5f ? r / dist * pxPerRad : 1e9f;   // its size on the screen
+            if (px < 0.75f) { ++culled; continue; }
+            const Mesh* mesh = it.mesh;
+            if (it.lodShape >= 0) {
+                if (px < 10.0f) mesh = &lodMeshes[1][it.lodShape];
+                else if (px < 40.0f) mesh = &lodMeshes[0][it.lodShape];
+            }
+            vis.push_back({&it, mesh, dist, it.p.alpha < 1.0f || it.p.material == 6});
+        }
+        lastCulled = culled;
+        lastDrawn = (int)vis.size();
+        auto sameBatch = [](const Vis& a, const Vis& b) {
+            return a.mesh == b.mesh && a.it->p.tex == b.it->p.tex && a.it->p.texMode == b.it->p.texMode && a.it->p.normalTex == b.it->p.normalTex;
+        };
+        std::vector<InstanceData> batch;
+        auto drawRuns = [&](std::vector<Vis>& list, bool blend) {
+            size_t i = 0;
+            while (i < list.size()) {
+                size_t j = i;
+                batch.clear();
+                while (j < list.size() && sameBatch(list[i], list[j])) { batch.push_back(makeInstance(list[j].it->model, list[j].it->p)); ++j; }
+                const DrawParams& p = list[i].it->p;
+                renderer.drawInstances(*list[i].mesh, batch.data(), (int)batch.size(), p.tex, p.texMode, p.normalTex, blend);
+                i = j;
+            }
+        };
+        std::vector<Vis> opaque, clear;
+        for (const Vis& v : vis) (v.blend ? clear : opaque).push_back(v);
+        std::sort(opaque.begin(), opaque.end(), [](const Vis& a, const Vis& b) {
+            if (a.mesh != b.mesh) return a.mesh < b.mesh;
+            if (a.it->p.tex != b.it->p.tex) return a.it->p.tex < b.it->p.tex;
+            if (a.it->p.texMode != b.it->p.texMode) return a.it->p.texMode < b.it->p.texMode;
+            return a.it->p.normalTex < b.it->p.normalTex;
+        });
+        drawRuns(opaque, false);
+        // see-through objects last, from far to near
+        std::sort(clear.begin(), clear.end(), [](const Vis& a, const Vis& b) { return a.dist > b.dist; });
+        drawRuns(clear, true);
+    }
     // effects: normal particles back to front, then the glowing ones
     {
         std::vector<ParticleVert> glowP, normalP;
@@ -1483,7 +1605,11 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         renderer.drawParticles(normalP, false);
         renderer.drawParticles(glowP, true);
     }
-    renderer.endScene();   // post-processing: from here on, drawing goes straight to the window
+    drawScope.reset();
+    {
+        prof::Scope ps(prof::Post);
+        renderer.endScene();   // post-processing: from here on, drawing goes straight to the window
+    }
     if (editorView) drawGrid();
 
     if (editorView) {
@@ -1725,6 +1851,7 @@ void Editor::drawUI(const plat::Input& in) {
     if (showJoin) drawJoin();
     if (showBuild) drawBuild();
     if (askExit != Exit::None) drawSavePrompt();
+    if (showPerf) drawPerf(vx + 8 * s, vy + 30 * s);
     ui.end();
 }
 
@@ -2143,18 +2270,25 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
 
     // visible rows
     rows.clear();
+    // who is inside what: built once per frame (asking the scene for every row is slow in big scenes)
+    std::unordered_map<int, std::vector<int>> kidsOf;
+    kidsOf.reserve(scene.entities.size());
+    for (const Entity& e : scene.entities) kidsOf[e.parent].push_back(e.id);
     struct Walk {
         Editor* ed;
+        std::unordered_map<int, std::vector<int>>* kidsOf;
         void kids(int parent, int depth) {
-            for (int c : ed->scene.children(parent)) {
-                bool has = !ed->scene.children(c).empty();
+            auto it = kidsOf->find(parent);
+            if (it == kidsOf->end()) return;
+            for (int c : it->second) {
+                bool has = kidsOf->count(c) > 0;
                 ed->rows.push_back({c, depth, has});
                 if (has && !ed->collapsed.count(c)) kids(c, depth + 1);
             }
         }
-    } walk{this};
+    } walk{this, &kidsOf};
     for (int svc : {WORKSPACE, LIGHTING, GAMESTORAGE, GUI_SERVICE}) {
-        bool has = !scene.children(svc).empty();
+        bool has = kidsOf.count(svc) > 0;
         rows.push_back({svc, 0, has});
         if (has && !collapsed.count(svc)) walk.kids(svc, 1);
     }
@@ -2567,6 +2701,11 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
         ui.label(x, y + (rh - ui.textH()) * 0.5f, UI::nice("GRAVITY").c_str(), theme::dim);
         if (ui.dragFloat("gravity", x + labelW, y, iw - labelW, rh, scene.gravity, 0.1f, 1)) scene.gravity = clampf(scene.gravity, 0, 200);
         y += rh + 2 * p;
+        sectionRow(ui, x, y, iw, "Performance");
+        ui.label(x, y + (rh - ui.textH()) * 0.5f, "View m", theme::dim);
+        if (ui.dragFloat("drawdist", x + labelW, y, iw - labelW, rh, scene.drawDistance, 2.0f, 0)) scene.drawDistance = clampf(scene.drawDistance, 50, 5000);
+        y += rh + p;
+        y += wrapText(ui, x, y, iw, "Objects further away than this aren't drawn. Lower it for big maps.", theme::dim) + p;
         int live = 0;
         for (const Entity& e : scene.entities) if (e.live) ++live;
         y += wrapText(ui, x, y, iw, "THE 3D WORLD. EVERYTHING INSIDE WORKSPACE IS DRAWN AND TAKES PART IN THE GAME.", theme::dim) + p;
@@ -3240,6 +3379,9 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     y += rh + s;
     ui.checkbox("vis", x, y, half, "VISIBLE", e.visible);
     ui.checkbox("shadow", x + half, y, half, "SHADOW", e.castShadow);
+    y += rh + s;
+    rowLabel("Transparency");
+    if (ui.dragFloat("transp", fx, y, fw, rh, e.transparency, 0.005f, 2)) e.transparency = clampf(e.transparency, 0, 1);
     y += rh + p;
     sectionRow(ui, x, y, iw, "PHYSICS");
     ui.checkbox("solid", x, y, iw, "SOLID (PLAYER COLLIDES)", e.solid);
@@ -3468,7 +3610,7 @@ void Editor::drawStatusBar() {
         ui.label(6 * s, ty, UI::nice(statusMsg).c_str(), theme::text * a + theme::bgDark * (1 - a));
     }
     char buf[96];
-    bool dirty = sceneText() != savedState;
+    bool dirty = this->dirty();
     std::snprintf(buf, sizeof(buf), "%s%s.slc  |  Objects: %d  |  %d FPS", dirty ? "* " : "", fileName.c_str(),
                   (int)scene.entities.size(), fps);
     ui.label(winW - ui.textW(buf) - 6 * s, ty, buf, theme::dim);
@@ -3905,12 +4047,16 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
                 physics::setVehicleInput(driving, thr, 0, str, keys && in.down[plat::KEY_SPACE]);
             }
         } else {
+            prof::Scope ps(prof::Player);
             player.update(scene, pi, playCam.yaw, step);
             body.exists = true;
             body.box = player.boxAt(player.pos);
             body.vel = player.wishVel;
         }
-        physics::step(scene, step, body);
+        {
+            prof::Scope ps(prof::Physics);
+            physics::step(scene, step, body);
+        }
         left -= step;
     }
     float targetEye = pi.crouch ? 1.0f : 1.62f;
@@ -3996,8 +4142,11 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     for (int id : now)
         if (std::find(touching.begin(), touching.end(), id) == touching.end()) fresh.push_back(id);
     touching = now;
-    for (int id : fresh) scripts.touched(id);
-    scripts.update(dt);
+    {
+        prof::Scope ss(prof::Scripts);
+        for (int id : fresh) scripts.touched(id);
+        scripts.update(dt);
+    }
     scene.refresh();
     updateViewCam();
     if (!pendingScene.empty()) { switchScene(); if (!playing) return; }
@@ -4130,7 +4279,31 @@ void Editor::drawPlayHud(const plat::Input& in) {
         vec3 col = won ? vec3(1.0f, 0.85f, 0.25f) : vec3(1, 1, 1);
         ui.label((winW - Renderer::textWidth(playMsg.c_str(), big)) * 0.5f, winH * 0.25f, playMsg.c_str(), col * a, big);
     }
+    if (showPerf) drawPerf(vx + 8 * s, vy + 30 * s);
     ui.end();
+}
+
+// F3: where the time of a frame goes
+void Editor::drawPerf(float x, float y) {
+    float s = ui.s;
+    std::vector<std::string> lines;
+    char b[160];
+    double frame = prof::average(prof::Frame);
+    std::snprintf(b, sizeof b, "%d FPS   %.1f ms", fps, frame);
+    lines.push_back(b);
+    std::snprintf(b, sizeof b, "Objects drawn %d   skipped %d   draw calls %d", lastDrawn, lastCulled, prof::drawCalls());
+    lines.push_back(b);
+    for (int i = 1; i < prof::COUNT; ++i) {
+        double ms = prof::average(i);
+        if (ms < 0.01) continue;
+        std::snprintf(b, sizeof b, "%-8s %6.2f ms", prof::name(i), ms);
+        lines.push_back(b);
+    }
+    float w = 0;
+    for (const std::string& l : lines) w = std::max(w, ui.textW(l.c_str()));
+    float lh = ui.textH() + 3 * s;
+    ui.rect(x, y, w + 12 * s, lh * lines.size() + 8 * s, {0, 0, 0}, 0.6f);
+    for (size_t i = 0; i < lines.size(); ++i) ui.label(x + 6 * s, y + 4 * s + lh * i, lines[i].c_str(), i == 0 ? vec3(0.5f, 1.0f, 0.6f) : vec3(1, 1, 1));
 }
 
 bool Editor::gizmoScreen(int axis, float& cx, float& cy, float& tx, float& ty) {

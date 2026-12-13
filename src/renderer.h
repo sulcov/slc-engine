@@ -97,6 +97,18 @@ struct DrawParams {
     float glowPower = 1.0f;  // how bright glowing things are (above 1 = bloom)
 };
 
+// one object of an instanced draw (see Renderer::drawInstances)
+struct InstanceData {
+    float model[16];
+    float normal[9];      // the normal matrix (3 x 3, columns)
+    float tint[3];
+    float objScale[3];
+    float params0[4];     // checker, emissive, glow power, alpha
+    float params1[4];     // roughness, metalness, material, texture scale
+};
+InstanceData makeInstance(const mat4& model, const DrawParams& p);
+GLuint instanceBuffer();
+
 struct LineVert {
     vec3 pos;
     vec3 color;
@@ -136,6 +148,8 @@ public:
     void begin3D(int x, int y, int w, int h, int winH, const Camera& cam, const Light& light);
     void drawSky();
     void drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p = {});
+    // many objects with the same mesh and textures in one draw call
+    void drawInstances(const Mesh& mesh, const InstanceData* inst, int count, GLuint tex, int texMode, GLuint normalTex, bool blend);
     void drawLines(const std::vector<LineVert>& lines, bool depthTest);
     // particles: no depth writes; additive = glowing (light adds up), otherwise normal blending
     void drawParticles(const std::vector<ParticleVert>& verts, bool additive);
@@ -146,6 +160,7 @@ public:
     // into the final picture in the window (what is drawn after it goes straight to the window)
     void endScene();
     bool postAvailable() const { return postReady; }
+    float farPlane = 1000.0f;  // how far the camera sees (meters)
     static bool highQuality;   // false: no post-processing at all (settings: GRAPHICS LOW, and the automatic tests)
 
     // 2D overlay over the whole window, pixel coordinates

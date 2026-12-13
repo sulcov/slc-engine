@@ -628,6 +628,7 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Name") return Value::string(serviceName(id));
         if (n == "Parent") return Value::object(GAME_ID);
         if (id == WORKSPACE && n == "Gravity") return Value::number(ctx.scene->gravity);
+        if (id == WORKSPACE && n == "DrawDistance") return Value::number(ctx.scene->drawDistance);
         if (id == LIGHTING) {
             bool found;
             Value v = lightingProp(n, found);
@@ -662,6 +663,7 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Solid") return Value::boolean(e.solid);
         if (n == "Visible") return Value::boolean(e.visible);
         if (n == "Glow") return Value::boolean(e.glow);
+        if (n == "Transparency") return Value::number(e.transparency);
         if (n == "Checker") return Value::boolean(e.checker > 0);
         if (n == "CastsShadow") return Value::boolean(e.castShadow);
         if (n == "Behavior") return Value::string(behaviorKey(e.behavior));
@@ -785,6 +787,13 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
             if (n == "RPM") return Value::number(st.rpm);
             if (n == "Skidding") return Value::boolean(st.skidding);
             if (n == "Driver") return Value::boolean(ctx.driving && *ctx.driving == id);
+            if (n == "Throttle" || n == "Steer" || n == "Brake" || n == "Handbrake") {
+                float thr, br, sr;
+                bool hb;
+                physics::vehicleInput(id, thr, br, sr, hb);
+                if (n == "Handbrake") return Value::boolean(hb);
+                return Value::number(n == "Throttle" ? thr : n == "Steer" ? sr : br);
+            }
             if (n == "Entered" || n == "Exited") return Value::event(id, n);
             if (n == "Mass") return Value::number(v.mass);
             if (n == "DriveForce") return Value::number(v.driveForce);
@@ -873,6 +882,7 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
     }
     if (isService(id)) {
         if (id == WORKSPACE && n == "Gravity") { ctx.scene->gravity = (float)num(in, v, n, line); ctx.player->gravity = ctx.scene->gravity; return; }
+        if (id == WORKSPACE && n == "DrawDistance") { ctx.scene->drawDistance = std::max(50.0f, std::min(5000.0f, (float)num(in, v, n, line))); return; }
         if (id == LIGHTING && setLightingProp(in, n, v, line)) return;
         in.error(std::string(serviceName(id)) + "." + n + " can't be set", line);
     }
@@ -927,6 +937,7 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "Solid") { e.solid = boolean(in, v, n, line); return; }
         if (n == "Visible") { e.visible = boolean(in, v, n, line); return; }
         if (n == "Glow") { e.glow = boolean(in, v, n, line); return; }
+        if (n == "Transparency") { e.transparency = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line))); return; }
         if (n == "Checker") { e.checker = boolean(in, v, n, line) ? 1.0f : 0.0f; return; }
         if (n == "CastsShadow") { e.castShadow = boolean(in, v, n, line); return; }
         if (n == "Behavior") {
@@ -1074,13 +1085,14 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
             Entity::VehicleCfg& c = e.veh;
             auto f = [&](float lo, float hi) { return clampf((float)num(in, v, n, line), lo, hi); };
             if (n == "Throttle" || n == "Steer" || n == "Brake" || n == "Handbrake") {
-                static std::map<int, float> thr, st, br;
-                static std::map<int, bool> hb;
-                if (n == "Throttle") thr[id] = f(-1, 1);
-                if (n == "Steer") st[id] = f(-1, 1);
-                if (n == "Brake") br[id] = f(0, 1);
-                if (n == "Handbrake") hb[id] = boolean(in, v, n, line);
-                physics::setVehicleInput(id, thr[id], br[id], st[id], hb[id]);
+                float thr, br, st;
+                bool hb;
+                physics::vehicleInput(id, thr, br, st, hb);
+                if (n == "Throttle") thr = f(-1, 1);
+                if (n == "Steer") st = f(-1, 1);
+                if (n == "Brake") br = f(0, 1);
+                if (n == "Handbrake") hb = boolean(in, v, n, line);
+                physics::setVehicleInput(id, thr, br, st, hb);
                 return;
             }
             if (n == "Mass") { c.mass = f(50, 100000); return; }

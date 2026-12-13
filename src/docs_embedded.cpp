@@ -35,6 +35,7 @@ This documentation describes **version 0.19.0**.
 | [Multiplayer](multiplayer.md) | Hosting a game, joining with a code or from the list, the Multiplayer Test, scripting with Multiplayer |
 | [Gameplay](gameplay.md) | Player controls, collisions, behaviors |
 | [Physics](physics.md) | Rigid bodies: falling, tipping over, rolling, stacking, pushing, materials and mass |
+| [Performance](performance.md) | Big maps: what the engine skips, draw distance, the F3 numbers, tips |
 | [Vehicles](vehicles.md) | Cars you can drive: suspension, tires, handling values, Normal and Simulation driving, scripting cars |
 | [Sound](sound.md) | Sound objects, 2D and 3D sound, WAV and OGG |
 | [GUI](gui.md) | Frames, labels, buttons and images on top of the game |
@@ -199,7 +200,7 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `gl.h`, `gl.cpp` | OpenGL loader. Every GL function the engine uses is listed once in the `GL_FUNCS` X-macro. |
 | `kmath.h` | `vec3`, `mat4` (column-major), perspective, ortho, look-at, inverse |
 | `image.*` | Image loading through stb_image (RGBA, bottom row first) |
-| `renderer.*` | Mesh upload and primitive meshes, the main PBR shader (Cook-Torrance GGX with sky lighting, sun, shadows, point lights, fog, textures, procedural materials, normal maps), shadow pass, sky, lines, 2D rectangles, fonts, texture cache |
+| `renderer.*` | Mesh upload and primitive meshes, instanced drawing (one draw call per mesh and texture), the main PBR shader (Cook-Torrance GGX with sky lighting, sun, shadows, point lights, fog, textures, procedural materials, normal maps), shadow pass, sky, lines, 2D rectangles, fonts, texture cache |
 | `gamebuild.*` | BUILD: copies the running engine as `<Name>.exe` and the scenes and assets into `<Name>_Data` with `game.json`; on Windows it rewrites the copy's icon (RT_ICON / RT_GROUP_ICON with PNG images) and version details (RT_VERSION) with `UpdateResourceW`; writes the zip (deflate from stb_image_write's zlib). `findGame` lets `main` start a built game. |
 | `shadows.cpp` | Shadow pass: 4 sun cascades in a 2 x 2 depth atlas, lamp shadows in a 6 x 4 atlas (6 faces per point light, 1 per spot light, the 4 closest lights). `shadowMesh` only collects casters with bounding spheres; `endShadowPass` draws each one into every cascade and lamp face it can reach. The mesh shader builds the same lamp projections to read them. |
 | `postfx.cpp` | HDR targets and the camera picture: `begin3D` draws into an RGBA16F target with a second output for normals and roughness; `endScene` runs SSAO, bounce light (screen-space GI), bloom (5-level down/up chain), screen-space reflections, contact shadows, sun rays, exposure, ACES tone mapping, color grading, vignette and FXAA. FXAA writes the depth back, so lines and the gizmo drawn later are still depth-tested. When the post chain is off or unavailable the mesh shader tone maps directly (`uDirect`). |
@@ -221,6 +222,7 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `updater.*` | Update check and install: GitHub Releases API over WinHTTP (on a background thread), a small JSON reader, version compare, exe swap |
 | `audio.*` | Sound files (WAV reader, OGG through stb_vorbis) and the mixer: voices with volume, pitch, pan and looping, mixed on a thread into waveOut (Windows) |
 | `sounds.*` | Sound objects: play / stop / pause, 3D volume and panning from the camera, `Ended` |
+| `profiler.*` | The frame timer behind F3 and `--bench` |
 | `physics.*` | Rigid bodies: convex shapes and spheres, separating-axis contacts, a sequential impulse solver with friction and bounce, sleeping, Models as one body, pushing by the player, raycasts; vehicles: raycast wheels with springs, dampers and anti-roll bars, a slip-angle tire model with load sensitivity and a friction circle, gearbox, drag and downforce, Normal-mode assists |
 | `vfx.*` | Effects: particle simulation (live in the editor too) and camera-facing quads; drawn by `Renderer::drawParticles` (normal ones sorted, glowing ones added) |
 | `datasave.*` | DataSave: a JSON file per game in the settings folder, written safely through a temporary file |
@@ -779,6 +781,7 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `Ctrl+I` | Import a model or image |
 | `F` | Focus selection |
 | `F5` / `F6` | Test / Test here |
+| `F3` | Show or hide the performance numbers. See [Performance](performance.md). |
 | `F11` | Fullscreen |
 | `W` / `E` / `R` | Move / rotate / scale tool |
 
@@ -1110,6 +1113,7 @@ Scripts can react to any key and mouse button with [Controls](controls.md), and 
 | `Esc` | Back to the editor (or quit, in standalone mode) |
 | `F1` | Rewind: pause and go back in time. See [Testing](testing.md#rewind). |
 | `F2` | Live code: change scripts while the game runs |
+| `F3` | The performance numbers. See [Performance](performance.md). |
 
 If the window loses focus, the mouse is released. Click to continue.
 
@@ -2142,6 +2146,7 @@ The basic building block: a solid shape.
 | `Solid` | SOLID | `solid` | bool | true | The player collides with it |
 | `Visible` | VISIBLE | `visible` | bool | true | Drawn in play mode. An invisible solid part is an invisible wall. In the editor it shows as a ghost. |
 | `Glow` | GLOW | `glow` | bool | false | Ignores lighting and appears self-lit. Doesn't light other objects (use a Light for that). |
+| `Transparency` | Transparency | `transparency` | number | 0 | 0 = solid, 1 = invisible. Glass starts at 0.7 (lower it for tinted glass). Objects with 0.5 or more cast no shadow. |
 | `Checker` | CHECKER | `checker` | bool | false | Adds a one-meter checker pattern, handy for floors |
 | `Material` | MATERIAL | `material` (1st value) | enum | `Plastic` | Surface type: Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass, Sand. See [Graphics](graphics.md#materials). |
 | `Roughness` | ROUGHNESS | `material` (2nd value) | number | 0.45 | 0 = mirror, 1 = matte |
@@ -2244,6 +2249,7 @@ Properties also shows the number of lines, whether the code has a syntax error, 
 | Property | Panel | File key | Default | Description |
 |---|---|---|---|---|
 | `Gravity` | GRAVITY | `workspace gravity` | 20 | Downward acceleration of the player in m/s² (Earth is 9.8; games usually feel better higher) |
+| `DrawDistance` | View m | `workspace drawdistance` | 1000 | Objects further away (in meters) aren't drawn. See [Performance](performance.md). |
 
 ## Lighting (service)
 
@@ -2304,6 +2310,76 @@ Moves the part or Model it is in, and the parts inside that, along keys made in 
 Holds the GUI elements. Selecting it shows buttons to add elements. See [GUI](gui.md).
 )SLCDOC";
         list.push_back({"objects", t});
+    }
+    {
+        std::string t;
+        t += R"SLCDOC(# Performance: big maps
+
+SLC Engine is built to handle big maps with thousands of parts. This page explains what the engine does for you, how to see where the time goes, and what you can do to make a map faster.
+
+## What the engine does
+
+| | |
+|---|---|
+| Only what the camera sees | Objects outside the view (behind you, to the side, above) aren't drawn |
+| Draw distance | Objects further away than **Workspace → Draw distance** aren't drawn (1000 m by default) |
+| Tiny objects | An object smaller than about a pixel on the screen isn't drawn (a bin 300 m away) |
+| Simpler shapes far away | Spheres and cylinders use simpler meshes when they are small on the screen (level of detail) |
+| Batches | Objects with the same shape and texture are drawn together, in one draw call. 5000 parts are drawn in about 10 to 40 draw calls instead of 5000. |
+| Static physics | Frozen parts are prepared for collisions once, and again only when one of them changes. A grid finds what is near a moving object, so it only checks those. |
+| Saving and undo | The editor notices changes with a quick checksum instead of writing the whole scene every frame |
+
+## Seeing where the time goes: F3
+
+Press **F3** in the editor or in a test to show the performance numbers:
+
+| Line | What it is |
+|---|---|
+| FPS and ms | Frames per second and the time of one frame |
+| Objects drawn, skipped | How many objects were drawn in this frame and how many were skipped (outside the view, too far, too small) |
+| Draw calls | How many batches were sent to the graphics card |
+| Physics | Unfrozen objects and vehicles |
+| Player | The player's movement and collisions |
+| Scripts | All scripts together |
+| Scene | Getting the objects ready to draw |
+| Shadows | Drawing the shadow maps (sun and lamps) |
+| Draw | Drawing the objects |
+| Post | The camera picture: bloom, reflections, bounce light, sun rays, ambient occlusion |
+| UI | The editor panels, or the GUI and the HUD in a test |
+
+Press **F3** again to hide them.
+
+## Tips for big maps
+
+- **Lower the draw distance** for maps with many objects: select **Workspace** and change **View m** under **Performance** (for example 400). Add a little **fog** in Lighting so far objects fade out instead of popping in.
+- **Keep the scenery frozen.** Only unfrozen objects are simulated. Thousands of frozen parts cost almost nothing in physics.
+- **Reuse textures.** Objects with the same texture (or no texture) can be drawn in one batch.
+- **Shadows** draw the scene again from the sun (and from up to 4 lamps). If the numbers show a lot of time in **Shadows**, turn off **Shadow** on small objects (Properties) or turn lamp shadows off.
+- **The camera picture** (Post) depends on the window size and the graphics card, not on the number of parts. On a slow graphics card, lower **Bounce light**, **Sun rays** or **Reflections** in Lighting, or choose **Graphics: Low** in the settings.
+
+## Measuring a scene: --bench
+
+From a command line, the engine can time a scene by itself:
+
+```
+SLCEngine.exe --bench "C:\path\to\project\main.slc" 1600 900
+```
+
+It loads the scene, draws it in the editor and in a test (walking forward), and prints the time per frame and per part (the same parts as F3). The size at the end is optional.
+
+## Scripts
+
+| | |
+|---|---|
+| `workspace.DrawDistance` | Number, meters (50 to 5000). Objects further away aren't drawn. |
+
+```slc
+-- a foggy level: see less far, draw less
+game.Lighting.FogDensity = 0.02
+workspace.DrawDistance = 250
+```
+)SLCDOC";
+        list.push_back({"performance", t});
     }
     {
         std::string t;
@@ -2480,6 +2556,7 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | Line | Values |
 |---|---|
 | `workspace gravity <g>` | Gravity in m/s² |
+| `workspace drawdistance <m>` | Draw distance in meters (only written when it isn't 1000) |
 | `lighting preset <n>` | 0 Day, 1 Sunset, 2 Night, 3 Fog |
 | `lighting sun <angle> <height> <power>` | Degrees, degrees, multiplier |
 | `lighting sunColor <r> <g> <b>` | 0–1 |
@@ -2512,6 +2589,7 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | `solid` | part, meshpart | 0/1 |
 | `checker` | part, meshpart | 0 = off, otherwise checker tiles per meter |
 | `glow` | part, meshpart | 0/1 |
+| `transparency` | part, meshpart | 0 to 1. Glass without this line (older files) gets 0.7. |
 | `shadow` | part, meshpart | 0/1, casts shadow |
 | `behavior` | part, meshpart | 0 None, 1 Spin, 2 Bob, 3 Collectible, 4 Lava, 5 Goal |
 | `brightness` | light | Number |
@@ -2977,6 +3055,7 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Solid` | boolean | The player collides with it |
 | `Visible` | boolean | |
 | `Glow` | boolean | |
+| `Transparency` | number | 0 = solid, 1 = invisible. Glass starts at 0.7. |
 | `Checker` | boolean | |
 | `Material` | string | `"Plastic"`, `"Metal"`, `"Wood"`, `"Stone"`, `"Concrete"`, `"Brick"`, `"Glass"`, `"Fabric"`, `"Neon"`, `"Ice"`, `"Grass"`, `"Sand"`. Also sets Roughness and Metalness. |
 | `Roughness` | number | 0 = mirror, 1 = matte |
@@ -3067,6 +3146,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 | Property | |
 |---|---|
 | `Gravity` | Number, m/s² |
+| `DrawDistance` | Number, meters. Objects further away aren't drawn. See [Performance](performance.md). |
 
 ### Lighting
 
@@ -3232,10 +3312,10 @@ Common messages:
 
 | Message | Meaning |
 |---|---|
-| `'x' is not defined` | A typo, or a variable used before it was set |
-| `attempt to read 'Name' of nil` | The object doesn't exist. Check the name, or use `FindFirstChild`. |
 )SLCDOC";
-        t += R"SLCDOC(| `'Foo' is not a property or child of Platform (Part)` | Misspelled property, or no child with that name |
+        t += R"SLCDOC(| `'x' is not defined` | A typo, or a variable used before it was set |
+| `attempt to read 'Name' of nil` | The object doesn't exist. Check the name, or use `FindFirstChild`. |
+| `'Foo' is not a property or child of Platform (Part)` | Misspelled property, or no child with that name |
 | `use '..' to join text` | `"a" + 1` should be `"a" .. 1` |
 | `expected 'end' to close 'if' at line 3` | A missing `end` |
 | `this object was destroyed` | The object was `:Destroy()`ed earlier |
@@ -3628,7 +3708,7 @@ A vehicle Model has these properties besides the usual ones:
 | `car.RPM` | number | The engine speed, 0 to 1. Read-only. |
 | `car.Skidding` | boolean | The tires slide. Read-only. |
 | `car.Driver` | boolean | The player sits in it. Read-only. |
-| `car.Throttle` | number | -1 to 1. Set it to drive the car from a script (a car without a driver). |
+| `car.Throttle` | number | -1 to 1. Read what the car is told to do, or set it to drive the car from a script (a car without a driver). |
 | `car.Steer` | number | -1 (left) to 1 (right) |
 | `car.Brake` | number | 0 to 1 |
 | `car.Handbrake` | boolean | |

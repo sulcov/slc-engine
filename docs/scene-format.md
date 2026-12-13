@@ -67,6 +67,7 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | Line | Values |
 |---|---|
 | `workspace gravity <g>` | Gravity in m/s² |
+| `workspace drawdistance <m>` | Draw distance in meters (only written when it isn't 1000) |
 | `lighting preset <n>` | 0 Day, 1 Sunset, 2 Night, 3 Fog |
 | `lighting sun <angle> <height> <power>` | Degrees, degrees, multiplier |
 | `lighting sunColor <r> <g> <b>` | 0–1 |
@@ -99,6 +100,7 @@ Unknown keys are ignored, so newer files still open in older versions (without t
 | `solid` | part, meshpart | 0/1 |
 | `checker` | part, meshpart | 0 = off, otherwise checker tiles per meter |
 | `glow` | part, meshpart | 0/1 |
+| `transparency` | part, meshpart | 0 to 1. Glass without this line (older files) gets 0.7. |
 | `shadow` | part, meshpart | 0/1, casts shadow |
 | `behavior` | part, meshpart | 0 None, 1 Spin, 2 Bob, 3 Collectible, 4 Lava, 5 Goal |
 | `brightness` | light | Number |

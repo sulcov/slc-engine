@@ -25,6 +25,7 @@ This documentation describes **version 0.19.0**.
 | [Multiplayer](multiplayer.md) | Hosting a game, joining with a code or from the list, the Multiplayer Test, scripting with Multiplayer |
 | [Gameplay](gameplay.md) | Player controls, collisions, behaviors |
 | [Physics](physics.md) | Rigid bodies: falling, tipping over, rolling, stacking, pushing, materials and mass |
+| [Performance](performance.md) | Big maps: what the engine skips, draw distance, the F3 numbers, tips |
 | [Vehicles](vehicles.md) | Cars you can drive: suspension, tires, handling values, Normal and Simulation driving, scripting cars |
 | [Sound](sound.md) | Sound objects, 2D and 3D sound, WAV and OGG |
 | [GUI](gui.md) | Frames, labels, buttons and images on top of the game |

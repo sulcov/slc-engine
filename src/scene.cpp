@@ -1,3 +1,4 @@
+#include <type_traits>
 #include "scene.h"
 #include "assets.h"
 #include <algorithm>
@@ -184,6 +185,8 @@ int materialFromName(const std::string& n) {
 }
 void applyMaterial(Entity& e, int m) {
     if (m < 0 || m >= MATERIAL_COUNT) return;
+    if (m == 6 && e.material != 6 && e.transparency == 0) e.transparency = 0.7f;   // glass is see-through
+    else if (m != 6 && e.material == 6 && std::fabs(e.transparency - 0.7f) < 0.001f) e.transparency = 0;
     e.material = m;
     e.roughness = MAT_ROUGH[m];
     e.metalness = MAT_METAL[m];
@@ -435,8 +438,9 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
     // "CUBE" -> "Cube"
     for (size_t i = 1; i < base.size(); ++i) base[i] = (char)std::tolower((unsigned char)base[i]);
     e.name = uniqueName(base);
+    int root = rootService(e.parent);
+    e.live = root == WORKSPACE || root == GUI_SERVICE;
     entities.push_back(e);
-    refresh();
     return entities.back();
 }
 
@@ -462,9 +466,36 @@ int Scene::duplicate(int id, int parent) {
     return newId;
 }
 
-int Scene::indexOf(int id) const {
+void Scene::rebuildIndex() const {
+    int maxId = 0;
+    for (const Entity& e : entities) maxId = std::max(maxId, e.id);
+    idx_.assign((size_t)maxId + 1, -1);
     for (size_t i = 0; i < entities.size(); ++i)
-        if (entities[i].id == id) return (int)i;
+        if (entities[i].id >= 0) idx_[(size_t)entities[i].id] = (int)i;
+    idxSize_ = entities.size();
+}
+
+int Scene::indexOf(int id) const {
+    if (id < 0) return -1;
+    if (idxSize_ != (size_t)-1 && idxSize_ < entities.size()) {
+        // objects were added at the end: add them to the table
+        for (size_t i = idxSize_; i < entities.size(); ++i) {
+            int eid = entities[i].id;
+            if (eid < 0) continue;
+            if ((size_t)eid >= idx_.size()) idx_.resize((size_t)eid + 1, -1);
+            idx_[(size_t)eid] = (int)i;
+        }
+        idxSize_ = entities.size();
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        if (idxSize_ != entities.size()) rebuildIndex();
+        if ((size_t)id < idx_.size()) {
+            int i = idx_[(size_t)id];
+            if (i >= 0 && (size_t)i < entities.size() && entities[(size_t)i].id == id) return i;
+            if (i < 0) return -1;
+        } else return -1;
+        idxSize_ = (size_t)-1;   // the list was reordered: build the table again
+    }
     return -1;
 }
 
@@ -483,15 +514,17 @@ void Scene::removeTree(int id) {
     descendants(id, ids);
     for (int d : ids) {
         int i = indexOf(d);
-        if (i >= 0) entities.erase(entities.begin() + i);
+        if (i >= 0) { entities.erase(entities.begin() + i); invalidateIndex(); }
     }
 }
 
 void Scene::clear() {
     entities.clear();
+    invalidateIndex();
     lighting = Lighting();
     applyPreset(lighting, 0);
     gravity = 20.0f;
+    drawDistance = 1000.0f;
     nextId = 1;
 }
 
@@ -546,6 +579,7 @@ bool Scene::setParent(int id, int newParent) {
     e.parent = newParent;
     entities.erase(entities.begin() + i);
     entities.push_back(e);
+    invalidateIndex();
     refresh();
     return true;
 }
@@ -563,10 +597,30 @@ int Scene::rootService(int id) const {
 }
 
 void Scene::refresh() {
-    for (Entity& e : entities) {
-        int root = rootService(e.id);
-        e.live = root == WORKSPACE || root == GUI_SERVICE;
+    // each object's top service, remembered along the way (parents are looked up once)
+    if (idxSize_ != entities.size()) rebuildIndex();
+    const int UNKNOWN = 1;   // services and NO_PARENT are <= 0
+    std::vector<int> root(entities.size(), UNKNOWN);
+    std::vector<int> chain;
+    for (size_t i = 0; i < entities.size(); ++i) {
+        if (root[i] != UNKNOWN) continue;
+        chain.clear();
+        int cur = (int)i, r = NO_PARENT;
+        int guard = 0;
+        while (guard++ < 10000) {
+            if (root[(size_t)cur] != UNKNOWN) { r = root[(size_t)cur]; break; }
+            chain.push_back(cur);
+            int p = entities[(size_t)cur].parent;
+            if (isService(p)) { r = p; break; }
+            if (p == NO_PARENT) { r = NO_PARENT; break; }
+            int pi = indexOf(p);
+            if (pi < 0) { r = NO_PARENT; break; }
+            cur = pi;
+        }
+        for (int c : chain) root[(size_t)c] = r;
     }
+    for (size_t i = 0; i < entities.size(); ++i)
+        entities[i].live = root[i] == WORKSPACE || root[i] == GUI_SERVICE;
 }
 
 void Scene::makeBaseplate() {
@@ -846,6 +900,7 @@ std::string Scene::serialize() const {
     std::ostringstream o;
     o << "SLC_SCENE 3\n";
     o << "workspace gravity " << gravity << "\n";
+    if (drawDistance != 1000.0f) o << "workspace drawdistance " << drawDistance << "\n";
     const Lighting& l = lighting;
     o << "lighting preset " << l.preset << "\n";
     o << "lighting sun " << l.sunYaw << " " << l.sunPitch << " " << l.sunBrightness << "\n";
@@ -997,6 +1052,7 @@ std::string Scene::serialize() const {
         o << "solid " << (e.solid ? 1 : 0) << "\n";
         o << "checker " << e.checker << "\n";
         o << "glow " << (e.glow ? 1 : 0) << "\n";
+        if (e.transparency != 0 || e.material == 6) o << "transparency " << e.transparency << "\n";
         o << "shadow " << (e.castShadow ? 1 : 0) << "\n";
         o << "behavior " << (int)e.behavior << "\n";
         o << "frozen " << (e.frozen ? 1 : 0) << "\n";
@@ -1012,6 +1068,7 @@ bool Scene::deserialize(const std::string& text) {
     Scene s;
     s.clear();
     Entity cur;
+    bool sawTransparency = false;   // glass from before 0.20 has no transparency line: it was always see-through
     bool inEntity = false;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -1030,6 +1087,7 @@ bool Scene::deserialize(const std::string& text) {
         } else if (key == "workspace") {
             float g;
             if (std::sscanf(r, "gravity %f", &g) == 1) s.gravity = g;
+            if (std::sscanf(r, "drawdistance %f", &g) == 1) s.drawDistance = clampf(g, 50, 5000);
         } else if (key == "lighting") {
             std::string k2 = rest.substr(0, rest.find(' '));
             const char* r2 = rest.size() > k2.size() ? r + k2.size() + 1 : "";
@@ -1056,7 +1114,7 @@ bool Scene::deserialize(const std::string& text) {
                 l.reflections = refl != 0;
             }
         }
-        else if (key == "entity") { cur = Entity(); cur.id = 0; inEntity = true; }
+        else if (key == "entity") { cur = Entity(); cur.id = 0; inEntity = true; sawTransparency = false; }
         else if (!inEntity) continue;
         else if (key == "id") cur.id = std::atoi(r);
         else if (key == "class") {
@@ -1086,6 +1144,7 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "visible") cur.visible = std::atoi(r) != 0;
         else if (key == "checker") cur.checker = (float)std::atof(r);
         else if (key == "glow") cur.glow = std::atoi(r) != 0;
+        else if (key == "transparency") { cur.transparency = clampf((float)std::atof(r), 0, 1); sawTransparency = true; }
         else if (key == "shadow") cur.castShadow = std::atoi(r) != 0;
         else if (key == "brightness") cur.brightness = (float)std::atof(r);
         else if (key == "range") cur.range = (float)std::atof(r);
@@ -1157,6 +1216,7 @@ bool Scene::deserialize(const std::string& text) {
             if (cur.kind == Kind::Part && cur.shape == Shape::Spawn) cur.castShadow = false;
             if (cur.kind == Kind::Script || cur.kind == Kind::Sound || cur.kind == Kind::Animation || cur.isGui()) { cur.solid = false; cur.castShadow = false; }
             if (cur.kind == Kind::Effect) { cur.scale = {0.4f, 0.4f, 0.4f}; cur.solid = false; cur.castShadow = false; }
+            if (cur.material == 6 && !sawTransparency && cur.isGeometry()) cur.transparency = 0.7f;
             if (cur.id <= 0 || s.indexOf(cur.id) >= 0) cur.id = 0;  // missing or duplicate id -> new one
             s.entities.push_back(cur);
             inEntity = false;
@@ -1166,6 +1226,7 @@ bool Scene::deserialize(const std::string& text) {
     s.nextId = 1;
     for (const Entity& e : s.entities) if (e.id >= s.nextId) s.nextId = e.id + 1;
     for (Entity& e : s.entities) if (e.id == 0) e.id = s.nextId++;
+    s.invalidateIndex();
     // repair the tree: unknown parents and loops go back to Workspace
     for (Entity& e : s.entities) {
         if (e.parent == LIGHTING || e.parent == NO_PARENT || (!isService(e.parent) && (s.indexOf(e.parent) < 0 || e.parent == e.id)))
@@ -1326,6 +1387,7 @@ int Scene::addCar(const vec3& at, float yawDeg, int parent, const vec3& color) {
 void Scene::makePhysicsTest() {
     clear();
     gravity = 20.0f;
+    drawDistance = 1000.0f;
     applyPreset(lighting, 0);
     lighting.sunRays = 0.6f;
     lighting.fogDensity = 0.0035f;
@@ -1453,4 +1515,59 @@ void Scene::makePhysicsTest() {
         "print(\"Try the jump, the cones, the crate wall, sand and ice in the middle\")\n"
         "print(\"Parkour: east of the track, up the stairs to the green goal\")\n";
     refresh();
+}
+
+// ---------------------------------------------------------------- fingerprint (fast change detection)
+
+namespace {
+struct Fnv {
+    unsigned long long h = 1469598103934665603ULL;
+    void bytes(const void* p, size_t n) {
+        const unsigned char* b = (const unsigned char*)p;
+        for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ULL; }
+    }
+    void f(float v) { bytes(&v, sizeof v); }
+    void i(int v) { bytes(&v, sizeof v); }
+    void b(bool v) { unsigned char c = v ? 1 : 0; bytes(&c, 1); }
+    void v3(const vec3& v) { f(v.x); f(v.y); f(v.z); }
+    void str(const std::string& t) { i((int)t.size()); bytes(t.data(), t.size()); }
+    void ud(const UDim2& u) { f(u.sx); f(u.ox); f(u.sy); f(u.oy); }
+};
+}
+
+unsigned long long Scene::fingerprint() const {
+    static_assert(std::is_trivially_copyable<Lighting>::value, "Lighting is hashed as bytes");
+    Fnv h;
+    h.bytes(&lighting, sizeof lighting);
+    h.f(gravity); h.f(drawDistance); h.i(nextId); h.i((int)entities.size());
+    for (const Entity& e : entities) {
+        h.i(e.id); h.str(e.name); h.i((int)e.kind); h.i(e.parent);
+        h.v3(e.pos); h.v3(e.rot); h.v3(e.scale);
+        h.i((int)e.shape); h.str(e.mesh); h.v3(e.color); h.str(e.texture); h.f(e.texScale);
+        h.i(e.material); h.f(e.roughness); h.f(e.metalness); h.str(e.normalMap); h.f(e.checker);
+        h.b(e.glow); h.b(e.castShadow); h.b(e.solid); h.b(e.visible); h.i((int)e.behavior);
+        h.f(e.brightness); h.f(e.range); h.b(e.spot); h.f(e.spotAngle); h.b(e.lightShadows);
+        h.str(e.source); h.b(e.frozen); h.b(e.vehicle); h.f(e.transparency);
+        if (e.vehicle) h.bytes(&e.veh, sizeof e.veh);
+        if (e.kind == Kind::Sound) { h.str(e.audio); h.f(e.volume); h.f(e.pitch); h.b(e.looped); h.b(e.autoplay); }
+        if (e.isGui()) {
+            h.ud(e.gpos); h.ud(e.gsize); h.v3(e.anchor); h.f(e.bgAlpha); h.str(e.text); h.v3(e.textColor); h.f(e.textSize);
+            h.i(e.align); h.f(e.border); h.v3(e.borderColor); h.i(e.font); h.i(e.zindex); h.f(e.grot); h.b(e.clipChildren);
+            h.b(e.scrollable); h.f(e.scrollY); h.b(e.mousePass); h.str(e.placeholder); h.b(e.numbersOnly);
+        }
+        h.b(e.module);
+        if (e.kind == Kind::Effect) {
+            h.f(e.rate); h.i(e.burst); h.f(e.lifeMin); h.f(e.lifeMax); h.f(e.speedMin); h.f(e.speedMax); h.f(e.spread); h.v3(e.dir);
+            h.f(e.fxGravity); h.f(e.drag); h.f(e.sizeStart); h.f(e.sizeEnd); h.v3(e.colorEnd); h.f(e.alphaStart); h.f(e.alphaEnd);
+            h.i(e.look); h.v3(e.area); h.i(e.limit);
+        }
+        if (e.kind == Kind::Animation) {
+            h.f(e.length); h.f(e.animSpeed); h.i((int)e.tracks.size());
+            for (const AnimTrack& t : e.tracks) {
+                h.str(t.target); h.i((int)t.keys.size());
+                for (const AnimKey& k : t.keys) { h.f(k.t); h.v3(k.dpos); h.bytes(k.q, sizeof k.q); h.v3(k.dscale); h.i(k.ease); }
+            }
+        }
+    }
+    return h.h;
 }

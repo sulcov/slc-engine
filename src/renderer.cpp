@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "profiler.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -10,29 +11,47 @@
 
 // ---------------------------------------------------------------- shaders
 
+// every object is an instance: its matrix and material come with it (many objects in one draw call)
 static const char* MESH_VS = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColor;
 layout(location = 3) in vec2 aUV;
-uniform mat4 uModel;
-uniform mat4 uNormalMat;
+layout(location = 4) in vec4 iModel0;
+layout(location = 5) in vec4 iModel1;
+layout(location = 6) in vec4 iModel2;
+layout(location = 7) in vec4 iModel3;
+layout(location = 8) in vec3 iNormal0;
+layout(location = 9) in vec3 iNormal1;
+layout(location = 10) in vec3 iNormal2;
+layout(location = 11) in vec3 iTint;
+layout(location = 12) in vec3 iObjScale;
+layout(location = 13) in vec4 iParams0;   // checker, emissive, glow power, alpha
+layout(location = 14) in vec4 iParams1;   // roughness, metalness, material, texture scale
 uniform mat4 uViewProj;
-uniform vec3 uObjScale;
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vColor;
 out vec2 vUV;
 out vec3 vObjPos;
 out vec3 vObjNormal;
+flat out vec3 vTint;
+flat out vec3 vObjScale;
+flat out vec4 vParams0;
+flat out vec4 vParams1;
 void main() {
-    vec4 w = uModel * vec4(aPos, 1.0);
+    mat4 model = mat4(iModel0, iModel1, iModel2, iModel3);
+    vec4 w = model * vec4(aPos, 1.0);
     vWorld = w.xyz;
-    vNormal = mat3(uNormalMat) * aNormal;
+    vNormal = mat3(iNormal0, iNormal1, iNormal2) * aNormal;
     vColor = aColor;
     vUV = aUV;
-    vObjPos = aPos * uObjScale;
+    vObjPos = aPos * iObjScale;
     vObjNormal = aNormal;
+    vTint = iTint;
+    vObjScale = iObjScale;
+    vParams0 = iParams0;
+    vParams1 = iParams1;
     gl_Position = uViewProj * w;
 }
 )";
@@ -45,17 +64,26 @@ in vec3 vColor;
 in vec2 vUV;
 in vec3 vObjPos;
 in vec3 vObjNormal;
+flat in vec3 vTint;
+flat in vec3 vObjScale;
+flat in vec4 vParams0;
+flat in vec4 vParams1;
+#define uTint vTint
+#define uObjScale vObjScale
+#define uChecker vParams0.x
+#define uEmissive vParams0.y
+#define uGlowPower vParams0.z
+#define uAlpha vParams0.w
+#define uRoughness vParams1.x
+#define uMetalness vParams1.y
+#define uMaterial int(vParams1.z + 0.5)
+#define uTexScale vParams1.w
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
-uniform vec3 uTint;
-uniform float uChecker;
-uniform float uEmissive;
-uniform float uGlowPower;
-uniform float uAlpha;
 uniform float uFlashOn;
 uniform vec3 uFlashDir;
 uniform float uShadowOn;
@@ -78,11 +106,6 @@ uniform vec3 uLampDir[4];             // spot direction
 uniform float uLampK[4];              // spot: 1 / tan(half the field of view); 0 = point light
 uniform sampler2D uTex;
 uniform int uTexMode;
-uniform float uTexScale;
-uniform vec3 uObjScale;
-uniform float uRoughness;
-uniform float uMetalness;
-uniform int uMaterial;
 uniform sampler2D uNormalTex;
 uniform int uHasNormal;
 uniform vec3 uSkyTop;
@@ -296,9 +319,11 @@ void main() {
     float px = max(length(fwidth(op)), 1e-5);
     #define DETAIL(freq) clamp(1.6 - px * (freq) * 2.0, 0.0, 1.0)
     float h = 0.0, bumpS = 0.0;
-    if (uMaterial == 1) {          // metal: finely brushed
-        float b = noise(op * vec3(2.0, 2.0, 90.0));
-        rough = clamp(rough * mix(0.85, 1.2, b * DETAIL(90.0)), 0.02, 1.0);
+    if (uMaterial == 1) {          // metal: fine brushed lines along each face (no blotches on big surfaces)
+        vec2 f = faceCoords();
+        float lines = noise(vec3(f.x * 0.8, f.y * 160.0, 0.5)) * DETAIL(160.0);
+        rough = clamp(rough * mix(0.92, 1.1, lines), 0.02, 1.0);
+        albedo *= mix(0.97, 1.02, lines);
     } else if (uMaterial == 2) {   // wood: grain along the longest side
         vec3 q = op;
         if (uObjScale.x >= uObjScale.y && uObjScale.x >= uObjScale.z) q = op.yzx;
@@ -429,7 +454,7 @@ void main() {
     vec3 color = Lo + ambientDiffuse + ambientSpec;
     if (uMaterial == 6) {          // glass: mostly see-through, more reflective at the edges
         float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
-        alpha = clamp(uAlpha * mix(0.28, 1.0, fres) + length(Lo) * 0.05, 0.0, 1.0);
+        alpha = clamp(mix(uAlpha, 1.0, fres) + length(Lo) * 0.05, 0.0, 1.0);
     }
     color = mix(color, albedo * uGlowPower, glow);
 
@@ -446,9 +471,12 @@ void main() {
 
 static const char* SHADOW_VS = R"(#version 330 core
 layout(location = 0) in vec3 aPos;
+layout(location = 4) in vec4 iModel0;
+layout(location = 5) in vec4 iModel1;
+layout(location = 6) in vec4 iModel2;
+layout(location = 7) in vec4 iModel3;
 uniform mat4 uLightVP;
-uniform mat4 uModel;
-void main() { gl_Position = uLightVP * uModel * vec4(aPos, 1.0); }
+void main() { gl_Position = uLightVP * mat4(iModel0, iModel1, iModel2, iModel3) * vec4(aPos, 1.0); }
 )";
 
 static const char* SHADOW_FS = R"(#version 330 core
@@ -573,6 +601,34 @@ static GLuint program(const char* vs, const char* fs) {
 
 // ---------------------------------------------------------------- meshes
 
+// the per-object data of instanced drawing: one buffer, refilled for every batch
+static GLuint g_instanceVbo = 0;
+
+GLuint instanceBuffer() {
+    if (!g_instanceVbo) {
+        glGenBuffers(1, &g_instanceVbo);
+        glBindBuffer(GL_ARRAY_BUFFER, g_instanceVbo);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(InstanceData) * 256, nullptr, GL_STREAM_DRAW);
+    }
+    return g_instanceVbo;
+}
+
+static void bindInstanceAttribs() {
+    glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer());
+    const GLsizei st = sizeof(InstanceData);
+    auto attr = [&](GLuint loc, int n, size_t off) {
+        glEnableVertexAttribArray(loc);
+        glVertexAttribPointer(loc, n, GL_FLOAT, GL_FALSE, st, (void*)off);
+        glVertexAttribDivisor(loc, 1);
+    };
+    for (int c = 0; c < 4; ++c) attr(4 + c, 4, offsetof(InstanceData, model) + sizeof(float) * 4 * c);
+    for (int c = 0; c < 3; ++c) attr(8 + c, 3, offsetof(InstanceData, normal) + sizeof(float) * 3 * c);
+    attr(11, 3, offsetof(InstanceData, tint));
+    attr(12, 3, offsetof(InstanceData, objScale));
+    attr(13, 4, offsetof(InstanceData, params0));
+    attr(14, 4, offsetof(InstanceData, params1));
+}
+
 Mesh meshUpload(const std::vector<Vertex>& verts, const std::vector<unsigned>& idx) {
     Mesh m;
     glGenVertexArrays(1, &m.vao);
@@ -591,6 +647,7 @@ Mesh meshUpload(const std::vector<Vertex>& verts, const std::vector<unsigned>& i
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, color));
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, u));
+    bindInstanceAttribs();
     glBindVertexArray(0);
     m.indexCount = (GLsizei)idx.size();
     if (!verts.empty()) {
@@ -749,8 +806,6 @@ bool Renderer::init() {
     if (!meshProg || !skyProg || !uiProg || !lineProg || !shadowProg || !particleProg) return false;
     uParticleVP = glGetUniformLocation(particleProg, "uViewProj");
 
-    uModel      = glGetUniformLocation(meshProg, "uModel");
-    uNormalMat  = glGetUniformLocation(meshProg, "uNormalMat");
     uViewProj   = glGetUniformLocation(meshProg, "uViewProj");
     uCamPos     = glGetUniformLocation(meshProg, "uCamPos");
     uSunDir     = glGetUniformLocation(meshProg, "uSunDir");
@@ -758,10 +813,6 @@ bool Renderer::init() {
     uAmbient    = glGetUniformLocation(meshProg, "uAmbient");
     uFogColor   = glGetUniformLocation(meshProg, "uFogColor");
     uFogDensity = glGetUniformLocation(meshProg, "uFogDensity");
-    uTint       = glGetUniformLocation(meshProg, "uTint");
-    uChecker    = glGetUniformLocation(meshProg, "uChecker");
-    uEmissive   = glGetUniformLocation(meshProg, "uEmissive");
-    uAlpha      = glGetUniformLocation(meshProg, "uAlpha");
     uFlashOn    = glGetUniformLocation(meshProg, "uFlashOn");
     uFlashDir   = glGetUniformLocation(meshProg, "uFlashDir");
     uShadowOn   = glGetUniformLocation(meshProg, "uShadowOn");
@@ -784,14 +835,8 @@ bool Renderer::init() {
     uPointRange = glGetUniformLocation(meshProg, "uPointRange");
     uTex        = glGetUniformLocation(meshProg, "uTex");
     uTexMode    = glGetUniformLocation(meshProg, "uTexMode");
-    uTexScale   = glGetUniformLocation(meshProg, "uTexScale");
-    uObjScale   = glGetUniformLocation(meshProg, "uObjScale");
-    uRoughness  = glGetUniformLocation(meshProg, "uRoughness");
-    uMetalness  = glGetUniformLocation(meshProg, "uMetalness");
-    uMaterial   = glGetUniformLocation(meshProg, "uMaterial");
     uNormalTex  = glGetUniformLocation(meshProg, "uNormalTex");
     uHasNormal  = glGetUniformLocation(meshProg, "uHasNormal");
-    uGlowPower  = glGetUniformLocation(meshProg, "uGlowPower");
     uMeshSkyTop = glGetUniformLocation(meshProg, "uSkyTop");
     uMeshSkyHorizon = glGetUniformLocation(meshProg, "uSkyHorizon");
     uDirect     = glGetUniformLocation(meshProg, "uDirect");
@@ -1007,7 +1052,7 @@ void Renderer::begin3D(int x, int y, int w, int h, int winH, const Camera& c, co
     glCullFace(GL_BACK);
     glDisable(GL_BLEND);
 
-    proj = mat4::perspective(c.fov, (float)w / (float)h, 0.05f, 1000.0f);
+    proj = mat4::perspective(c.fov, (float)w / (float)h, 0.05f, farPlane);
     view = mat4::lookAt(c.pos, c.pos + c.forward(), {0, 1, 0});
     viewProj = proj * view;
 
@@ -1117,41 +1162,58 @@ void Renderer::drawSky() {
     glUseProgram(meshProg);
 }
 
+InstanceData makeInstance(const mat4& model, const DrawParams& p) {
+    InstanceData d;
+    std::memcpy(d.model, model.m, sizeof(d.model));
+    // normal matrix = inverse transpose of the upper 3x3: for rotation * scale that is rotation / scale
+    vec3 c0{model.m[0], model.m[1], model.m[2]}, c1{model.m[4], model.m[5], model.m[6]}, c2{model.m[8], model.m[9], model.m[10]};
+    float l0 = dot(c0, c0), l1 = dot(c1, c1), l2 = dot(c2, c2);
+    bool orthogonal = std::fabs(dot(c0, c1)) < 1e-4f * (l0 + l1) && std::fabs(dot(c0, c2)) < 1e-4f * (l0 + l2) && std::fabs(dot(c1, c2)) < 1e-4f * (l1 + l2);
+    if (orthogonal && l0 > 1e-12f && l1 > 1e-12f && l2 > 1e-12f) {
+        vec3 n0 = c0 * (1.0f / l0), n1 = c1 * (1.0f / l1), n2 = c2 * (1.0f / l2);
+        float n[9] = {n0.x, n0.y, n0.z, n1.x, n1.y, n1.z, n2.x, n2.y, n2.z};
+        std::memcpy(d.normal, n, sizeof(n));
+    } else {
+        mat4 inv = model.inverse();
+        for (int c = 0; c < 3; ++c)
+            for (int r = 0; r < 3; ++r) d.normal[c * 3 + r] = inv.m[r * 4 + c];
+    }
+    d.tint[0] = p.tint.x; d.tint[1] = p.tint.y; d.tint[2] = p.tint.z;
+    d.objScale[0] = p.objScale.x; d.objScale[1] = p.objScale.y; d.objScale[2] = p.objScale.z;
+    d.params0[0] = p.checker; d.params0[1] = p.emissive; d.params0[2] = p.glowPower; d.params0[3] = p.alpha;
+    d.params1[0] = p.roughness; d.params1[1] = p.metalness; d.params1[2] = (float)p.material; d.params1[3] = p.texScale;
+    return d;
+}
+
 void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p) {
-    // normal matrix = inverse transpose of the model matrix (correct lighting with non-uniform scale)
-    mat4 inv = model.inverse();
-    mat4 nm;
-    for (int c = 0; c < 4; ++c)
-        for (int r = 0; r < 4; ++r) nm.m[c * 4 + r] = inv.m[r * 4 + c];
+    InstanceData d = makeInstance(model, p);
+    drawInstances(mesh, &d, 1, p.tex, p.texMode, p.normalTex, p.alpha < 1.0f || p.material == 6);
+}
+
+void Renderer::drawInstances(const Mesh& mesh, const InstanceData* inst, int count, GLuint tex, int texMode, GLuint normalTex, bool blend) {
+    if (count <= 0 || !mesh.vao) return;
     glUseProgram(meshProg);
-    glUniformMatrix4fv(uModel, 1, GL_FALSE, model.m);
-    glUniformMatrix4fv(uNormalMat, 1, GL_FALSE, nm.m);
-    glUniform3f(uTint, p.tint.x, p.tint.y, p.tint.z);
-    glUniform1f(uChecker, p.checker);
-    glUniform1f(uEmissive, p.emissive);
-    glUniform1f(uAlpha, p.alpha);
-    glUniform1i(uTexMode, p.tex ? p.texMode : 0);
-    glUniform1f(uTexScale, p.texScale);
-    glUniform3f(uObjScale, p.objScale.x, p.objScale.y, p.objScale.z);
-    glUniform1f(uRoughness, p.roughness);
-    glUniform1f(uMetalness, p.metalness);
-    glUniform1i(uMaterial, p.material);
-    glUniform1f(uGlowPower, p.glowPower);
-    glUniform1i(uHasNormal, p.normalTex ? 1 : 0);
+    glUniform1i(uTexMode, tex ? texMode : 0);
+    glUniform1i(uHasNormal, normalTex ? 1 : 0);
     glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, p.normalTex);
+    glBindTexture(GL_TEXTURE_2D, normalTex);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, p.tex);
-    bool blend = p.alpha < 1.0f || p.material == 6;   // glass is always see-through
+    glBindTexture(GL_TEXTURE_2D, tex);
     if (blend) {
+        // see-through: blended over what is behind, without hiding other see-through things behind it
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
         if (postActive) { GLenum one = GL_COLOR_ATTACHMENT0; glDrawBuffers(1, &one); }
     }
     glBindVertexArray(mesh.vao);
-    glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+    glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer());
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(InstanceData) * (size_t)count), inst, GL_STREAM_DRAW);   // a fresh buffer each batch
+    glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, count);
+    prof::countDraw();
     if (blend) {
         glDisable(GL_BLEND);
+        glDepthMask(GL_TRUE);
         if (postActive) { GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1}; glDrawBuffers(2, two); }
     }
 }
