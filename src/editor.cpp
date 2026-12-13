@@ -1364,7 +1364,13 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         p.tint = e.color;
         p.checker = e.checker;
         p.emissive = e.glow ? 0.85f : 0.0f;
-        if (spawn) { p.alpha = 0.55f; p.emissive = 0.5f; }
+        p.glowPower = e.glow ? 3.0f : 1.0f;
+        p.material = e.material;
+        p.roughness = e.roughness;
+        p.metalness = e.metalness;
+        if (!e.normalMap.empty()) p.normalTex = renderer.texture(e.normalMap);
+        if (e.material == 8) p.glowPower = 3.5f;   // neon
+        if (spawn) { p.alpha = 0.55f; p.emissive = 0.5f; p.glowPower = 1.0f; }
         if (!e.visible) { p.alpha = 0.25f; p.emissive = 0.5f; }
         bool shadow = e.castShadow && e.visible && !spawn;
         mat4 m = e.model();
@@ -1405,7 +1411,6 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
     renderer.begin3D(vx, vy, vw, vh, winH, cam, light);
     viewProj = renderer.viewProjection();
     renderer.drawSky();
-    if (editorView) drawGrid();
     for (const DrawItem& it : items)
         if (it.p.alpha >= 1.0f) renderer.drawMesh(*it.mesh, it.model, it.p);
     for (const DrawItem& it : items)  // transparent objects last
@@ -1417,6 +1422,8 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         renderer.drawParticles(normalP, false);
         renderer.drawParticles(glowP, true);
     }
+    renderer.endScene();   // post-processing: from here on, drawing goes straight to the window
+    if (editorView) drawGrid();
 
     if (editorView) {
         // arrow showing the player's facing
@@ -2796,6 +2803,22 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     vecRow("SCALE", "scl", e.scale, 0.02f, 2, 0.01f);
     sectionRow(ui, x, y, iw, "APPEARANCE");
     colorEditor(e.color);
+    if (!spawn) {
+        int dir;
+        cycle("MATERIAL", "mat", materialName(e.material), dir);
+        if (dir) {
+            int m = (e.material + MATERIAL_COUNT + dir) % MATERIAL_COUNT;
+            for (int sid : selection)
+                if (Entity* se = scene.find(sid); se && se->isGeometry()) applyMaterial(*se, m);
+            status(std::string("MATERIAL: ") + materialName(m) + " (ROUGHNESS AND METALNESS SET TO MATCH)");
+        }
+        rowLabel("ROUGHNESS");
+        if (ui.dragFloat("rough", fx, y, fw, rh, e.roughness, 0.005f, 2)) e.roughness = clampf(e.roughness, 0, 1);
+        y += rh + p;
+        rowLabel("METALNESS");
+        if (ui.dragFloat("metal", fx, y, fw, rh, e.metalness, 0.005f, 2)) e.metalness = clampf(e.metalness, 0, 1);
+        y += rh + p;
+    }
 
     // texture picker: the images in the project's assets folder
     if (!spawn) {
@@ -2815,6 +2838,17 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
             rowLabel("TILING");
             if (ui.dragFloat("tiling", fx, y, fw, rh, e.texScale, 0.01f, 2)) e.texScale = clampf(e.texScale, 0.01f, 100);
             y += rh + p;
+        }
+        std::string nname = e.normalMap.empty() ? "NONE" : assets::fileName(e.normalMap);
+        cycle("NORMAL MAP", "nmap", nname, dir);
+        if (dir) {
+            textureList = assets::listTextures();
+            int n = (int)textureList.size() + 1, cur = 0;
+            for (int i = 0; i < (int)textureList.size(); ++i)
+                if (textureList[i] == e.normalMap) cur = i + 1;
+            cur = (cur + n + dir) % n;
+            e.normalMap = cur == 0 ? "" : textureList[cur - 1];
+            if (textureList.empty()) status("NO IMAGES YET - IMPORT A NORMAL MAP (THE BLUE-PURPLE BUMP IMAGE OF A TEXTURE)");
         }
     }
 
@@ -2917,6 +2951,18 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     ui.checkbox("disc", x + iw / 2, y, iw / 2, "SUN DISC", l.sunDisc);
     y += rh + p;
     num("DARKNESS", "shs", l.shadowStrength, 0.005f, 2, 0, 1);
+    sectionRow(ui, x, y, iw, "CAMERA PICTURE");
+    num("EXPOSURE", "pexp", l.exposure, 0.005f, 2, 0.05f, 8);
+    num("BLOOM", "pbloom", l.bloom, 0.005f, 2, 0, 3);
+    num("SOFT CORNERS", "pao", l.ao, 0.005f, 2, 0, 1);
+    num("CONTRAST", "pcon", l.contrast, 0.003f, 2, 0.5f, 1.8f);
+    num("SATURATION", "psat", l.saturation, 0.003f, 2, 0, 2);
+    num("WARMTH", "ptemp", l.temperature, 0.005f, 2, -1, 1);
+    num("VIGNETTE", "pvig", l.vignette, 0.005f, 2, 0, 1);
+    ui.checkbox("prefl", x, y, iw, "REFLECTIONS (SMOOTH SURFACES)", l.reflections);
+    y += rh + p;
+    if (!Renderer::highQuality)
+        y += wrapText(ui, x, y, iw, "GRAPHICS ARE SET TO LOW IN SETTINGS: BLOOM, SOFT CORNERS AND REFLECTIONS ARE OFF.", theme::danger) + p;
     y += p;
     y += wrapText(ui, x, y, iw, "A PRESET RESETS ALL VALUES. THEN TUNE THEM HERE - THE VIEW UPDATES LIVE.", theme::dim);
 }

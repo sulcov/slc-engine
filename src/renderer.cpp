@@ -58,6 +58,7 @@ uniform float uFogDensity;
 uniform vec3 uTint;
 uniform float uChecker;
 uniform float uEmissive;
+uniform float uGlowPower;
 uniform float uAlpha;
 uniform float uFlashOn;
 uniform vec3 uFlashDir;
@@ -72,7 +73,60 @@ uniform float uPointRange[MAX_POINTS];
 uniform sampler2D uTex;
 uniform int uTexMode;
 uniform float uTexScale;
-out vec4 fragColor;
+uniform vec3 uObjScale;
+uniform float uRoughness;
+uniform float uMetalness;
+uniform int uMaterial;
+uniform sampler2D uNormalTex;
+uniform int uHasNormal;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHorizon;
+uniform int uDirect;          // 1: no post-processing, tone map here
+uniform float uExposure;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragNormal;   // world normal (0..1), roughness + 2 * metal
+
+const float PI = 3.14159265;
+
+vec3 lin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+
+float hash(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float noise(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 4; ++i) { s += a * noise(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; }
+    return s;
+}
+
+// bumps from a height pattern, without tangents (screen-space derivatives)
+vec3 bump(vec3 N, vec3 pos, float h, float strength) {
+    vec3 dpdx = dFdx(pos), dpdy = dFdy(pos);
+    float dhdx = dFdx(h) * strength, dhdy = dFdy(h) * strength;
+    vec3 r1 = cross(dpdy, N), r2 = cross(N, dpdx);
+    float det = dot(dpdx, r1);
+    vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+    return normalize(abs(det) * N - grad);
+}
+
+mat3 cotangentFrame(vec3 N, vec3 p, vec2 uv) {
+    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
+    return mat3(T * invmax, B * invmax, N);
+}
 
 float sunShadow(vec3 n) {
     if (uShadowOn < 0.5) return 1.0;
@@ -86,9 +140,18 @@ float sunShadow(vec3 n) {
     return sum / 9.0;
 }
 
+// the texture coordinates used for box mapping: the face that points most along the normal
+vec2 boxUV(out float w) {
+    vec3 a = abs(normalize(vObjNormal));
+    vec3 p = vObjPos * uTexScale;
+    if (a.x >= a.y && a.x >= a.z) { w = a.x; return p.zy; }
+    if (a.y >= a.z) { w = a.y; return p.xz; }
+    w = a.z;
+    return p.xy;
+}
+
 vec3 sampleTexture() {
     if (uTexMode == 1) return texture(uTex, vUV).rgb;
-    // box mapping: project the texture from the three axes of the object
     vec3 w = abs(normalize(vObjNormal));
     w = pow(w, vec3(4.0));
     w /= (w.x + w.y + w.z);
@@ -96,23 +159,145 @@ vec3 sampleTexture() {
     return texture(uTex, p.zy).rgb * w.x + texture(uTex, p.xz).rgb * w.y + texture(uTex, p.xy).rgb * w.z;
 }
 
+// 2D coordinates on the face (meters), for patterns like bricks
+vec2 faceCoords() {
+    vec3 a = abs(normalize(vObjNormal));
+    if (a.x >= a.y && a.x >= a.z) return vObjPos.zy;
+    if (a.y >= a.z) return vObjPos.xz;
+    return vObjPos.xy;
+}
+
+vec3 skyColor(vec3 d) {
+    vec3 top = lin(uSkyTop), hor = lin(uSkyHorizon);
+    if (d.y < 0.0) return mix(hor * 0.55, lin(uAmbient) * 0.35, clamp(-d.y * 3.0, 0.0, 1.0));   // the ground
+    return mix(hor, top, pow(clamp(d.y, 0.0, 1.0), 0.6));
+}
+
+vec3 brdf(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 F0, float rough) {
+    float NdotL = dot(N, L);
+    if (NdotL <= 0.0) return vec3(0.0);
+    vec3 H = normalize(L + V);
+    float NdotV = clamp(dot(N, V), 1e-4, 1.0);
+    float NdotH = clamp(dot(N, H), 0.0, 1.0);
+    float VdotH = clamp(dot(V, H), 0.0, 1.0);
+    float a = max(rough * rough, 0.006);
+    float a2 = a * a;
+    float dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / (PI * dd * dd);
+    float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    float G = NdotV / (NdotV * (1.0 - k) + k) * NdotL / (NdotL * (1.0 - k) + k);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
+    vec3 spec = D * G * F / (4.0 * NdotV * NdotL + 1e-4);
+    vec3 kd = vec3(1.0) - F;
+    return (kd * diffuseColor / PI + spec) * radiance * NdotL;
+}
+
+vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
 void main() {
     vec3 n = normalize(vNormal);
-    vec3 albedo = vColor * uTint;
-    if (uTexMode > 0) albedo *= sampleTexture();
+    if (!gl_FrontFacing) n = -n;
+    vec3 tex = uTexMode > 0 ? sampleTexture() : vec3(1.0);
+    vec3 albedo = lin(vColor * uTint * tex);
+    float rough = uRoughness, metal = uMetalness;
+    float alpha = uAlpha;
+    float glow = uEmissive;
+    vec3 op = vObjPos;
 
     if (uChecker > 0.0) {
         vec3 p = floor(vWorld * uChecker + 0.001);
         float c = mod(p.x + p.y + p.z, 2.0);
-        albedo *= mix(0.82, 1.0, c);
+        albedo *= mix(0.68, 1.0, c);
     }
 
-    float diff = max(dot(n, uSunDir), 0.0);
-    float sh = diff > 0.0 ? sunShadow(n) : 1.0;
-    sh = mix(1.0, sh, uShadowStrength);
-    float hemi = 0.5 + 0.5 * n.y;
-    vec3 light = uAmbient * mix(0.55, 1.0, hemi) + uSunColor * diff * sh;
+    // ---- materials (patterns made from noise, no textures needed)
+    // detail finer than a pixel fades out (no sparkling far away)
+    float px = max(length(fwidth(op)), 1e-5);
+    #define DETAIL(freq) clamp(1.6 - px * (freq) * 2.0, 0.0, 1.0)
+    float h = 0.0, bumpS = 0.0;
+    if (uMaterial == 1) {          // metal: finely brushed
+        float b = noise(op * vec3(2.0, 2.0, 90.0));
+        rough = clamp(rough * mix(0.85, 1.2, b * DETAIL(90.0)), 0.02, 1.0);
+    } else if (uMaterial == 2) {   // wood: grain along the longest side
+        vec3 q = op;
+        if (uObjScale.x >= uObjScale.y && uObjScale.x >= uObjScale.z) q = op.yzx;
+        else if (uObjScale.z >= uObjScale.y) q = op.yxz;
+        float warp = fbm(q * vec3(1.5, 1.5, 0.25)) * 2.0;
+        float rings = fract((q.x * 0.5 + q.y) * 6.0 + warp);
+        float grain = smoothstep(0.0, 0.3, rings) * (1.0 - smoothstep(0.55, 1.0, rings));
+        float fiber = noise(q * vec3(40.0, 40.0, 1.5)) * DETAIL(40.0);
+        albedo *= mix(0.66, 1.06, grain) * mix(0.92, 1.04, fiber);
+        h = grain * 0.7 + fiber * 0.3; bumpS = 0.0008;
+        rough = mix(rough, rough * 0.8, grain);
+    } else if (uMaterial == 3) {   // stone
+        float big = fbm(op * 0.9), small = fbm(op * 4.0) * DETAIL(16.0);
+        albedo *= mix(0.66, 1.15, big) * mix(0.88, 1.06, small);
+        h = big * 0.6 + small * 0.4; bumpS = 0.025;
+    } else if (uMaterial == 4) {   // concrete
+        float blot = fbm(op * 1.8), speck = noise(op * 30.0) * DETAIL(30.0);
+        albedo *= mix(0.84, 1.05, blot) * mix(0.93, 1.03, speck);
+        h = speck * 0.5 + blot * 0.5; bumpS = 0.0015;
+    } else if (uMaterial == 5) {   // brick
+        vec2 f = faceCoords();
+        float bw = 0.40, bh = 0.13, mortar = 0.016;
+        float row = floor(f.y / bh);
+        float u = f.x + mod(row, 2.0) * 0.5 * bw;
+        float col = floor(u / bw);
+        vec2 local = vec2(u - col * bw, f.y - row * bh);
+        float edge = min(min(local.x, bw - local.x), min(local.y, bh - local.y));
+        float m = 1.0 - smoothstep(mortar * 0.5, mortar, edge);   // 1 in the mortar
+        float id = hash(vec3(col, row, 7.0));
+        vec3 brick = albedo * mix(0.75, 1.12, id) * mix(0.9, 1.05, fbm(op * 6.0));
+        albedo = mix(brick, lin(vec3(0.60, 0.58, 0.55)), m);
+        h = (1.0 - m) * (1.0 - fbm(op * 9.0) * 0.3);
+        bumpS = 0.006;
+        rough = mix(rough, 0.95, m);
+    } else if (uMaterial == 6) {   // glass: see-through, reflections at grazing angles
+        rough = min(rough, 0.08);
+    } else if (uMaterial == 7) {   // fabric: a fine weave
+        vec2 f = faceCoords() * 120.0;
+        float weave = (sin(f.x) * 0.5 + 0.5) * (sin(f.y) * 0.5 + 0.5) * DETAIL(40.0);
+        albedo *= mix(0.88, 1.04, weave);
+    } else if (uMaterial == 8) {   // neon: glows
+        glow = 1.0;
+    } else if (uMaterial == 9) {   // ice
+        float c = fbm(op * 2.0);
+        albedo *= mix(0.9, 1.08, c);
+        h = c; bumpS = 0.004;
+    } else if (uMaterial == 10) {  // grass (a ground)
+        float patches = fbm(op * 0.35), tufts = fbm(op * 3.0) * DETAIL(12.0);
+        albedo *= mix(vec3(0.80, 0.88, 0.66), vec3(1.1, 1.05, 0.9), patches) * mix(0.85, 1.08, tufts);
+        h = tufts; bumpS = 0.008;
+    } else if (uMaterial == 11) {  // sand
+        float dunes = fbm(op * vec3(0.5, 0.2, 0.5)), grains = noise(op * 40.0) * DETAIL(40.0);
+        albedo *= mix(0.9, 1.05, dunes) * mix(0.95, 1.03, grains);
+        h = dunes; bumpS = 0.03;
+    }
 
+    vec3 N = n;
+    if (bumpS > 0.0) N = bump(N, vWorld, h, bumpS);
+    if (uHasNormal == 1) {
+        vec2 uv = vUV;
+        float w = 1.0;
+        if (uTexMode != 1) uv = boxUV(w);
+        vec3 tn = texture(uNormalTex, uv).xyz * 2.0 - 1.0;
+        N = normalize(cotangentFrame(N, vWorld, uv) * tn);
+    }
+
+    vec3 V = normalize(uCamPos - vWorld);
+    float NdotV = clamp(dot(N, V), 1e-4, 1.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metal);
+    vec3 diffuseColor = albedo * (1.0 - metal);
+
+    // the sun
+    vec3 Lo = vec3(0.0);
+    float sh = dot(n, uSunDir) > 0.0 ? sunShadow(n) : 1.0;
+    sh = mix(1.0, sh, uShadowStrength);
+    Lo += brdf(N, V, uSunDir, lin(uSunColor) * PI, diffuseColor, F0, rough) * sh;
+
+    // lamps
     for (int i = 0; i < uPointCount; ++i) {
         vec3 d = uPointPos[i] - vWorld;
         float dist = length(d);
@@ -121,24 +306,52 @@ void main() {
         vec3 L = d / max(dist, 0.0001);
         float fall = clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0);
         float att = fall * fall / (1.0 + dist * dist * 0.15);
-        float nd = max(dot(n, L), 0.0) * 0.85 + 0.15;
-        light += uPointColor[i] * att * nd;
+        vec3 rad = lin(uPointColor[i]) * att * PI;
+        Lo += brdf(N, V, L, rad, diffuseColor, F0, rough) + diffuseColor * rad * 0.04;   // a little wrap light
     }
 
+    // the flashlight
     vec3 toFrag = vWorld - uCamPos;
     float dist = length(toFrag);
     if (uFlashOn > 0.5) {
         vec3 L = toFrag / max(dist, 0.0001);
         float cone = smoothstep(0.86, 0.96, dot(L, uFlashDir));
         float atten = 1.0 / (1.0 + 0.09 * dist + 0.03 * dist * dist);
-        light += vec3(1.0, 0.92, 0.75) * cone * atten * max(dot(n, -L), 0.0) * 3.0;
+        Lo += brdf(N, V, -L, lin(vec3(1.0, 0.92, 0.75)) * cone * atten * 3.0 * PI, diffuseColor, F0, rough);
     }
 
-    vec3 color = mix(albedo * light, albedo, uEmissive);
+    // light from the sky and the surroundings
+    float hemi = 0.5 + 0.5 * N.y;
+    vec3 irradiance = lin(uAmbient) * mix(0.55, 1.0, hemi);
+    vec3 ambientDiffuse = diffuseColor * irradiance;
+    vec3 R = reflect(-V, N);
+    vec3 env = mix(skyColor(R), (lin(uSkyTop) + lin(uSkyHorizon)) * 0.5, clamp(rough * 1.2, 0.0, 1.0));
+    env = mix(env, irradiance, 0.35) * mix(0.35, 1.0, hemi);   // reflections of the room, not only the sky
+    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 rr = rough * c0 + c1;
+    float a004 = min(rr.x * rr.x, exp2(-9.28 * NdotV)) * rr.x + rr.y;
+    vec2 AB = vec2(-1.04, 1.04) * a004 + rr.zw;
+    vec3 specF = F0 * AB.x + AB.y;
+    vec3 ambientSpec = env * specF;
+    if (uMaterial == 7) ambientDiffuse += albedo * irradiance * pow(1.0 - NdotV, 4.0) * 0.6;   // fabric sheen
+    if (uMaterial == 9) ambientDiffuse += albedo * irradiance * 0.25;                          // ice glows a bit inside
+
+    vec3 color = Lo + ambientDiffuse + ambientSpec;
+    if (uMaterial == 6) {          // glass: mostly see-through, more reflective at the edges
+        float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
+        alpha = clamp(uAlpha * mix(0.28, 1.0, fres) + length(Lo) * 0.05, 0.0, 1.0);
+    }
+    color = mix(color, albedo * uGlowPower, glow);
+
     float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.6));
-    color = mix(color, uFogColor, clamp(fog, 0.0, 1.0));
-    color = pow(color, vec3(1.0 / 1.1));
-    fragColor = vec4(color, uAlpha);
+    color = mix(color, lin(uFogColor), clamp(fog, 0.0, 1.0));
+
+    if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
+    color = min(color, vec3(60.0));   // keeps half floats finite (a mirror reflecting a lamp)
+    if (uDirect == 1) color = pow(aces(color * uExposure), vec3(1.0 / 2.2));
+    fragColor = vec4(color, alpha);
+    fragNormal = vec4(N * 0.5 + 0.5, rough + (metal > 0.5 ? 2.0 : 0.0));
 }
 )";
 
@@ -170,7 +383,9 @@ uniform vec3 uTop;
 uniform vec3 uHorizon;
 uniform vec3 uSun;
 uniform float uDisc;
-out vec4 fragColor;
+uniform int uDirect;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragNormal;
 void main() {
     vec4 far = uInvVP * vec4(vNdc, 1.0, 1.0);
     vec3 dir = normalize(far.xyz / far.w - uCam);
@@ -178,8 +393,11 @@ void main() {
     vec3 col = mix(uHorizon, uTop, pow(t, 0.6));
     if (dir.y < 0.0) col = uHorizon * 0.92;
     float s = max(dot(dir, uSun), 0.0);
-    col += uDisc * vec3(1.0, 0.9, 0.7) * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * 0.18);
+    col = pow(max(col, vec3(0.0)), vec3(2.2));
+    col += uDisc * vec3(1.0, 0.85, 0.6) * (pow(s, 600.0) * 14.0 + pow(s, 12.0) * 0.12);
+    if (uDirect == 1) col = pow(clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0), vec3(1.0 / 2.2));
     fragColor = vec4(col, 1.0);
+    fragNormal = vec4(0.0);   // the sky: no normal (post-processing skips it)
 }
 )";
 
@@ -405,6 +623,8 @@ void main() {
 )";
 
 static const char* PARTICLE_FS = R"(#version 330 core
+uniform int uDirect;
+uniform float uBoost;
 in vec4 vColor;
 in vec3 vUV;
 out vec4 fragColor;
@@ -415,7 +635,9 @@ void main() {
     else if (vUV.z > 1.5) a = clamp(1.0 - abs(p.x), 0.0, 1.0) * clamp(1.0 - p.y * p.y, 0.0, 1.0);  // spark
     a *= vColor.a;
     if (a < 0.003) discard;
-    fragColor = vec4(vColor.rgb, a);
+    vec3 c = vColor.rgb;
+    if (uDirect == 0) c = pow(max(c, vec3(0.0)), vec3(2.2)) * uBoost;   // linear light; glowing ones are bright (bloom)
+    fragColor = vec4(c, a);
 }
 )";
 
@@ -459,12 +681,27 @@ bool Renderer::init() {
     uTexMode    = glGetUniformLocation(meshProg, "uTexMode");
     uTexScale   = glGetUniformLocation(meshProg, "uTexScale");
     uObjScale   = glGetUniformLocation(meshProg, "uObjScale");
+    uRoughness  = glGetUniformLocation(meshProg, "uRoughness");
+    uMetalness  = glGetUniformLocation(meshProg, "uMetalness");
+    uMaterial   = glGetUniformLocation(meshProg, "uMaterial");
+    uNormalTex  = glGetUniformLocation(meshProg, "uNormalTex");
+    uHasNormal  = glGetUniformLocation(meshProg, "uHasNormal");
+    uGlowPower  = glGetUniformLocation(meshProg, "uGlowPower");
+    uMeshSkyTop = glGetUniformLocation(meshProg, "uSkyTop");
+    uMeshSkyHorizon = glGetUniformLocation(meshProg, "uSkyHorizon");
+    uDirect     = glGetUniformLocation(meshProg, "uDirect");
+    uExposure   = glGetUniformLocation(meshProg, "uExposure");
+    uSkyDirect  = glGetUniformLocation(skyProg, "uDirect");
+    uParticleDirect = glGetUniformLocation(particleProg, "uDirect");
+    uParticleBoost = glGetUniformLocation(particleProg, "uBoost");
     uShadowVP   = glGetUniformLocation(shadowProg, "uLightVP");
     uShadowModel = glGetUniformLocation(shadowProg, "uModel");
 
     glUseProgram(meshProg);
     glUniform1i(uTex, 0);
     glUniform1i(uShadowMap, 1);
+    glUniform1i(uNormalTex, 2);
+    initPost();
 
     // shadow map: a depth texture rendered from the sun
     glGenTextures(1, &shadowTex);
@@ -536,6 +773,8 @@ void Renderer::drawParticles(const std::vector<ParticleVert>& v, bool additive) 
     if (v.empty()) return;
     glUseProgram(particleProg);
     glUniformMatrix4fv(uParticleVP, 1, GL_FALSE, viewProj.m);
+    glUniform1f(uParticleBoost, additive ? 2.5f : 1.0f);
+    if (postActive) { GLenum one = GL_COLOR_ATTACHMENT0; glDrawBuffers(1, &one); }
     glBindVertexArray(particleVao);
     glBindBuffer(GL_ARRAY_BUFFER, particleVbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(v.size() * sizeof(ParticleVert)), v.data(), GL_DYNAMIC_DRAW);
@@ -548,10 +787,14 @@ void Renderer::drawParticles(const std::vector<ParticleVert>& v, bool additive) 
     glEnable(GL_CULL_FACE);
     glDisable(GL_BLEND);
     glBindVertexArray(0);
+    if (postActive) { GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1}; glDrawBuffers(2, two); }
     glUseProgram(meshProg);
 }
 
+bool Renderer::highQuality = true;
+
 void Renderer::shutdown() {
+    freePostTargets();
     releaseTextures();
     if (shadowTex) glDeleteTextures(1, &shadowTex);
     if (shadowFbo) glDeleteFramebuffers(1, &shadowFbo);
@@ -693,18 +936,41 @@ void Renderer::begin3D(int x, int y, int w, int h, int winH, const Camera& c, co
     cam = c;
     light = l;
 
-    glViewport(x, winH - y - h, w, h);
+    vpX = x;
+    vpY = winH - y - h;
+    postActive = l.post && highQuality && postReady && ensurePostTargets(w, h);
+    if (postActive) {
+        glBindFramebuffer(GL_FRAMEBUFFER, hdrFbo);
+        GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+        glDrawBuffers(2, two);
+        glViewport(0, 0, w, h);
+        glClearColor(0, 0, 0, 0);
+        glDepthMask(GL_TRUE);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
+        glViewport(x, winH - y - h, w, h);
+    }
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glDisable(GL_BLEND);
 
-    mat4 proj = mat4::perspective(c.fov, (float)w / (float)h, 0.05f, 1000.0f);
-    mat4 view = mat4::lookAt(c.pos, c.pos + c.forward(), {0, 1, 0});
+    proj = mat4::perspective(c.fov, (float)w / (float)h, 0.05f, 1000.0f);
+    view = mat4::lookAt(c.pos, c.pos + c.forward(), {0, 1, 0});
     viewProj = proj * view;
 
+    int direct = postActive ? 0 : 1;
+    glUseProgram(skyProg);
+    glUniform1i(uSkyDirect, direct);
+    glUseProgram(particleProg);
+    glUniform1i(uParticleDirect, direct);
     glUseProgram(meshProg);
+    glUniform1i(uDirect, direct);
+    glUniform1f(uExposure, l.exposure);
+    glUniform3f(uMeshSkyTop, l.skyTop.x, l.skyTop.y, l.skyTop.z);
+    glUniform3f(uMeshSkyHorizon, l.skyHorizon.x, l.skyHorizon.y, l.skyHorizon.z);
     glUniformMatrix4fv(uViewProj, 1, GL_FALSE, viewProj.m);
     glUniform3f(uCamPos, c.pos.x, c.pos.y, c.pos.z);
     glUniform3f(uSunDir, l.sunDir.x, l.sunDir.y, l.sunDir.z);
@@ -780,14 +1046,27 @@ void Renderer::drawMesh(const Mesh& mesh, const mat4& model, const DrawParams& p
     glUniform1i(uTexMode, p.tex ? p.texMode : 0);
     glUniform1f(uTexScale, p.texScale);
     glUniform3f(uObjScale, p.objScale.x, p.objScale.y, p.objScale.z);
+    glUniform1f(uRoughness, p.roughness);
+    glUniform1f(uMetalness, p.metalness);
+    glUniform1i(uMaterial, p.material);
+    glUniform1f(uGlowPower, p.glowPower);
+    glUniform1i(uHasNormal, p.normalTex ? 1 : 0);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, p.normalTex);
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, p.tex);
-    if (p.alpha < 1.0f) {
+    bool blend = p.alpha < 1.0f || p.material == 6;   // glass is always see-through
+    if (blend) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        if (postActive) { GLenum one = GL_COLOR_ATTACHMENT0; glDrawBuffers(1, &one); }
     }
     glBindVertexArray(mesh.vao);
     glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
-    if (p.alpha < 1.0f) glDisable(GL_BLEND);
+    if (blend) {
+        glDisable(GL_BLEND);
+        if (postActive) { GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1}; glDrawBuffers(2, two); }
+    }
 }
 
 void Renderer::drawLines(const std::vector<LineVert>& lines, bool depthTest) {

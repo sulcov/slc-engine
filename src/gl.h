@@ -84,6 +84,16 @@ typedef ptrdiff_t     GLsizeiptr;
 #define GL_FRONT                0x0404
 #define GL_POLYGON_OFFSET_FILL  0x8037
 #define GL_UNPACK_ALIGNMENT     0x0CF5
+#define GL_RGBA16F              0x881A
+#define GL_HALF_FLOAT           0x140B
+#define GL_COLOR_ATTACHMENT1    0x8CE1
+#define GL_TEXTURE2             0x84C2
+#define GL_TEXTURE3             0x84C3
+#define GL_TEXTURE4             0x84C4
+#define GL_TEXTURE5             0x84C5
+#define GL_R8                   0x8229
+#define GL_RED                  0x1903
+#define GL_ALWAYS               0x0207
 
 #define GL_FUNCS(X) \
     X(void,            glClear,                  (GLbitfield)) \
@@ -148,7 +158,9 @@ typedef ptrdiff_t     GLsizeiptr;
     X(void,            glBufferData,             (GLenum, GLsizeiptr, const void*, GLenum)) \
     X(void,            glDeleteBuffers,          (GLsizei, const GLuint*)) \
     X(void,            glEnableVertexAttribArray,(GLuint)) \
-    X(void,            glVertexAttribPointer,    (GLuint, GLint, GLenum, GLboolean, GLsizei, const void*))
+    X(void,            glVertexAttribPointer,    (GLuint, GLint, GLenum, GLboolean, GLsizei, const void*)) \
+    X(void,            glDrawBuffers,            (GLsizei, const GLenum*)) \
+    X(void,            glUniform2fv,             (GLint, GLsizei, const GLfloat*))
 
 // Function pointers live in namespace kgl so they don't clash with system library symbols.
 namespace kgl {

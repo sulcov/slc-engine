@@ -412,6 +412,10 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Visible` | boolean | |
 | `Glow` | boolean | |
 | `Checker` | boolean | |
+| `Material` | string | `"Plastic"`, `"Metal"`, `"Wood"`, `"Stone"`, `"Concrete"`, `"Brick"`, `"Glass"`, `"Fabric"`, `"Neon"`, `"Ice"`, `"Grass"`, `"Sand"`. Also sets Roughness and Metalness. |
+| `Roughness` | number | 0 = mirror, 1 = matte |
+| `Metalness` | number | 0 = non-metal, 1 = metal |
+| `NormalMap` | string | Asset path of a normal map image, `""` = none |
 | `CastsShadow` | boolean | |
 | `Behavior` | text | `"None"`, `"Spin"`, `"Bob"`, `"Collectible"`, `"Lava"`, `"Goal"` |
 | `Shape` | text | Part only: `"Cube"`, `"Sphere"`, `"Cylinder"`, `"Pyramid"`, `"Ramp"` |
@@ -493,7 +497,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 
 ### Lighting
 
-`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`.
+`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`, and the camera picture: `Exposure`, `Bloom`, `SoftCorners`, `Reflections`, `Contrast`, `Saturation`, `Warmth`, `Vignette` (see [Graphics](graphics.md#the-camera-picture)).
 
 ```slc
 game.Lighting.Preset = "Night"

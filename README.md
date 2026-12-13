@@ -25,6 +25,7 @@ The full documentation is in [`docs/`](docs/README.md):
 [Explorer](docs/explorer.md) ·
 [Object reference](docs/objects.md) ·
 [Lighting](docs/lighting.md) ·
+[Graphics](docs/graphics.md) ·
 [Assets](docs/assets.md) ·
 [Gameplay](docs/gameplay.md) ·
 [Physics](docs/physics.md) ·
@@ -85,6 +86,8 @@ The full documentation is in [`docs/`](docs/README.md):
 - See [Scripting with SLC](docs/scripting.md)
 
 ### Graphics
+- **Physically based materials**: Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass and Sand, with roughness, metalness and normal maps
+- **HDR camera picture**: bloom, soft corners (ambient occlusion), reflections, film tone mapping, color grading, vignette and anti-aliasing
 - **Sun shadows** (shadow mapping with soft edges)
 - **Point lights**: shown as small cubes in the editor, only their light in the game
 - **Textures** on any object, with box mapping and adjustable tiling for parts and UV mapping for models

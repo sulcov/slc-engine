@@ -62,6 +62,12 @@ Under the themes:
 | **START TESTS IN FULLSCREEN** | Every TEST switches to fullscreen and back to the window when it ends. `F11` switches any time. |
 | **SHOW TEST HINTS** | The key hints at the bottom of a test (ESC = EDITOR...). They show for the first seconds anyway; off = only while `Tab` is held. |
 
+## Graphics
+
+| Setting | |
+|---|---|
+| **HIGH QUALITY (BLOOM, REFLECTIONS, SOFT CORNERS)** | The camera effects from [Graphics](graphics.md). Off = faster on slow graphics cards; materials still work. |
+
 ## Where settings are saved
 
 In `settings.json` in the engine's settings folder (`%APPDATA%\SLC Engine` on Windows, `~/.config/slc-engine` on Linux, next to `launcher.ini`):

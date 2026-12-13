@@ -79,6 +79,10 @@ struct Entity {
     vec3        color{0.8f, 0.8f, 0.8f};
     std::string texture;              // project-relative image path ("" = none)
     float       texScale = 1.0f;      // texture tiles per meter (parts)
+    int         material = 0;         // Material: the surface (see materialName); sets roughness / metalness when chosen
+    float       roughness = 0.45f;    // 0 mirror-smooth .. 1 matte
+    float       metalness = 0.0f;     // 0 .. 1 (metal)
+    std::string normalMap;            // a normal map image (bumps), mapped like Texture
     float       checker = 0;          // checker: 0 = off, 1 = one-meter tiles
     bool        glow = false;
     bool        castShadow = true;
@@ -187,12 +191,25 @@ struct Lighting {
     bool  shadows = true;
     float shadowStrength = 0.85f;
     bool  sunDisc = true;
+    // the camera's picture (post-processing)
+    float exposure = 1.0f;
+    float bloom = 0.6f;
+    float ao = 0.8f;
+    bool  reflections = true;
+    float contrast = 1.05f;
+    float saturation = 1.05f;
+    float temperature = 0.0f;
+    float vignette = 0.25f;
 
     vec3 sunDir() const;
     void setSunDir(const vec3& d);
 };
 
 constexpr int PRESET_COUNT = 4;
+constexpr int MATERIAL_COUNT = 12;
+const char* materialName(int m);              // "Plastic", "Metal", ...
+int materialFromName(const std::string& n);   // -1 if unknown
+void applyMaterial(Entity& e, int m);         // the material and its roughness / metalness
 const char* presetName(int preset);
 void applyPreset(Lighting& l, int preset);
 Light makeLight(const Lighting& l);

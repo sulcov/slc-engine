@@ -120,6 +120,18 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
         ui.label(x, y, "F11 switches fullscreen any time. The hints show for a few seconds; hold Tab to see them again.", theme::dim);
         y += 20 * s;
     }
+    ui.label(x, y, "GRAPHICS", theme::accent);
+    y += 12 * s;
+    {
+        bool high = theme::graphicsHigh();
+        if (ui.checkbox("set_gfx", x, y, std::fmin(iw, 300 * s), "HIGH QUALITY (BLOOM, REFLECTIONS, SOFT CORNERS)", high)) {
+            theme::setGraphicsHigh(high);
+            Renderer::highQuality = high;
+        }
+        y += ui.rowH() + 4 * s;
+        ui.label(x, y, "Turn it off on a slow computer: the game runs faster and looks simpler.", theme::dim);
+        y += 20 * s;
+    }
     ui.clearClip();
     float content = y + scroll - y0;
     scroll = std::max(0.0f, std::min(scroll, std::max(0.0f, content - h + 10 * s)));

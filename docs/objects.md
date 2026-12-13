@@ -39,6 +39,10 @@ The basic building block: a solid shape.
 | `Visible` | VISIBLE | `visible` | bool | true | Drawn in play mode. An invisible solid part is an invisible wall. In the editor it shows as a ghost. |
 | `Glow` | GLOW | `glow` | bool | false | Ignores lighting and appears self-lit. Doesn't light other objects (use a Light for that). |
 | `Checker` | CHECKER | `checker` | bool | false | Adds a one-meter checker pattern, handy for floors |
+| `Material` | MATERIAL | `material` (1st value) | enum | `Plastic` | Surface type: Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass, Sand. See [Graphics](graphics.md#materials). |
+| `Roughness` | ROUGHNESS | `material` (2nd value) | number | 0.45 | 0 = mirror, 1 = matte |
+| `Metalness` | METALNESS | `material` (3rd value) | number | 0 | 0 = non-metal, 1 = metal |
+| `NormalMap` | NORMAL MAP | `normalmap` | asset path | none | Image that makes the surface look bumpy. See [Graphics](graphics.md#normal-maps). |
 | `CastsShadow` | CASTS SHADOW | `shadow` | bool | true | Casts a sun shadow |
 | `Behavior` | BEHAVIOR | `behavior` | enum | `None` | What it does in play mode. See [Gameplay](gameplay.md#behaviors). |
 | `Frozen` | FROZEN | `frozen` | bool | true | Stays in place. Unfrozen parts fall, slide and can be pushed in the game. See [Physics](physics.md). |
@@ -132,7 +136,7 @@ Properties also shows the number of lines, whether the code has a syntax error, 
 
 ## Lighting (service)
 
-In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY AND FOG and SHADOWS.
+In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY AND FOG, SHADOWS and CAMERA PICTURE.
 
 | Property | Panel | File key | Default (Day) | Description |
 |---|---|---|---|---|
@@ -149,8 +153,16 @@ In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY
 | `Shadows` | SHADOWS | `lighting shadows` (1st value) | on | Sun shadows |
 | `ShadowDarkness` | DARKNESS | `lighting shadows` (2nd value) | 0.85 | 0 = invisible shadows, 1 = no sunlight at all in shadow |
 | `SunDisc` | SUN DISC | `lighting sunDisc` | on | Draws the sun in the sky |
+| `Exposure` | EXPOSURE | `lighting picture` (1st value) | 1 | Overall brightness |
+| `Bloom` | BLOOM | `lighting picture` (2nd) | 0.6 | Glow around bright things |
+| `SoftCorners` | SOFT CORNERS | `lighting picture` (3rd) | 0.8 | Soft shadows in corners |
+| `Reflections` | REFLECTIONS | `lighting picture` (4th) | on | Screen-space reflections |
+| `Contrast` | CONTRAST | `lighting picture` (5th) | 1.05 | |
+| `Saturation` | SATURATION | `lighting picture` (6th) | 1.05 | |
+| `Warmth` | WARMTH | `lighting picture` (7th) | 0 | Color temperature, −1 to 1 |
+| `Vignette` | VIGNETTE | `lighting picture` (8th) | 0.25 | Darker picture edges |
 
-See [Lighting and shadows](lighting.md) for the presets.
+See [Lighting and shadows](lighting.md) for the presets and [Graphics](graphics.md#the-camera-picture) for the camera picture.
 
 ## GameStorage (service)
 

@@ -23,7 +23,7 @@ static int g_current = 0;
 static Theme g_custom;
 static bool g_loaded = false;
 static std::string g_player;
-static bool g_testFull = false, g_hints = true;
+static bool g_testFull = false, g_hints = true, g_gfxHigh = true;
 
 const std::vector<Theme>& presets() {
     static const std::vector<Theme> list = {
@@ -150,6 +150,7 @@ void load() {
             g_player = v.get("playerName").str();
             g_testFull = v.get("testFullscreen").boolean(false);
             g_hints = v.get("showTestHints").boolean(true);
+            g_gfxHigh = v.get("graphics").str("High") != "Low";
             std::string name = v.get("theme").str();
             if (name == "CUSTOM") g_current = -1;
             for (size_t i = 0; i < presets().size(); ++i)
@@ -169,6 +170,7 @@ void save() {
     if (!g_player.empty()) v["playerName"] = g_player;
     v["testFullscreen"] = g_testFull;
     v["showTestHints"] = g_hints;
+    v["graphics"] = std::string(g_gfxHigh ? "High" : "Low");
     std::ofstream f(fs::u8path(settingsFile()), std::ios::binary);
     f << json::dump(v, 2) << "\n";
 }
@@ -188,6 +190,8 @@ std::string playerName() {
 bool testFullscreen() { return g_testFull; }
 void setTestFullscreen(bool on) { if (on != g_testFull) { g_testFull = on; save(); } }
 bool showTestHints() { return g_hints; }
+bool graphicsHigh() { return g_gfxHigh; }
+void setGraphicsHigh(bool on) { if (on != g_gfxHigh) { g_gfxHigh = on; save(); } }
 void setShowTestHints(bool on) { if (on != g_hints) { g_hints = on; save(); } }
 
 void setPlayerName(const std::string& name) {

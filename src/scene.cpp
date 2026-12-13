@@ -125,6 +125,9 @@ void applyPreset(Lighting& l, int preset) {
     l.preset = preset;
     switch (preset) {
         case 1: // sunset
+            l.temperature = 0.35f;
+            l.bloom = 0.8f;
+            l.saturation = 1.12f;
             l.setSunDir({-0.6f, 0.25f, -0.5f});
             l.sunColor = {1.0f, 0.62f, 0.35f};
             l.ambient = {0.34f, 0.28f, 0.36f};
@@ -134,6 +137,10 @@ void applyPreset(Lighting& l, int preset) {
             l.fogDensity = 0.014f;
             break;
         case 2: // night
+            l.exposure = 1.25f;
+            l.bloom = 0.9f;
+            l.temperature = -0.35f;
+            l.vignette = 0.4f;
             l.setSunDir({0.3f, 0.7f, -0.4f});
             l.sunColor = {0.10f, 0.12f, 0.20f};
             l.ambient = {0.06f, 0.07f, 0.11f};
@@ -144,6 +151,8 @@ void applyPreset(Lighting& l, int preset) {
             l.sunDisc = false;
             break;
         case 3: // fog
+            l.contrast = 0.95f;
+            l.saturation = 0.85f;
             l.setSunDir({0.2f, 0.9f, 0.3f});
             l.sunColor = {0.45f, 0.47f, 0.50f};
             l.ambient = {0.50f, 0.52f, 0.55f};
@@ -159,8 +168,33 @@ void applyPreset(Lighting& l, int preset) {
     }
 }
 
+static const char* MATERIALS[MATERIAL_COUNT] = {"Plastic", "Metal", "Wood", "Stone", "Concrete", "Brick",
+                                                "Glass", "Fabric", "Neon", "Ice", "Grass", "Sand"};
+static const float MAT_ROUGH[MATERIAL_COUNT] = {0.45f, 0.3f, 0.65f, 0.85f, 0.9f, 0.85f, 0.05f, 0.95f, 0.5f, 0.12f, 0.95f, 0.9f};
+static const float MAT_METAL[MATERIAL_COUNT] = {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+const char* materialName(int m) { return m >= 0 && m < MATERIAL_COUNT ? MATERIALS[m] : "Plastic"; }
+int materialFromName(const std::string& n) {
+    for (int i = 0; i < MATERIAL_COUNT; ++i) if (n == MATERIALS[i]) return i;
+    return -1;
+}
+void applyMaterial(Entity& e, int m) {
+    if (m < 0 || m >= MATERIAL_COUNT) return;
+    e.material = m;
+    e.roughness = MAT_ROUGH[m];
+    e.metalness = MAT_METAL[m];
+}
+
 Light makeLight(const Lighting& s) {
     Light l;
+    l.exposure = s.exposure;
+    l.bloom = s.bloom;
+    l.ao = s.ao;
+    l.reflections = s.reflections;
+    l.contrast = s.contrast;
+    l.saturation = s.saturation;
+    l.temperature = s.temperature;
+    l.vignette = s.vignette;
     l.sunDir = s.sunDir();
     l.sunColor = s.sunColor * s.sunBrightness;
     l.ambient = s.ambient;
@@ -687,6 +721,7 @@ void Scene::makeDefault() {
     g.pos = {0, -0.5f, 0};
     g.scale = {40, 1, 40};
     g.color = {0.50f, 0.62f, 0.44f};
+    applyMaterial(g, 10);
     g.checker = 0.5f;
 
     Entity& s = add(Kind::Part, Shape::Spawn);
@@ -698,11 +733,13 @@ void Scene::makeDefault() {
     b1.name = "Crate 1";
     b1.pos = {-3, 0.5f, 0};
     b1.color = {0.75f, 0.52f, 0.32f};
+    applyMaterial(b1, 2);
     Entity& b2 = add(Kind::Part, Shape::Cube, crates);
     b2.name = "Crate 2";
     b2.pos = {-1.5f, 1.0f, -3};
     b2.scale = {2, 2, 2};
     b2.color = {0.75f, 0.52f, 0.32f};
+    applyMaterial(b2, 2);
 
     Entity& r = add(Kind::Part, Shape::Ramp);
     r.pos = {4, 1, -1};
@@ -713,6 +750,7 @@ void Scene::makeDefault() {
     p.pos = {4, 1.75f, -6};
     p.scale = {5, 0.5f, 5};
     p.color = {0.55f, 0.58f, 0.66f};
+    applyMaterial(p, 4);
     p.checker = 1;
 
     int crystals = add(Kind::Folder).id;
@@ -735,6 +773,8 @@ void Scene::makeDefault() {
     sp.pos = {0, 1.5f, -8};
     sp.scale = {2, 2, 2};
     sp.behavior = Behavior::Bob;
+    applyMaterial(sp, 1);
+    sp.roughness = 0.18f;
 
     Entity& lamp = add(Kind::Light);
     lamp.name = "Lamp";
@@ -743,6 +783,7 @@ void Scene::makeDefault() {
     Entity& spare = add(Kind::Part, Shape::Cube, GAMESTORAGE);
     spare.name = "Spare Crate";
     spare.color = {0.75f, 0.52f, 0.32f};
+    applyMaterial(spare, 2);
     spare.pos = {0, 0.5f, 0};
     spare.frozen = false;   // it falls when a script brings it into the world
 
@@ -802,6 +843,8 @@ std::string Scene::serialize() const {
     o << "lighting fogDensity " << l.fogDensity << "\n";
     o << "lighting shadows " << (l.shadows ? 1 : 0) << " " << l.shadowStrength << "\n";
     o << "lighting sunDisc " << (l.sunDisc ? 1 : 0) << "\n";
+    o << "lighting picture " << l.exposure << " " << l.bloom << " " << l.ao << " " << (l.reflections ? 1 : 0) << " " << l.contrast
+      << " " << l.saturation << " " << l.temperature << " " << l.vignette << "\n";
     for (const Entity& e : entities) {
         o << "entity\n";
         o << "id " << e.id << "\n";
@@ -917,6 +960,8 @@ std::string Scene::serialize() const {
         if (e.kind == Kind::MeshPart) o << "mesh " << e.mesh << "\n";
         if (!e.texture.empty()) o << "texture " << e.texture << "\n";
         o << "texscale " << e.texScale << "\n";
+        if (e.material || e.roughness != 0.45f || e.metalness != 0) o << "material " << e.material << " " << e.roughness << " " << e.metalness << "\n";
+        if (!e.normalMap.empty()) o << "normalmap " << e.normalMap << "\n";
         o << "solid " << (e.solid ? 1 : 0) << "\n";
         o << "checker " << e.checker << "\n";
         o << "glow " << (e.glow ? 1 : 0) << "\n";
@@ -971,6 +1016,12 @@ bool Scene::deserialize(const std::string& text) {
                 l.shadows = on != 0;
             }
             else if (k2 == "sunDisc") l.sunDisc = std::atoi(r2) != 0;
+            else if (k2 == "picture") {
+                int refl = 1;
+                std::sscanf(r2, "%f %f %f %d %f %f %f %f", &l.exposure, &l.bloom, &l.ao, &refl, &l.contrast, &l.saturation,
+                            &l.temperature, &l.vignette);
+                l.reflections = refl != 0;
+            }
         }
         else if (key == "entity") { cur = Entity(); cur.id = 0; inEntity = true; }
         else if (!inEntity) continue;
@@ -989,6 +1040,11 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "line") cur.source += rest + "\n";
         else if (key == "texture") cur.texture = rest;
         else if (key == "texscale") cur.texScale = (float)std::atof(r);
+        else if (key == "material") {
+            std::sscanf(r, "%d %f %f", &cur.material, &cur.roughness, &cur.metalness);
+            if (cur.material < 0 || cur.material >= MATERIAL_COUNT) cur.material = 0;
+        }
+        else if (key == "normalmap") cur.normalMap = rest;
         else if (key == "pos") cur.pos = readVec(r);
         else if (key == "rot") cur.rot = readVec(r);
         else if (key == "scale") cur.scale = readVec(r);

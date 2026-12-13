@@ -8,6 +8,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.15.0] - 2026-12-13
+
+A new look: physically based materials and a real camera picture. ✨
+
+### ✨ Added
+- **Materials** for every Part and MeshPart:
+  - Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass and Sand;
+  - each one has its own fine surface pattern that never repeats and needs no texture;
+  - **Roughness** (mirror to matte) and **Metalness** for full control, e.g. gold, chrome or wet stone.
+- **Normal maps**: `NormalMap` makes a flat surface look bumpy, using images from texture websites or Blender.
+- **Physically based lighting**: shiny surfaces reflect the sky, metal takes the color of its highlight, and highlights stay sharp or blur with roughness.
+- **The camera picture** in Lighting (CAMERA PICTURE section, also for scripts):
+  - `Exposure`, `Bloom` (glow around bright things), `SoftCorners` (ambient occlusion) and `Reflections` (shiny floors reflect the scene);
+  - `Contrast`, `Saturation`, `Warmth` and `Vignette` for color grading.
+- Smoother edges (anti-aliasing) and film-like tone mapping, so bright light no longer clips to flat white.
+- **SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects off on slow graphics cards.
+- New documentation page: [Graphics](docs/graphics.md).
+
+### 🔄 Changed
+- Lighting is calculated in HDR with correct colors (linear light), so scenes look more natural.
+- The Day, Sunset, Night and Fog presets also set the camera picture: Sunset is warmer with more bloom, Night is colder and brighter.
+- The default scene uses materials: grass ground, wooden crates, a concrete platform and a metal sphere.
+
 ## [0.14.1] - 2026-12-13
 
 ### ✨ Added
@@ -363,7 +386,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/sulcov/slc-engine/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/sulcov/slc-engine/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/sulcov/slc-engine/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/sulcov/slc-engine/compare/v0.13.0...v0.13.1

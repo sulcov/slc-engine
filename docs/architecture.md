@@ -27,7 +27,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `gl.h`, `gl.cpp` | OpenGL loader. Every GL function the engine uses is listed once in the `GL_FUNCS` X-macro. |
 | `kmath.h` | `vec3`, `mat4` (column-major), perspective, ortho, look-at, inverse |
 | `image.*` | Image loading through stb_image (RGBA, bottom row first) |
-| `renderer.*` | Mesh upload and primitive meshes, the main shader (sun, shadows, point lights, fog, textures), shadow pass, sky, lines, 2D rectangles, pixel font, texture cache |
+| `renderer.*` | Mesh upload and primitive meshes, the main PBR shader (Cook-Torrance GGX with sky lighting, sun, shadows, point lights, fog, textures, procedural materials, normal maps), shadow pass, sky, lines, 2D rectangles, fonts, texture cache |
+| `postfx.cpp` | HDR targets and the camera picture: `begin3D` draws into an RGBA16F target with a second output for normals and roughness; `endScene` runs SSAO, bloom (5-level down/up chain), screen-space reflections, exposure, ACES tone mapping, color grading, vignette and FXAA. FXAA writes the depth back, so lines and the gizmo drawn later are still depth-tested. When the post chain is off or unavailable the mesh shader tone maps directly (`uDirect`). |
 | `assets.*` | OBJ/MTL parser, model cache (CPU and GPU), import into `assets/`, texture listing |
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
 | `player.*` | First-person physics: axis-separated movement, step-up, ramps |

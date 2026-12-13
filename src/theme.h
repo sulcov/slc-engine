@@ -48,6 +48,8 @@ bool testFullscreen();             // tests start in fullscreen
 void setTestFullscreen(bool on);
 bool showTestHints();              // the key hints at the bottom during a test (first seconds, and while Tab is held)
 void setShowTestHints(bool on);
+bool graphicsHigh();               // post-processing (bloom, ambient occlusion, reflections...); off for slow computers
+void setGraphicsHigh(bool on);
 
 void load();                       // reads settings.json (call once at start)
 void save();

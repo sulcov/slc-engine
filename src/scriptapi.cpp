@@ -485,6 +485,14 @@ Value ScriptRuntime::lightingProp(const std::string& n, bool& found) {
     if (n == "Shadows") return Value::boolean(l.shadows);
     if (n == "ShadowDarkness") return Value::number(l.shadowStrength);
     if (n == "SunDisc") return Value::boolean(l.sunDisc);
+    if (n == "Exposure") return Value::number(l.exposure);
+    if (n == "Bloom") return Value::number(l.bloom);
+    if (n == "SoftCorners") return Value::number(l.ao);
+    if (n == "Reflections") return Value::boolean(l.reflections);
+    if (n == "Contrast") return Value::number(l.contrast);
+    if (n == "Saturation") return Value::number(l.saturation);
+    if (n == "Warmth") return Value::number(l.temperature);
+    if (n == "Vignette") return Value::number(l.vignette);
     found = false;
     return Value();
 }
@@ -509,6 +517,14 @@ bool ScriptRuntime::setLightingProp(Interp& in, const std::string& n, const Valu
     else if (n == "Shadows") l.shadows = boolean(in, v, n, line);
     else if (n == "ShadowDarkness") l.shadowStrength = (float)num(in, v, n, line);
     else if (n == "SunDisc") l.sunDisc = boolean(in, v, n, line);
+    else if (n == "Exposure") l.exposure = std::max(0.0f, (float)num(in, v, n, line));
+    else if (n == "Bloom") l.bloom = std::max(0.0f, (float)num(in, v, n, line));
+    else if (n == "SoftCorners") l.ao = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line)));
+    else if (n == "Reflections") l.reflections = boolean(in, v, n, line);
+    else if (n == "Contrast") l.contrast = (float)num(in, v, n, line);
+    else if (n == "Saturation") l.saturation = (float)num(in, v, n, line);
+    else if (n == "Warmth") l.temperature = (float)num(in, v, n, line);
+    else if (n == "Vignette") l.vignette = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line)));
     else return false;
     return true;
 }
@@ -629,6 +645,10 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Rotation") return Value::vector(e.rot);
         if (n == "Size") return Value::vector(e.scale);
         if (n == "Texture") return Value::string(e.texture);
+        if (n == "Material") return Value::string(materialName(e.material));
+        if (n == "Roughness") return Value::number(e.roughness);
+        if (n == "Metalness") return Value::number(e.metalness);
+        if (n == "NormalMap") return Value::string(e.normalMap);
         if (n == "Tiling") return Value::number(e.texScale);
         if (n == "Solid") return Value::boolean(e.solid);
         if (n == "Visible") return Value::boolean(e.visible);
@@ -845,6 +865,15 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
             return;
         }
         if (n == "Texture") { e.texture = text(in, v, n, line); return; }
+        if (n == "Material") {
+            int m = materialFromName(text(in, v, n, line));
+            if (m < 0) in.error("Material must be Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass or Sand", line);
+            applyMaterial(e, m);
+            return;
+        }
+        if (n == "Roughness") { e.roughness = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line))); return; }
+        if (n == "Metalness") { e.metalness = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line))); return; }
+        if (n == "NormalMap") { e.normalMap = text(in, v, n, line); return; }
         if (n == "Tiling") { e.texScale = (float)num(in, v, n, line); return; }
         if (n == "Solid") { e.solid = boolean(in, v, n, line); return; }
         if (n == "Visible") { e.visible = boolean(in, v, n, line); return; }

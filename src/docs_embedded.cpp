@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.14.1**.
+This documentation describes **version 0.15.0**.
 
 ## Contents
 
@@ -26,6 +26,7 @@ This documentation describes **version 0.14.1**.
 | [Explorer and the scene tree](explorer.md) | Services, parents and children, Models, Folders, GameStorage |
 | [Object reference](objects.md) | Every class and every property: Part, MeshPart, Light, Model, Folder, Workspace, Lighting, GameStorage |
 | [Lighting and shadows](lighting.md) | Sun, sky, fog, shadows and point lights |
+| [Graphics](graphics.md) | Materials, roughness, metal, normal maps, bloom, reflections and the camera picture |
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
 | [Testing: Test, Test here, rewind, live code](testing.md) | Testing your game, going back in time, changing scripts while it runs, keeping what a test changed |
 | [Animation](animation.md) | The animator, keys and easing, importing Blender animations (.glb), playing them from scripts |
@@ -196,7 +197,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `gl.h`, `gl.cpp` | OpenGL loader. Every GL function the engine uses is listed once in the `GL_FUNCS` X-macro. |
 | `kmath.h` | `vec3`, `mat4` (column-major), perspective, ortho, look-at, inverse |
 | `image.*` | Image loading through stb_image (RGBA, bottom row first) |
-| `renderer.*` | Mesh upload and primitive meshes, the main shader (sun, shadows, point lights, fog, textures), shadow pass, sky, lines, 2D rectangles, pixel font, texture cache |
+| `renderer.*` | Mesh upload and primitive meshes, the main PBR shader (Cook-Torrance GGX with sky lighting, sun, shadows, point lights, fog, textures, procedural materials, normal maps), shadow pass, sky, lines, 2D rectangles, fonts, texture cache |
+| `postfx.cpp` | HDR targets and the camera picture: `begin3D` draws into an RGBA16F target with a second output for normals and roughness; `endScene` runs SSAO, bloom (5-level down/up chain), screen-space reflections, exposure, ACES tone mapping, color grading, vignette and FXAA. FXAA writes the depth back, so lines and the gizmo drawn later are still depth-tested. When the post chain is off or unavailable the mesh shader tone maps directly (`uDirect`). |
 | `assets.*` | OBJ/MTL parser, model cache (CPU and GPU), import into `assets/`, texture listing |
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
 | `player.*` | First-person physics: axis-separated movement, step-up, ramps |
@@ -277,7 +279,8 @@ The `Updater` runs its network work on one background thread; the UI only reads 
 
 ## The MCP server
 
-`main.cpp` starts `runMcpServer` when the exe gets `--mcp`: the platform layer is put in headless mode (the window is never shown, the mouse is never captured), the real stdout is kept for protocol messages and `printf` goes to stderr. The server owns an `Editor` without a visible UI and uses the same code as the editor: properties are set through `ScriptRuntime::setProp` (so the names match SLC scripts), `run_slc` through `ScriptRuntime::runCommand`, screenshots through `Editor::captureView` (an off-screen framebuffer, `Renderer::targetFbo`), play-tests by calling `Editor::frame` with simulated input. Every change is saved; an open editor notices the new file time (`Editor::checkDiskChanges`, twice a second) and reloads when it has no unsaved changes.
+)SLCDOC";
+        t += R"SLCDOC(`main.cpp` starts `runMcpServer` when the exe gets `--mcp`: the platform layer is put in headless mode (the window is never shown, the mouse is never captured), the real stdout is kept for protocol messages and `printf` goes to stderr. The server owns an `Editor` without a visible UI and uses the same code as the editor: properties are set through `ScriptRuntime::setProp` (so the names match SLC scripts), `run_slc` through `ScriptRuntime::runCommand`, screenshots through `Editor::captureView` (an off-screen framebuffer, `Renderer::targetFbo`), play-tests by calling `Editor::frame` with simulated input. Every change is saved; an open editor notices the new file time (`Editor::checkDiskChanges`, twice a second) and reloads when it has no unsaved changes.
 
 After changing anything in `docs/`, run `python tools/embed_docs.py`.
 
@@ -1106,6 +1109,103 @@ Next: [Editor](editor.md).
     }
     {
         std::string t;
+        t += R"SLCDOC(# Graphics: materials and the camera picture
+
+SLC Engine draws with physically based lighting, so a surface looks right under any light. Light is calculated in HDR and goes through a chain of camera effects before it reaches the screen. All of it works without extra files.
+
+## Materials
+
+Every Part and MeshPart has a **Material**. The material sets how rough or shiny the surface is, whether it is metal, and adds a fine surface pattern. The pattern doesn't need a texture, and it never repeats.
+
+| Material | Roughness | Metal | Looks like |
+|---|---|---|---|
+| `Plastic` | 0.45 | no | Smooth plastic with a soft highlight (the default) |
+| `Metal` | 0.30 | yes | Brushed metal that mirrors the sky. Its color is the color of the metal. |
+| `Wood` | 0.65 | no | Wood grain along the part |
+| `Stone` | 0.85 | no | Rough stone with darker spots |
+| `Concrete` | 0.90 | no | Concrete with small pores |
+| `Brick` | 0.85 | no | Bricks with mortar lines, about 25 × 8 cm each |
+| `Glass` | 0.05 | no | Clear and shiny. Use `Transparency` to set how see-through it is. |
+| `Fabric` | 0.95 | no | Woven cloth, no highlight |
+| `Neon` | 0.50 | no | Glows brightly and makes a halo with Bloom |
+| `Ice` | 0.12 | no | Shiny, pale and slightly cracked |
+| `Grass` | 0.95 | no | Grass color variation and small blades |
+| `Sand` | 0.90 | no | Fine sand grains and gentle ripples |
+
+Choosing a material also sets **Roughness** and **Metalness** to its values. You can change them afterwards:
+
+- **Roughness**: 0 is a perfect mirror, 1 is completely matte.
+- **Metalness**: 0 is non-metal (plastic, wood, stone), 1 is metal. Values in between are rarely useful.
+
+A gold coin is `Metal` with a yellow color and Roughness 0.2. Chrome is `Metal` with a light grey color and Roughness 0.05.
+
+### Normal maps
+
+**Normal Map** takes an image from the `assets` folder that makes a flat surface look bumpy. Normal maps from texture websites and Blender work directly (the usual blue-purple images, OpenGL style). The normal map uses the same mapping and Tiling as the Texture.
+
+### In the editor
+
+In Properties, the APPEARANCE section has MATERIAL, ROUGHNESS, METALNESS and NORMAL MAP. MATERIAL changes every selected object at once.
+
+### In scripts
+
+```slc
+local coin = new("Part")
+coin.Shape = "Cylinder"
+coin.Material = "Metal"
+coin.Color = Color(1, 0.8, 0.3)
+coin.Roughness = 0.2
+
+local wall = workspace:Find("Wall")
+if wall then
+    wall.Material = "Brick"
+end
+```
+
+## The camera picture
+
+The **Lighting** service has a CAMERA PICTURE section. It works like the settings of a real camera.
+
+| Property | Panel | Default (Day) | Description |
+|---|---|---|---|
+| `Exposure` | EXPOSURE | 1 | Overall brightness. Raise it at night, lower it on a snowy day. |
+| `Bloom` | BLOOM | 0.6 | Glow around bright things: the sun, neon, lamps, shiny highlights. 0 = off. |
+| `SoftCorners` | SOFT CORNERS | 0.8 | Soft shadow in corners and where objects touch (ambient occlusion). 0 = off. |
+| `Reflections` | REFLECTIONS | on | Shiny floors and metal reflect the scene around them, not just the sky |
+| `Contrast` | CONTRAST | 1.05 | 1 = unchanged |
+| `Saturation` | SATURATION | 1.05 | 0 = black and white, 1 = unchanged, 2 = very colorful |
+| `Warmth` | WARMTH | 0 | Below 0 is colder (bluer), above 0 is warmer (more orange) |
+| `Vignette` | VIGNETTE | 0.25 | Darker edges of the picture. 0 = off. |
+
+The presets set these too: Sunset is warm and has more bloom, Night is cold and brighter, Fog is softer and less colorful.
+
+```slc
+-- a scary moment: cold, dark edges, less color
+game.Lighting.Warmth = -0.4
+game.Lighting.Vignette = 0.6
+game.Lighting.Saturation = 0.6
+```
+
+The camera picture is saved in the scene file as `lighting picture`.
+
+Edges are smoothed (anti-aliasing) and the result is tone mapped like film, so very bright light doesn't turn into flat white.
+
+## Graphics quality
+
+**SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Reflections or anti-aliasing. Turn it off on a slow or very old graphics card.
+
+## Tips for good-looking scenes
+
+- Give every object a material. Even plain Plastic looks better next to Wood and Concrete than everything in one material.
+- Metal needs something to reflect. Metal looks best with a sky and other objects around it.
+- Use `Neon` for signs and lamps and keep Bloom around 0.6–1.
+- For night scenes, raise Exposure a little and add Lights rather than raising Ambient.
+- Small changes go a long way. Contrast and Saturation between 0.9 and 1.2 are usually enough.
+)SLCDOC";
+        list.push_back({"graphics", t});
+    }
+    {
+        std::string t;
         t += R"SLCDOC(# GUI: frames, labels, buttons, text boxes and images
 
 The **GUI** service in the Explorer holds 2D elements that are drawn on top of the game: a score, a health bar, a main menu, a "You win!" screen, a picture.
@@ -1876,6 +1976,10 @@ The basic building block: a solid shape.
 | `Visible` | VISIBLE | `visible` | bool | true | Drawn in play mode. An invisible solid part is an invisible wall. In the editor it shows as a ghost. |
 | `Glow` | GLOW | `glow` | bool | false | Ignores lighting and appears self-lit. Doesn't light other objects (use a Light for that). |
 | `Checker` | CHECKER | `checker` | bool | false | Adds a one-meter checker pattern, handy for floors |
+| `Material` | MATERIAL | `material` (1st value) | enum | `Plastic` | Surface type: Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass, Sand. See [Graphics](graphics.md#materials). |
+| `Roughness` | ROUGHNESS | `material` (2nd value) | number | 0.45 | 0 = mirror, 1 = matte |
+| `Metalness` | METALNESS | `material` (3rd value) | number | 0 | 0 = non-metal, 1 = metal |
+| `NormalMap` | NORMAL MAP | `normalmap` | asset path | none | Image that makes the surface look bumpy. See [Graphics](graphics.md#normal-maps). |
 | `CastsShadow` | CASTS SHADOW | `shadow` | bool | true | Casts a sun shadow |
 | `Behavior` | BEHAVIOR | `behavior` | enum | `None` | What it does in play mode. See [Gameplay](gameplay.md#behaviors). |
 | `Frozen` | FROZEN | `frozen` | bool | true | Stays in place. Unfrozen parts fall, slide and can be pushed in the game. See [Physics](physics.md). |
@@ -1969,7 +2073,7 @@ Properties also shows the number of lines, whether the code has a syntax error, 
 
 ## Lighting (service)
 
-In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY AND FOG and SHADOWS.
+In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY AND FOG, SHADOWS and CAMERA PICTURE.
 
 | Property | Panel | File key | Default (Day) | Description |
 |---|---|---|---|---|
@@ -1986,8 +2090,16 @@ In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY
 | `Shadows` | SHADOWS | `lighting shadows` (1st value) | on | Sun shadows |
 | `ShadowDarkness` | DARKNESS | `lighting shadows` (2nd value) | 0.85 | 0 = invisible shadows, 1 = no sunlight at all in shadow |
 | `SunDisc` | SUN DISC | `lighting sunDisc` | on | Draws the sun in the sky |
+| `Exposure` | EXPOSURE | `lighting picture` (1st value) | 1 | Overall brightness |
+| `Bloom` | BLOOM | `lighting picture` (2nd) | 0.6 | Glow around bright things |
+| `SoftCorners` | SOFT CORNERS | `lighting picture` (3rd) | 0.8 | Soft shadows in corners |
+| `Reflections` | REFLECTIONS | `lighting picture` (4th) | on | Screen-space reflections |
+| `Contrast` | CONTRAST | `lighting picture` (5th) | 1.05 | |
+| `Saturation` | SATURATION | `lighting picture` (6th) | 1.05 | |
+| `Warmth` | WARMTH | `lighting picture` (7th) | 0 | Color temperature, −1 to 1 |
+| `Vignette` | VIGNETTE | `lighting picture` (8th) | 0.25 | Darker picture edges |
 
-See [Lighting and shadows](lighting.md) for the presets.
+See [Lighting and shadows](lighting.md) for the presets and [Graphics](graphics.md#the-camera-picture) for the camera picture.
 
 ## GameStorage (service)
 
@@ -2659,6 +2771,10 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Visible` | boolean | |
 | `Glow` | boolean | |
 | `Checker` | boolean | |
+| `Material` | string | `"Plastic"`, `"Metal"`, `"Wood"`, `"Stone"`, `"Concrete"`, `"Brick"`, `"Glass"`, `"Fabric"`, `"Neon"`, `"Ice"`, `"Grass"`, `"Sand"`. Also sets Roughness and Metalness. |
+| `Roughness` | number | 0 = mirror, 1 = matte |
+| `Metalness` | number | 0 = non-metal, 1 = metal |
+| `NormalMap` | string | Asset path of a normal map image, `""` = none |
 | `CastsShadow` | boolean | |
 | `Behavior` | text | `"None"`, `"Spin"`, `"Bob"`, `"Collectible"`, `"Lava"`, `"Goal"` |
 | `Shape` | text | Part only: `"Cube"`, `"Sphere"`, `"Cylinder"`, `"Pyramid"`, `"Ramp"` |
@@ -2740,7 +2856,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 
 ### Lighting
 
-`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`.
+`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`, and the camera picture: `Exposure`, `Bloom`, `SoftCorners`, `Reflections`, `Contrast`, `Saturation`, `Warmth`, `Vignette` (see [Graphics](graphics.md#the-camera-picture)).
 
 ```slc
 game.Lighting.Preset = "Night"
@@ -2920,7 +3036,8 @@ Common messages:
 - `continue`, `+=`, `-=`, `*=`, `/=` exist.
 - Not equal is `!=` (`~=` works too).
 - `list:push(v)` adds to a list.
-- Vectors and colors are made with `Vector(x, y, z)`, `Color(r, g, b)` and `rgb(r, g, b)`; objects with `new("Part")`.
+)SLCDOC";
+        t += R"SLCDOC(- Vectors and colors are made with `Vector(x, y, z)`, `Color(r, g, b)` and `rgb(r, g, b)`; objects with `new("Part")`.
 )SLCDOC";
         list.push_back({"scripting", t});
     }
@@ -2989,6 +3106,12 @@ Under the themes:
 |---|---|
 | **START TESTS IN FULLSCREEN** | Every TEST switches to fullscreen and back to the window when it ends. `F11` switches any time. |
 | **SHOW TEST HINTS** | The key hints at the bottom of a test (ESC = EDITOR...). They show for the first seconds anyway; off = only while `Tab` is held. |
+
+## Graphics
+
+| Setting | |
+|---|---|
+| **HIGH QUALITY (BLOOM, REFLECTIONS, SOFT CORNERS)** | The camera effects from [Graphics](graphics.md). Off = faster on slow graphics cards; materials still work. |
 
 ## Where settings are saved
 

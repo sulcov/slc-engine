@@ -2,7 +2,7 @@
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.14.1**.
+This documentation describes **version 0.15.0**.
 
 ## Contents
 
@@ -16,6 +16,7 @@ This documentation describes **version 0.14.1**.
 | [Explorer and the scene tree](explorer.md) | Services, parents and children, Models, Folders, GameStorage |
 | [Object reference](objects.md) | Every class and every property: Part, MeshPart, Light, Model, Folder, Workspace, Lighting, GameStorage |
 | [Lighting and shadows](lighting.md) | Sun, sky, fog, shadows and point lights |
+| [Graphics](graphics.md) | Materials, roughness, metal, normal maps, bloom, reflections and the camera picture |
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
 | [Testing: Test, Test here, rewind, live code](testing.md) | Testing your game, going back in time, changing scripts while it runs, keeping what a test changed |
 | [Animation](animation.md) | The animator, keys and easing, importing Blender animations (.glb), playing them from scripts |

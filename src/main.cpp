@@ -281,6 +281,90 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
 
     std::remove("test_scene.slc");
     ed.fileName = "test_scene";
+
+    // ---------------- graphics: materials, post-processing (screenshots to look at)
+    {
+        std::printf("graphics\n");
+        Renderer::highQuality = true;
+        Scene& sc = ed.scene;
+        sc.makeBaseplate();
+        for (Entity& e : sc.entities) if (e.name == "Baseplate" || e.name == "Ground") { applyMaterial(e, 10); e.color = {0.42f, 0.62f, 0.32f}; e.checker = 0; }
+        auto part = [&](Shape sh, vec3 pos, vec3 size, vec3 col, int mat) -> Entity& {
+            Entity& e = sc.add(Kind::Part, sh);
+            e.pos = pos; e.scale = size; e.color = col;
+            applyMaterial(e, mat);
+            return e;
+        };
+        part(Shape::Cube, {0, 2.5f, -9}, {14, 5, 0.6f}, {0.62f, 0.30f, 0.22f}, 5);              // brick wall
+        part(Shape::Cube, {0, 0.05f, -4}, {14, 0.1f, 8}, {0.55f, 0.55f, 0.55f}, 4);            // concrete floor
+        const char* names[12] = {};
+        (void)names;
+        vec3 cols[12] = {{0.9f, 0.2f, 0.2f}, {0.75f, 0.75f, 0.78f}, {0.55f, 0.36f, 0.2f}, {0.5f, 0.5f, 0.48f},
+                         {0.6f, 0.6f, 0.6f}, {0.65f, 0.3f, 0.2f}, {0.85f, 0.95f, 1.0f}, {0.2f, 0.3f, 0.7f},
+                         {1.0f, 0.2f, 0.8f}, {0.7f, 0.85f, 1.0f}, {0.3f, 0.6f, 0.25f}, {0.85f, 0.75f, 0.5f}};
+        for (int i = 0; i < 12; ++i) {
+            float x = -5.5f + (i % 6) * 2.2f, z = i < 6 ? -6.0f : -3.2f;
+            Shape sh = i % 3 == 1 ? Shape::Sphere : Shape::Cube;
+            part(sh, {x, 0.85f, z}, {1.4f, 1.4f, 1.4f}, cols[i], i);
+        }
+        part(Shape::Sphere, {-7.5f, 1.2f, -1.5f}, {2, 2, 2}, {1.0f, 0.78f, 0.35f}, 1).roughness = 0.12f;   // gold
+        part(Shape::Sphere, {7.5f, 1.2f, -1.5f}, {2, 2, 2}, {0.95f, 0.95f, 0.97f}, 1).roughness = 0.03f;   // chrome
+        part(Shape::Cube, {0, 3.6f, -8.5f}, {6, 0.25f, 0.25f}, {0.2f, 0.9f, 1.0f}, 8);                      // neon sign
+        Entity& lamp = sc.add(Kind::Light, Shape::Cube);
+        lamp.pos = {3, 2.5f, -2};
+        lamp.color = {1.0f, 0.75f, 0.45f};
+        lamp.brightness = 2.5f;
+        lamp.range = 9;
+        Entity& cs = sc.add(Kind::Script, Shape::Cube);
+        cs.source = "Camera.Mode = \"Fixed\"\nCamera.Position = Vector(0, 3.2, 6.5)\nCamera:LookAt(Vector(0, 1.2, -5))\nCamera.FieldOfView = 62\n";
+        ed.markSaved();
+        auto shoot = [&](const char* name, int preset) {
+            applyPreset(sc.lighting, preset);
+            t.key(plat::KEY_F5);
+            t.frame(4);
+            t.shot(name);
+            t.key(plat::KEY_ESC);
+            t.frame(2);
+        };
+        shoot("g1_day", 0);
+        shoot("g2_sunset", 1);
+        shoot("g3_night", 2);
+        Renderer::highQuality = false;
+        shoot("g4_day_low", 0);
+        Renderer::highQuality = true;
+        sc.makeDefault();
+        ed.markSaved();
+        t.key(plat::KEY_F5);
+        t.frame(6);
+        t.shot("g5_demo_play");
+        t.key(plat::KEY_ESC);
+        t.frame(3);
+        t.shot("g6_demo_editor");
+        Renderer::highQuality = false;
+        {
+            // materials and picture settings are saved, and scripts can use them
+            Scene c;
+            c.deserialize(sc.serialize());
+            int wood = 0, chrome = 0;
+            for (const Entity& e : c.entities) {
+                if (e.material == 2) wood = e.id;
+                if (e.material == 1 && e.roughness < 0.2f) chrome = e.id;
+            }
+            t.check(wood && chrome && std::fabs(c.find(chrome)->metalness - 1) < 0.001f, "materials, roughness and metalness are saved");
+            t.check(std::fabs(c.lighting.exposure - sc.lighting.exposure) < 0.001f && c.lighting.reflections == sc.lighting.reflections,
+                    "the picture settings are saved");
+            std::vector<std::string> outp, errs;
+            bool ok = ed.runCommand("local p = new(\"Part\")\np.Material = \"Brick\"\nprint(p.Material .. \" \" .. p.Roughness)\n"
+                                    "game.Lighting.Bloom = 1.5\ngame.Lighting.Warmth = 0.3\nprint(game.Lighting.Bloom)", &outp, &errs);
+            bool printed = false;
+            for (const std::string& o : outp) if (o.find("Brick 0.85") != std::string::npos) printed = true;
+            t.check(ok && printed && std::fabs(sc.lighting.bloom - 1.5f) < 0.001f && std::fabs(sc.lighting.temperature - 0.3f) < 0.001f,
+                    "scripts set Material, Bloom and Warmth");
+        }
+        if (std::getenv("SLC_GFX_ONLY")) return 0;
+        sc.makeDefault();
+        ed.markSaved();
+    }
     ed.loadOrDefault();
     t.check(ed.scene.entities.size() == 14, "demo scene has 14 objects");
     t.frame(3);
@@ -1906,6 +1990,7 @@ int main(int argc, char** argv) {
 
     if (test) theme::setSettingsFile((std::filesystem::u8path(testDir) / "settings.json").u8string());
     theme::load();   // the user's colors
+    Renderer::highQuality = theme::graphicsHigh() && !test;   // the automatic test checks the graphics in one place
     Editor editor;
     if (!editor.init()) return 1;
     App app(editor);

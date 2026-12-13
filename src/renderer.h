@@ -59,6 +59,17 @@ struct Light {
     bool  shadows = true;
     float shadowStrength = 0.85f;           // 0 = no darkening, 1 = full shadow
     std::vector<PointLight> points;        // the closest MAX_POINT_LIGHTS are used
+    // the camera's picture (post-processing)
+    bool  post = true;                     // false: drawn straight to the window (faster, simpler)
+    float exposure = 1.0f;
+    float bloom = 0.6f;                    // glow around bright things
+    float ao = 0.8f;                       // ambient occlusion: dark corners and contact shadows
+    bool  reflections = true;              // screen-space reflections on smooth surfaces
+    float contrast = 1.05f;
+    float saturation = 1.05f;
+    float temperature = 0.0f;              // + warm, - cold
+    float vignette = 0.25f;                // darker edges
+    bool  antiAliasing = true;
 };
 
 struct DrawParams {
@@ -70,6 +81,11 @@ struct DrawParams {
     int   texMode = 0;      // 0 none, 1 mesh UVs, 2 box mapping (tiles per meter)
     float texScale = 1.0f;  // box mapping: tiles per meter
     vec3  objScale{1, 1, 1};
+    float roughness = 0.5f;  // 0 mirror-smooth, 1 matte
+    float metalness = 0.0f;  // 1 = metal
+    int   material = 0;      // the pattern: see Material in scene.h
+    GLuint normalTex = 0;    // normal map (0 = none), mapped like tex
+    float glowPower = 1.0f;  // how bright glowing things are (above 1 = bloom)
 };
 
 struct LineVert {
@@ -115,6 +131,11 @@ public:
     const Camera& camera() const { return cam; }
     void setDepthTest(bool on);
     const mat4& viewProjection() const { return viewProj; }
+    // post-processing: begin3D draws into an HDR buffer when the Light asks for it; endScene turns it
+    // into the final picture in the window (what is drawn after it goes straight to the window)
+    void endScene();
+    bool postAvailable() const { return postReady; }
+    static bool highQuality;   // false: no post-processing at all (settings: GRAPHICS LOW, and the automatic tests)
 
     // 2D overlay over the whole window, pixel coordinates
     void begin2D(int winW, int winH);
@@ -156,6 +177,22 @@ private:
     float xf[6] = {1, 0, 0, 1, 0, 0};
     GLuint fontTex[8] = {};
     GLint uLineVP = -1;
+    GLint uRoughness = -1, uMetalness = -1, uMaterial = -1, uNormalTex = -1, uHasNormal = -1, uGlowPower = -1;
+    GLint uMeshSkyTop = -1, uMeshSkyHorizon = -1, uDirect = -1, uExposure = -1, uSkyDirect = -1, uParticleDirect = -1, uParticleBoost = -1;
+
+    // post-processing
+    static constexpr int BLOOM_LEVELS = 5;
+    bool   postReady = false, postActive = false;
+    int    postW = 0, postH = 0, vpX = 0, vpY = 0;
+    GLuint hdrFbo = 0, hdrColor = 0, hdrNormal = 0, hdrDepth = 0;
+    GLuint aoFbo = 0, aoTex = 0, aoBlurFbo = 0, aoBlurTex = 0, ldrFbo = 0, ldrTex = 0;
+    GLuint bloomFbo[BLOOM_LEVELS] = {}, bloomTex[BLOOM_LEVELS] = {};
+    int    bloomW[BLOOM_LEVELS] = {}, bloomH[BLOOM_LEVELS] = {};
+    GLuint ssaoProg = 0, blurProg = 0, bloomPreProg = 0, downProg = 0, upProg = 0, compositeProg = 0, fxaaProg = 0;
+    mat4   proj = mat4::identity(), view = mat4::identity();
+    bool initPost();
+    bool ensurePostTargets(int w, int h);
+    void freePostTargets();
 
     mat4   viewProj = mat4::identity();
     Camera cam;

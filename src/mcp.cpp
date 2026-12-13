@@ -353,18 +353,18 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
         if (id == WORKSPACE) return {"Gravity"};
         if (id == LIGHTING)
             return {"Preset", "SunHeight", "SunAngle", "SunPower", "SunColor", "Ambient", "SkyTop", "SkyHorizon",
-                    "FogColor", "FogDensity", "Shadows", "ShadowDarkness", "SunDisc"};
+                    "FogColor", "FogDensity", "Shadows", "ShadowDarkness", "SunDisc", "Exposure", "Bloom", "SoftCorners", "Reflections", "Contrast", "Saturation", "Warmth", "Vignette"};
         return {};
     }
     std::vector<std::string> p = {"Name", "ClassName", "Parent"};
     auto add = [&](std::initializer_list<const char*> l) { for (const char* n : l) p.push_back(n); };
     switch (e->kind) {
         case Kind::Part:
-            add({"Shape", "Position", "Rotation", "Size", "Color", "Texture", "Tiling", "Solid", "Visible", "Glow",
+            add({"Shape", "Position", "Rotation", "Size", "Color", "Material", "Roughness", "Metalness", "NormalMap", "Texture", "Tiling", "Solid", "Visible", "Glow",
                  "Checker", "CastsShadow", "Behavior", "Frozen"});
             break;
         case Kind::MeshPart:
-            add({"Mesh", "Position", "Rotation", "Size", "Color", "Texture", "Solid", "Visible", "Glow", "CastsShadow",
+            add({"Mesh", "Position", "Rotation", "Size", "Color", "Material", "Roughness", "Metalness", "NormalMap", "Texture", "Solid", "Visible", "Glow", "CastsShadow",
                  "Behavior", "Frozen"});
             break;
         case Kind::Light: add({"Position", "Color", "Brightness", "Range", "Enabled"}); break;
