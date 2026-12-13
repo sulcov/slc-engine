@@ -484,7 +484,7 @@ void Editor::captureThumbnail(const Light& light) {
 void Editor::layout() {
     ui.s = winH >= 1300 ? 3.0f : 2.0f;
     float s = ui.s;
-    topH = 16 * s;
+    topH = 27 * s;
     statusH = 11 * s;
     // keep every panel and the viewport usable at any window size
     leftUnits = clampf(leftUnits, 60, 200);
@@ -642,6 +642,11 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         }
     }
 
+    // Esc with the color picker open only closes the picker
+    if (ui.colorPickerOpen() && in.pressed[plat::KEY_ESC] && !ui.wantsKeyboard()) {
+        ui.closeColorPicker();
+        in.pressed[plat::KEY_ESC] = false;
+    }
     bool modal = askExit != Exit::None || showSettings || showJoin || showBuild;
     if (!playing && !modal) handleSplitters(in);
     else plat::setCursor(plat::CURSOR_ARROW);
@@ -655,7 +660,15 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     layoutGui();
     if (playing && rewinding) rewindUpdate(in, dt);
     else if (playing) playUpdate(in, dt);
-    else if (!modal) editorUpdate(in, dt);
+    else if (!modal) {
+        // the INSERT window and the color picker are on top: the view under them doesn't get the mouse
+        if (overPicker(in.mouseX, in.mouseY) || ui.overColorPicker(in.mouseX, in.mouseY)) {
+            plat::Input under = in;
+            for (int b = 0; b < plat::MOUSE_COUNT; ++b) under.mousePressed[b] = under.mouseReleased[b] = false;
+            under.wheel = 0;
+            editorUpdate(under, dt);
+        } else editorUpdate(in, dt);
+    }
     if (!playing && animEdit) animatorUpdate(dt);
     if (!playing && (showJoin || mpJoining)) {
         mpBrowser.update(dt);
@@ -1645,7 +1658,7 @@ void Editor::drawUI(const plat::Input& in) {
     }
     const char* modeName = gizmo == GizmoMode::Move ? "MOVE" : (gizmo == GizmoMode::Rotate ? "ROTATE" : "SCALE");
     char buf[96];
-    std::snprintf(buf, sizeof(buf), "TOOL: %s%s", modeName, snap ? "  |  SNAP ON" : "");
+    std::snprintf(buf, sizeof(buf), "Tool: %s%s", UI::nice(modeName).c_str(), snap ? "  |  Snap on" : "");
     ui.rect(vx + 6 * s, vy + 6 * s, ui.textW(buf) + 8 * s, 11 * s, theme::bgDark, 0.6f);
     ui.label(vx + 10 * s, vy + 8 * s, buf, theme::text);
     if (claude.connected || claudeWasOn) {
@@ -1689,87 +1702,235 @@ void Editor::drawSettings() {
     if (close) showSettings = false;
 }
 
+// ---------------------------------------------------------------- the top bar
+
+namespace {
+// pixel icons for the top bar ('#' = a pixel), drawn with plain rectangles so they stay sharp at any scale
+const char* ICON_FILE[] = {
+    "######...", "#....##..", "#....#.#.", "#....####", "#.......#", "#.###...#", "#.......#", "#.####..#", "#.......#", "#.###...#", "#########"};
+const char* ICON_INSERT[] = {
+    "....#....", "....#....", "....#....", "....#....", "#########", "....#....", "....#....", "....#....", "....#...."};
+const char* ICON_IMPORT[] = {
+    "....#....", "....#....", "....#....", "..#.#.#..", "...###...", "....#....", ".........", "#.......#", "#.......#", "#########"};
+const char* ICON_MOVE[] = {
+    ".....#.....", "....###....", "...#.#.#...", ".....#.....", ".#...#...#.", "###########", ".#...#...#.", ".....#.....", "...#.#.#...", "....###....", ".....#....."};
+const char* ICON_ROTATE[] = {
+    "...#####.#.", "..#.....##.", ".#.....###.", "#..........", "#..........", "#..........", "#.........#", ".#.......#.", "..#.....#..", "...#####..."};
+const char* ICON_SCALE[] = {
+    ".....######", ".........##", "........#.#", ".......#..#", "######.#...", "#....##....", "#...#.#....", "#..#..#....", "#.....#....", "#.....#....", "#######...."};
+const char* ICON_SNAP[] = {
+    "###...###", "###...###", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#.#...#.#", "#..#.#..#", ".#.....#.", "..#####.."};
+const char* ICON_GROUP[] = {
+    "##.##.##.##", "#.........#", "...........", "#.###......", "#.###.....#", "..###.###..", "#.....###.#", "#.....###.#", "...........", "#.........#", "##.##.##.##"};
+const char* ICON_FREEZE[] = {
+    "...########", "..#.....###", ".#.....#.##", "########..#", "#.##...#..#", "#.#....#..#", "#......#..#", "#......#.#.", "#......##..", "########..."};
+const char* ICON_UNDO[] = {
+    "...#.......", "..##.......", ".########..", "..##.....#.", "...#......#", "..........#", "..........#", ".........#.", "....#####.."};
+const char* ICON_BUILD[] = {
+    "...#####...", "..#.....#..", ".#########.", ".#.......#.", ".#..###..#.", ".#.......#.", ".#.......#.", ".#########."};
+const char* ICON_TEST[] = {
+    "#......", "###....", "#####..", "#######", "#####..", "###....", "#......"};
+
+void drawIcon(UI& ui, const char* const* rows, int n, float cx, float cy, float cell, const vec3& c, bool mirror = false) {
+    int w = 0;
+    for (int i = 0; i < n; ++i) w = std::max(w, (int)std::strlen(rows[i]));
+    float x0 = std::floor(cx - w * cell * 0.5f), y0 = std::floor(cy - n * cell * 0.5f);
+    for (int j = 0; j < n; ++j) {
+        int len = (int)std::strlen(rows[j]);
+        // runs of '#' as one rectangle each
+        for (int i = 0; i < len;) {
+            if (rows[j][i] != '#') { ++i; continue; }
+            int k = i;
+            while (k < len && rows[j][k] == '#') ++k;
+            float a = mirror ? (w - k) : i;
+            ui.rect(x0 + a * cell, y0 + j * cell, (k - i) * cell, cell, c);
+            i = k;
+        }
+    }
+}
+#define ICON(name) name, (int)(sizeof(name) / sizeof(name[0]))
+}  // namespace
+
+void Editor::freezeSelected() {
+    // everything selected, and everything inside selected groups
+    std::vector<Entity*> parts;
+    for (Entity& e : scene.entities) {
+        if (!e.live && scene.rootService(e.id) != GAMESTORAGE) continue;
+        if (!e.isGeometry()) continue;
+        bool in = false;
+        for (int id = e.id; id > 0 && !in; ) {
+            if (isSelected(id)) in = true;
+            const Entity* q = scene.find(id);
+            id = q ? q->parent : 0;
+        }
+        if (in) parts.push_back(&e);
+    }
+    if (parts.empty()) { status("SELECT PARTS TO FREEZE"); return; }
+    bool all = true;
+    for (Entity* e : parts) all = all && e->frozen;
+    for (Entity* e : parts) e->frozen = !all;
+    status(std::string(all ? "UNFROZE " : "FROZE ") + std::to_string(parts.size()) + (parts.size() == 1 ? " PART" : " PARTS"));
+}
+
+bool Editor::selectionFrozen() const {
+    bool any = false;
+    for (int id : selection) {
+        const Entity* e = scene.find(id);
+        if (!e || !e->isGeometry()) continue;
+        if (!e->frozen) return false;
+        any = true;
+    }
+    return any;
+}
+
+void Editor::openDropdown(int target, const std::vector<std::string>& items, float x, float y) {
+    float s = ui.s;
+    menu.items = items;
+    menu.target = target;
+    float w = 0, h = 2 * s;
+    for (const std::string& it : items) {
+        w = std::fmax(w, it == "@NAME" ? 110 * s : ui.textW(it.c_str()));
+        h += it == "-" ? 5 * s : ui.rowH() + (it == "@NAME" ? 4 * s : 0);
+    }
+    menu.w = w + 16 * s;
+    menu.h = h + 2 * s;
+    menu.x = std::fmax(2.0f, std::fmin(x, winW - menu.w - 2));
+    menu.y = y;
+    menu.open = true;
+    picker.open = picker.standalone = false;
+}
+
 void Editor::drawTopBar() {
     float s = ui.s;
     ui.rect(0, 0, (float)winW, topH, theme::bgDark);
     ui.rect(0, topH - s * 0.5f, (float)winW, s * 0.5f, theme::header);
     float y = 2 * s, h = topH - 4 * s;
     float x = 6 * s;
+    // labels under the icons when there is room; icons only on small windows
+    bool labels = winW >= 640 * s;
+    float cell = s;                       // one icon pixel
     ui.label(x, (topH - ui.textH()) * 0.5f, "SLC", theme::accent);
     x += ui.textW("SLC") + 3 * s;
-    ui.label(x, (topH - ui.textH()) * 0.5f, "ENGINE", theme::text);
-    x += ui.textW("ENGINE") + 10 * s;
+    ui.label(x, (topH - ui.textH()) * 0.5f, "Engine", theme::text);
+    x += ui.textW("Engine") + 10 * s;
 
-    auto btn = [&](const char* id, const char* t, bool hl = false, const vec3* c = nullptr) {
-        float w = ui.textW(t) + 10 * s;
-        bool r = ui.button(id, x, y, w, h, t, hl, c);
+    // a big button: an icon with its name under it
+    const vec3* iconTint = nullptr;   // a color for the next icon
+    auto big = [&](const char* id, const char* const* icon, int n, const char* label, bool on, const vec3* col = nullptr,
+                   bool mirror = false) {
+        float w = labels ? std::fmax(ui.textW(label) + 10 * s, 24 * s) : 18 * s;
+        const vec3 off = theme::bgDark;
+        bool r = ui.button(id, x, y, w, h, "", on, col ? col : (on ? nullptr : &off));
+        vec3 bg = col ? *col : (on ? theme::accent : theme::bgDark);
+        vec3 fg = (col || on) ? theme::textOn(bg) : theme::text;
+        float iy = labels ? y + 8 * s : y + h * 0.5f;
+        drawIcon(ui, icon, n, x + w * 0.5f, iy, cell, iconTint && !(col || on) ? *iconTint : fg, mirror);
+        iconTint = nullptr;
+        if (labels) ui.label(x + (w - ui.textW(label)) * 0.5f, y + h - ui.textH() - 3 * s, label, fg);
+        x += w;
+        return r;
+    };
+    // the small arrow next to a big button: its dropdown
+    auto arrow = [&](const char* id, bool open) {
+        float w = 7 * s;
+        const vec3 off = theme::bgDark;
+        bool r = ui.button(id, x, y, w, h, "", open, open ? nullptr : &off);
+        vec3 fg = open ? theme::textOn(theme::accent) : theme::dim;
+        float ax = x + 2 * s, ay = y + h * 0.5f - s;
+        ui.rect(ax, ay, 3 * s, s * 0.75f, fg);
+        ui.rect(ax + s * 0.5f, ay + s * 0.75f, 2 * s, s * 0.75f, fg);
+        ui.rect(ax + s, ay + 1.5f * s, s, s * 0.75f, fg);
         x += w + 2 * s;
         return r;
     };
-    if (hasProject && btn("home", "< HOME")) requestExit(Exit::Home);
-    if (btn("new", "NEW")) {
-        scene.makeDefault();
-        selection.clear();
-        status("NEW SCENE (CTRL+Z TO UNDO)");
-    }
-    if (btn("save", "SAVE")) saveScene();
-    if (btn("load", "OPEN")) loadScene();
-    ui.label(x + 2 * s, (topH - ui.textH()) * 0.5f, "FILE:", theme::dim);
-    x += ui.textW("FILE:") + 6 * s;
-    ui.textField("file", x, y, 56 * s, h, fileName);
-    x += 56 * s + 2 * s;
-    ui.label(x, (topH - ui.textH()) * 0.5f, ".SLC", theme::dim);
-    x += ui.textW(".SLC") + 8 * s;
+    auto gap = [&]() {
+        x += 3 * s;
+        ui.rect(x, y + 3 * s, s * 0.5f, h - 6 * s, theme::header);
+        x += 4 * s;
+    };
+
+    // File: new, open, save, the scene's name, settings, build, back to the projects
     {
-        // + INSERT: the INSERT window under the button, for the selected object
-        float bw = ui.textW("+ INSERT") + 8 * s;
-        if (ui.button("insert", x, y, bw, h, "+ INSERT", picker.open && picker.standalone, &theme::accent)) {
+        float fx = x;
+        bool open = menu.open && menu.target == -98;
+        if (big("filemenu", ICON(ICON_FILE), "File", open) && !open) {
+            std::vector<std::string> items = {"NEW SCENE", "OPEN SCENE", "SAVE SCENE      CTRL+S", "@NAME", "-", "SETTINGS"};
+            if (hasProject) { items.push_back("BUILD GAME"); items.push_back("-"); items.push_back("BACK TO PROJECTS"); }
+            openDropdown(-98, items, fx, y + h + s);
+        } else if (open && ui.in->mousePressed[plat::MOUSE_LEFT] && ui.mouseIn(fx, y, x - fx, h)) menu.open = false;
+        x += 2 * s;
+    }
+    gap();
+    {
+        // + Insert: the INSERT window under the button, for the selected object
+        float ix = x;
+        if (big("insert", ICON(ICON_INSERT), "Insert", picker.open && picker.standalone)) {
             if (picker.open && picker.standalone) picker.open = picker.standalone = false;
             else {
                 menu.open = false;
-                openPicker(x, y + h + s, true);
+                openPicker(ix, y + h + s, true);
             }
         }
-        x += bw + 2 * s;
+        x += 2 * s;
     }
-    if (btn("import", "IMPORT")) {
+    if (big("import", ICON(ICON_IMPORT), "Import", false)) {
         std::vector<std::string> files;
         if (plat::openFileDialog(files)) importFiles(files);
         else status("NO FILE CHOSEN");
     }
-    x += 6 * s;
-
-    bool wide = winW >= 1700 * s / 2;  // shorter labels on smaller screens
-    if (btn("gm", wide ? "MOVE W" : "MOVE", gizmo == GizmoMode::Move)) gizmo = GizmoMode::Move;
-    if (btn("gr", wide ? "ROTATE E" : "ROTATE", gizmo == GizmoMode::Rotate)) gizmo = GizmoMode::Rotate;
-    if (btn("gs", wide ? "SCALE R" : "SCALE", gizmo == GizmoMode::Scale)) gizmo = GizmoMode::Scale;
-    x += 4 * s;
-    if (btn("snap", "SNAP", snap)) snap = !snap;
-    x += 4 * s;
-    if (btn("undo", "<-")) undo();
-    if (btn("redo", "->")) redo();
-    x += 4 * s;
-    if (btn("settings", wide ? "SETTINGS" : "SET")) { showSettings = true; settingsScroll = 0; }
-    if (hasProject && btn("build", "BUILD")) openBuild();
-
-    // TEST with a menu arrow (TEST HERE), above the properties; the AI light on the right
-    const char* pt = rightW >= 150 * s ? "> TEST  F5" : "> TEST";
-    float pw = ui.textW(pt) + 14 * s, aw = 11 * s;
-    float badge = 9 * s + ui.textW("AI") + 8 * s;
-    float px = winW - rightW + 4 * s;
-    if (px < x) px = x;
-    if (ui.button("play", px, y, pw, h, pt, false, &theme::play)) startPlay();
-    static const vec3 arrowCol{0.22f, 0.58f, 0.32f};
-    if (ui.button("playmenu", px + pw + s * 0.5f, y, aw, h, "v", menu.open && menu.target == -99, &arrowCol)) {
-        menu.items = {"TEST       F5", "TEST HERE  F6", "-", "HOST GAME", "JOIN GAME"};
-        menu.target = -99;
-        menu.w = ui.textW("TEST HERE  F6") + 16 * s;
-        menu.h = 2 * s + 4 * ui.rowH() + 5 * s + 2 * s;
-        menu.x = std::fmin(px, winW - menu.w - 2);
-        menu.y = y + h + s;
-        menu.open = true;
+    gap();
+    if (big("gm", ICON(ICON_MOVE), "Move", gizmo == GizmoMode::Move)) gizmo = GizmoMode::Move;
+    x += s;
+    if (big("gr", ICON(ICON_ROTATE), "Rotate", gizmo == GizmoMode::Rotate)) gizmo = GizmoMode::Rotate;
+    x += s;
+    if (big("gs", ICON(ICON_SCALE), "Scale", gizmo == GizmoMode::Scale)) gizmo = GizmoMode::Scale;
+    x += 3 * s;
+    if (big("snap", ICON(ICON_SNAP), "Snap", snap)) snap = !snap;
+    gap();
+    {
+        float gx = x;
+        if (big("group", ICON(ICON_GROUP), "Group", false)) groupSelected(Kind::Model);
+        bool open = menu.open && menu.target == -97;
+        if (arrow("groupmenu", open) && !open) openDropdown(-97, {"GROUP AS MODEL   CTRL+G", "GROUP AS FOLDER  CTRL+ALT+G", "-", "UNGROUP          CTRL+U"}, gx, y + h + s);
     }
-    if (px + pw + aw + 6 * s + badge < winW) drawClaudeBadge(winW - badge - 4 * s, y, h, true);
+    static const vec3 ice{0.55f, 0.85f, 1.0f};
+    bool frozenSel = selectionFrozen();
+    iconTint = &ice;
+    if (big("freeze", ICON(ICON_FREEZE), frozenSel ? "Frozen" : "Freeze", frozenSel, frozenSel ? &ice : nullptr)) freezeSelected();
+    gap();
+    if (big("undo", ICON(ICON_UNDO), "Undo", false)) undo();
+    x += s;
+    if (big("redo", ICON(ICON_UNDO), "Redo", false, nullptr, true)) redo();
+
+    // Build and Test above the right column; the AI light on the far right
+    float badge = 9 * s + ui.textW("AI") + 8 * s;
+    float tw = labels ? std::fmax(ui.textW("Test") + 10 * s, 24 * s) : 18 * s;
+    float bwid = labels ? std::fmax(ui.textW("Build") + 10 * s, 24 * s) : 18 * s;
+    float px = winW - rightW + 4 * s;
+    if (hasProject) px -= bwid + 3 * s;
+    if (px < x + 4 * s) px = x + 4 * s;
+    x = px;
+    if (hasProject) {
+        if (big("build", ICON(ICON_BUILD), "Build", showBuild)) openBuild();
+        x += 3 * s;
+    }
+    float tx = x;
+    (void)tw;
+    if (big("play", ICON(ICON_TEST), "Test", false, &theme::play)) startPlay();
+    static const vec3 arrowCol{0.22f, 0.58f, 0.32f};
+    {
+        float w = 7 * s;
+        bool open = menu.open && menu.target == -99;
+        if (ui.button("playmenu", x + s * 0.5f, y, w, h, "", open, &arrowCol) && !open)
+            openDropdown(-99, {"TEST       F5", "TEST HERE  F6", "-", "HOST GAME", "JOIN GAME"}, tx, y + h + s);
+        vec3 fg = theme::textOn(arrowCol);
+        float ax = x + s * 0.5f + 2 * s, ay = y + h * 0.5f - s;
+        ui.rect(ax, ay, 3 * s, s * 0.75f, fg);
+        ui.rect(ax + s * 0.5f, ay + s * 0.75f, 2 * s, s * 0.75f, fg);
+        ui.rect(ax + s, ay + 1.5f * s, s, s * 0.75f, fg);
+        x += w + s;
+    }
+    if (x + 6 * s + badge < winW) drawClaudeBadge(winW - badge - 4 * s, y + (h - 12 * s) * 0.5f, 12 * s, true);
 }
 
 void Editor::refreshClaude() {
@@ -1819,7 +1980,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
     ui.rect(x0, y0, w, h, theme::bg);
     ui.rect(x0, y0, s * 0.5f, h, theme::bgDark);
     ui.rect(x0, y0, w, ui.rowH(), theme::header);
-    ui.label(x0 + p, y0 + (ui.rowH() - ui.textH()) * 0.5f, "EXPLORER", theme::text);
+    ui.label(x0 + p, y0 + (ui.rowH() - ui.textH()) * 0.5f, "Explorer", theme::text);
     float listY = y0 + ui.rowH() + s, listH = h - ui.rowH() - s - s;
     float rowH = 11 * s;
 
@@ -2053,6 +2214,16 @@ void Editor::drawMenu(const plat::Input& in) {
             y += 5 * s;
             continue;
         }
+        if (it == "@NAME") {
+            // the scene's file name, used by SAVE SCENE
+            float rh = ui.rowH();
+            ui.label(menu.x + 8 * s, y + 2 * s + (rh - ui.textH()) * 0.5f, "Scene", theme::dim);
+            float fx = menu.x + 8 * s + ui.textW("Scene") + 5 * s, fw = menu.x + menu.w - 6 * s - ui.textW(".slc") - 3 * s - fx;
+            ui.textField("file", fx, y + 2 * s, fw, rh, fileName);
+            ui.label(fx + fw + 3 * s, y + 2 * s + (rh - ui.textH()) * 0.5f, ".slc", theme::dim);
+            y += rh + 4 * s;
+            continue;
+        }
         std::string id = "menu:" + it.substr(0, it.find("  "));
         bool danger = it.rfind("DELETE", 0) == 0;
         bool sub = it == "INSERT";   // opens the INSERT window to the side
@@ -2062,7 +2233,16 @@ void Editor::drawMenu(const plat::Input& in) {
         bool lit = over || (sub && picker.open);
         if (lit) ui.rect(menu.x + s, y, menu.w - 2 * s, ui.rowH(), danger ? theme::danger : theme::accent * 0.8f);
         ui.record(id, menu.x, y, menu.w, ui.rowH());
-        ui.label(menu.x + 8 * s, y + (ui.rowH() - ui.textH()) * 0.5f, it.c_str(), theme::text);
+        {
+            // the name on the left, the shortcut on the right
+            size_t gapAt = it.find("  ");
+            std::string name = UI::nice(it.substr(0, gapAt));
+            ui.label(menu.x + 8 * s, y + (ui.rowH() - ui.textH()) * 0.5f, name.c_str(), theme::text);
+            if (gapAt != std::string::npos) {
+                std::string key = UI::nice(it.substr(it.find_first_not_of(' ', gapAt)));
+                ui.label(menu.x + menu.w - 8 * s - ui.textW(key.c_str()), y + (ui.rowH() - ui.textH()) * 0.5f, key.c_str(), theme::dim);
+            }
+        }
         if (sub) ui.label(menu.x + menu.w - 10 * s, y + (ui.rowH() - ui.textH()) * 0.5f, ">", theme::text);
         if (over && sub && ui.in->mousePressed[plat::MOUSE_LEFT] && !picker.open) openPicker(menu.x + menu.w - s, y - 2 * s, false);
         else if (over && !sub && ui.in->mousePressed[plat::MOUSE_LEFT]) clicked = it;
@@ -2080,7 +2260,18 @@ void Editor::runMenuItem(const std::string& item) {
             if (item.substr(8) == presetName(p)) applyPreset(scene.lighting, p);
         return;
     }
-    if (item == "INSERT PART") addObject(Kind::Part, Shape::Cube);
+    if (item == "NEW SCENE") {
+        scene.makeDefault();
+        selection.clear();
+        status("NEW SCENE (CTRL+Z TO UNDO)");
+    }
+    else if (item == "OPEN SCENE") loadScene();
+    else if (item == "SAVE SCENE") saveScene();
+    else if (item == "SETTINGS") { showSettings = true; settingsScroll = 0; }
+    else if (item == "BUILD GAME") openBuild();
+    else if (item == "BACK TO PROJECTS") requestExit(Exit::Home);
+    else if (item == "GROUP AS MODEL") groupSelected(Kind::Model);
+    else if (item == "INSERT PART") addObject(Kind::Part, Shape::Cube);
     else if (item == "INSERT LIGHT") addObject(Kind::Light);
     else if (item == "INSERT MODEL") addObject(Kind::Model);
     else if (item == "INSERT FOLDER") addObject(Kind::Folder);
@@ -2115,7 +2306,8 @@ void Editor::runMenuItem(const std::string& item) {
 // ---------------------------------------------------------------- properties
 
 // draws text wrapped to a width; returns the height used
-static float wrapText(UI& ui, float x, float y, float w, const std::string& text, const vec3& c) {
+static float wrapText(UI& ui, float x, float y, float w, const std::string& text0, const vec3& c) {
+    std::string text = UI::nice(text0);
     int maxChars = (int)(w / (6 * ui.s));
     float yy = y;
     std::string line, word;
@@ -2142,7 +2334,7 @@ static void sectionRow(UI& ui, float x, float& y, float w, const char* title) {
     float s = ui.s;
     y += s;
     ui.rect(x - ui.pad(), y, w + 2 * ui.pad(), ui.rowH() * 0.85f, theme::bgDark);
-    ui.label(x, y + (ui.rowH() * 0.85f - ui.textH()) * 0.5f, title, theme::accent);
+    ui.label(x, y + (ui.rowH() * 0.85f - ui.textH()) * 0.5f, UI::nice(title).c_str(), theme::accent);
     y += ui.rowH() * 0.85f + ui.pad();
 }
 
@@ -2155,7 +2347,7 @@ void Editor::drawProperties(const plat::Input& in) {
     ui.rect(x0, y0, s * 0.5f, h, theme::bgDark);
     ui.rect(x0, y0, w, s * 0.5f, theme::bgDark);
     ui.rect(x0, y0, w, rh, theme::header);
-    ui.label(x0 + p, y0 + (rh - ui.textH()) * 0.5f, "PROPERTIES", theme::text);
+    ui.label(x0 + p, y0 + (rh - ui.textH()) * 0.5f, "Properties", theme::text);
 
     // what is shown: the class and name of the selection
     pruneSelection();
@@ -2168,7 +2360,7 @@ void Editor::drawProperties(const plat::Input& in) {
         else if (const Entity* e = scene.find(id)) {
             std::string k = kindName(e->kind);
             if (e->kind == Kind::Part && e->shape == Shape::Spawn) k = "SPAWN";
-            what = k + "  " + e->name;
+            what = UI::nice(k) + "  " + e->name;
             whatCol = theme::text;
         }
     }
@@ -2245,7 +2437,7 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
         int live = 0;
         for (const Entity& e : scene.entities) if (e.live) ++live;
         y += wrapText(ui, x, y, iw, "THE 3D WORLD. EVERYTHING INSIDE WORKSPACE IS DRAWN AND TAKES PART IN THE GAME.", theme::dim) + p;
-        ui.label(x, y, ("OBJECTS: " + std::to_string(live)).c_str(), theme::text);
+        ui.label(x, y, ("Objects: " + std::to_string(live)).c_str(), theme::text);
         y += rh + p;
         // what the game remembers (DataSave)
         sectionRow(ui, x, y, iw, "DATASAVE");
@@ -2299,7 +2491,7 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
         y += wrapText(ui, x, y, iw, "OBJECTS HERE ARE KEPT OUT OF THE WORLD: THEY ARE NOT DRAWN AND DON'T COLLIDE. "
                                     "SCRIPTS WILL BE ABLE TO MOVE THEM INTO WORKSPACE (E.G. TO SPAWN THEM).", theme::dim) + p;
         y += wrapText(ui, x, y, iw, "DRAG OBJECTS HERE IN THE EXPLORER, OR RIGHT CLICK > MOVE TO GAMESTORAGE.", theme::dim) + p;
-        ui.label(x, y, ("OBJECTS: " + std::to_string(n)).c_str(), theme::text);
+        ui.label(x, y, ("Objects: " + std::to_string(n)).c_str(), theme::text);
         y += rh;
         return;
     }
@@ -2332,7 +2524,7 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     float labelW = ui.textW("POSITION") + 5 * s;
     float fx = x + labelW, fw = iw - labelW;
     int id = e0.id;
-    auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, t, theme::dim); };
+    auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, UI::nice(t).c_str(), theme::dim); };
     const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
 
     sectionRow(ui, x, y, iw, "DATA");
@@ -2364,34 +2556,15 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         dir = 0;
         std::string l = std::string(idp) + "<", r = std::string(idp) + ">";
         if (ui.button(l.c_str(), fx, y, rh, rh, "<")) dir = -1;
-        ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, text.c_str());
+        ui.labelCentered(fx + rh, y, fw - 2 * rh, rh, UI::nice(text).c_str());
         if (ui.button(r.c_str(), fx + fw - rh, y, rh, rh, ">")) dir = 1;
         y += rh + p;
     };
     auto colorEditorAs = [&](vec3& c, const char* label, const char* idp) {
         rowLabel(label);
-        ui.rect(fx, y, fw, rh, c);
-        ui.outline(fx, y, fw, rh, theme::bgDark, s * 0.5f);
+        std::string id = std::string("color") + idp;
+        ui.colorField(id.c_str(), fx, y, fw, rh, c);
         y += rh + p;
-        const char* ch[3] = {"R", "G", "B"};
-        for (int k = 0; k < 3; ++k) {
-            ui.label(x + 2 * s, y + (rh * 0.8f - ui.textH()) * 0.5f, ch[k], axisCol[k]);
-            char sid[24];
-            std::snprintf(sid, sizeof(sid), "%scol%d", idp, k);
-            ui.slider(sid, fx, y, fw, rh * 0.8f, (&c.x)[k], 0, 1, axisCol[k]);
-            y += rh * 0.8f + s * 1.5f;
-        }
-        static const vec3 palette[10] = {
-            {0.92f, 0.92f, 0.92f}, {0.20f, 0.20f, 0.22f}, {0.85f, 0.25f, 0.22f}, {0.95f, 0.55f, 0.15f},
-            {0.97f, 0.85f, 0.25f}, {0.35f, 0.75f, 0.30f}, {0.25f, 0.55f, 0.95f}, {0.60f, 0.35f, 0.85f},
-            {0.70f, 0.50f, 0.32f}, {0.55f, 0.58f, 0.62f}};
-        float sw = (fw - 9 * s) / 10;
-        for (int i = 0; i < 10; ++i) {
-            char pid[24];
-            std::snprintf(pid, sizeof(pid), "%spal%d", idp, i);
-            if (ui.button(pid, fx + i * (sw + s), y, sw, sw, "", false, &palette[i])) c = palette[i];
-        }
-        y += sw + 2 * p;
     };
     auto colorEditor = [&](vec3& c) { colorEditorAs(c, "COLOR", ""); };
     auto pairRow = [&](const char* label, const char* idp, float& a, float& b, float speed, int dec) {
@@ -2934,8 +3107,7 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     float labelW = ui.textW("BOUNCE LIGHT") + 5 * s;
     float fx = x + labelW, fw = iw - labelW;
     Lighting& l = scene.lighting;
-    const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
-    auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, t, theme::dim); };
+    auto rowLabel = [&](const char* t) { ui.label(x, y + (rh - ui.textH()) * 0.5f, UI::nice(t).c_str(), theme::dim); };
     auto num = [&](const char* label, const char* id, float& v, float speed, int dec, float mn, float mx) {
         rowLabel(label);
         if (ui.dragFloat(id, fx, y, fw, rh, v, speed, dec)) v = clampf(v, mn, mx);
@@ -2943,16 +3115,7 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     };
     auto color = [&](const char* label, const char* id, vec3& c) {
         rowLabel(label);
-        float sw = rh;
-        ui.rect(fx, y, sw, rh, c);
-        float cw = (fw - sw - 3 * s) / 3;
-        for (int a = 0; a < 3; ++a) {
-            char fid[24];
-            std::snprintf(fid, sizeof(fid), "%s%d", id, a);
-            float v = (&c.x)[a] * 255.0f;  // shown as 0-255, like the object colors
-            if (ui.dragFloat(fid, fx + sw + s + a * (cw + s), y, cw, rh, v, 1.0f, 0, &axisCol[a]))
-                (&c.x)[a] = clampf(v, 0, 255) / 255.0f;
-        }
+        ui.colorField(id, fx, y, fw, rh, c);
         y += rh + p;
     };
 
@@ -3076,8 +3239,8 @@ void Editor::drawOutput(const plat::Input& in) {
     arrowIcon(ui, x0 + p, y0 + 3.5f * s, outputOpen, theme::dim);
     int errors = 0;
     for (const OutLine& o : output) if (o.error) ++errors;
-    std::string title = "OUTPUT";
-    if (errors) title += "  (" + std::to_string(errors) + (errors == 1 ? " ERROR)" : " ERRORS)");
+    std::string title = "Output";
+    if (errors) title += "  (" + std::to_string(errors) + (errors == 1 ? " error)" : " errors)");
     ui.label(x0 + p + 8 * s, y0 + (rh - ui.textH()) * 0.5f, title.c_str(), errors ? theme::danger * 1.2f : theme::text);
     ui.record("output:head", x0, y0, w, rh);
     if (overHead && in.mousePressed[plat::MOUSE_LEFT]) { outputOpen = !outputOpen; saveLayout(); }
@@ -3123,11 +3286,11 @@ void Editor::drawStatusBar() {
     float ty = y + (statusH - ui.textH()) * 0.5f;
     if (statusTime > 0) {
         float a = clampf(statusTime, 0, 1);
-        ui.label(6 * s, ty, statusMsg.c_str(), theme::text * a + theme::bgDark * (1 - a));
+        ui.label(6 * s, ty, UI::nice(statusMsg).c_str(), theme::text * a + theme::bgDark * (1 - a));
     }
     char buf[96];
     bool dirty = sceneText() != savedState;
-    std::snprintf(buf, sizeof(buf), "%s%s.SLC  |  OBJECTS: %d  |  %d FPS", dirty ? "* " : "", fileName.c_str(),
+    std::snprintf(buf, sizeof(buf), "%s%s.slc  |  Objects: %d  |  %d FPS", dirty ? "* " : "", fileName.c_str(),
                   (int)scene.entities.size(), fps);
     ui.label(winW - ui.textW(buf) - 6 * s, ty, buf, theme::dim);
 }
@@ -4505,7 +4668,7 @@ void Editor::drawBuild() {
     if (ui.in && ui.in->pressed[plat::KEY_ESC] && !ui.wantsKeyboard()) close = true;
     float cx = x + 10 * s, cw = w - 20 * s, cy = y + rh + 10 * s;
     float lw = 74 * s, fx = cx + lw, fw = cw - lw;
-    auto row = [&](const char* label) { ui.label(cx, cy + (rh - ui.textH()) * 0.5f, label, theme::dim); };
+    auto row = [&](const char* label) { ui.label(cx, cy + (rh - ui.textH()) * 0.5f, UI::nice(label).c_str(), theme::dim); };
     auto next = [&]() { cy += rh + 4 * s; };
     auto cycle = [&](const char* idp, const std::string& text) {
         int dir = 0;
@@ -4757,14 +4920,14 @@ void Editor::drawPicker(const plat::Input& in) {
     // the search field
     ui.textField("pick_search", x + 3 * s, fy, w - 6 * s, rh, picker.search);
     if (picker.search.empty() && !ui.wantsKeyboard())
-        ui.label(x + 3 * s + p, fy + (rh - ui.textH()) * 0.5f, "SEARCH", theme::dim);
+        ui.label(x + 3 * s + p, fy + (rh - ui.textH()) * 0.5f, "Search", theme::dim);
     picker.scroll = clampf(picker.scroll - picker.wheel * itemH * 2, 0, std::fmax(0.0f, total - lh));
     ui.setClip(x, ly, w, lh);
     float ry = ly - picker.scroll;
     int chosen = -1;
     for (const Row& r : rows) {
         if (r.item < 0) {
-            if (ry + headH > ly && ry < ly + lh) ui.label(x + 5 * s, ry + 2 * s, r.header.c_str(), theme::accent, s * 0.75f);
+            if (ry + headH > ly && ry < ly + lh) ui.label(x + 5 * s, ry + 2 * s, UI::nice(r.header).c_str(), theme::accent, s * 0.75f);
             ry += headH;
             continue;
         }
@@ -4777,12 +4940,12 @@ void Editor::drawPicker(const plat::Input& in) {
             float isz = 8 * s, ix = x + 6 * s, iy = ry + (itemH - isz) * 0.5f;
             ui.rect(ix, iy, isz, isz, it.icon);
             if (*it.letter) ui.labelCentered(ix, iy, isz, isz, it.letter, {0.08f, 0.08f, 0.1f});
-            ui.label(ix + isz + 5 * s, ry + (itemH - ui.textH()) * 0.5f, it.label, over ? theme::textOn(theme::accent * 0.8f) : theme::text);
+            ui.label(ix + isz + 5 * s, ry + (itemH - ui.textH()) * 0.5f, UI::nice(it.label).c_str(), over ? theme::textOn(theme::accent * 0.8f) : theme::text);
             if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) chosen = r.item;
         }
         ry += itemH;
     }
-    if (rows.empty()) ui.label(x + 5 * s, ly + 3 * s, "NOTHING FOUND", theme::dim);
+    if (rows.empty()) ui.label(x + 5 * s, ly + 3 * s, "Nothing found", theme::dim);
     ui.clearClip();
     if (total > lh) {
         float bh = lh * lh / total;

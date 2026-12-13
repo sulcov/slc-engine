@@ -670,6 +670,25 @@ end)
         std::string t;
         t += R"SLCDOC(# Editor
 
+## The top bar
+
+| Button | |
+|---|---|
+| **File** | New scene, Open scene, Save scene (`Ctrl+S`), the scene's file name, Settings, Build game, Back to projects |
+| **Insert** | The INSERT window for the selection. See [Inserting objects](#inserting-objects). |
+| **Import** | Models, images and sounds into the project's assets |
+| **Move**, **Rotate**, **Scale** | The tools (`W`, `E`, `R`) |
+| **Snap** | Rounds moves, rotations and sizes |
+| **Group** | Groups the selection into a Model; its arrow has Group as Model, Group as Folder and Ungroup |
+| **Freeze** | Freezes or unfreezes the selected parts (and the parts in selected groups). It lights up when the selection is frozen. |
+| **Undo**, **Redo** | `Ctrl+Z`, `Ctrl+Y` |
+| **Build** | Builds the game. See [Building your game](building.md). |
+| **Test** | Tests the game (`F5`); its arrow has Test here, Host game and Join game |
+
+## Colors
+
+Every color (parts, lights, GUI, Lighting, effects, themes) is a swatch with its hex code. Click it to open the **color picker**: drag in the square for saturation and brightness, along the bar for the hue, type a **Hex** code like `#1E90FF`, or click a quick color. Click outside it or press Esc to close it.
+
 ## Panels
 
 | Panel | Where | Content |

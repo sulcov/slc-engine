@@ -474,6 +474,39 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     clickRow(platform);
     t.check(ed.primary() == platform, "clicking in the explorer selects Platform");
     t.shot("02_select");
+    {
+        // the top bar: Freeze, the File and Group menus, and the color picker of a part
+        bool was = ed.scene.find(platform)->frozen;
+        clickId("freeze");
+        t.check(ed.scene.find(platform)->frozen != was, "Freeze switches Frozen for the selection");
+        clickId("freeze");
+        t.check(ed.scene.find(platform)->frozen == was, "a second click switches it back");
+        clickId("filemenu");
+        t.check(ed.menuOpen(), "File opens its menu");
+        t.shot("02b_file_menu");
+        t.key(plat::KEY_ESC);
+        clickId("groupmenu");
+        t.check(ed.menuOpen(), "the arrow next to Group opens its menu");
+        t.shot("02c_group_menu");
+        t.key(plat::KEY_ESC);
+        ed.setLayout(118, 170, 0.12f);
+        t.frame(2);
+        clickId("color");
+        t.frame(2);
+        t.check(ed.uiState().colorPickerOpen(), "a click on the color opens the color picker");
+        t.shot("02d_color_picker");
+        vec3 c0 = ed.scene.find(platform)->color;
+        clickId("cp_quick2");
+        t.frame(2);
+        vec3 c1 = ed.scene.find(platform)->color;
+        t.check(std::fabs(c1.x - 0.85f) < 0.01f && std::fabs(c1.y - 0.25f) < 0.01f, "a quick color in the picker colors the part");
+        t.key(plat::KEY_ESC);
+        t.frame(2);
+        t.check(!ed.uiState().colorPickerOpen(), "Esc closes the color picker");
+        ed.scene.find(platform)->color = c0;
+        ed.setLayout(118, 170, 0.55f);
+        t.frame(2);
+    }
 
     // dragging the gizmo along X, then undo
     float cx, cy, tx, ty;
@@ -1874,7 +1907,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.frame(3);
     t.shot("15_project_editor");
     t.check(ed.dirty(), "the new sphere is an unsaved change");
-    lclick("home");
+    lclick("filemenu"); lclick("menu:BACK TO PROJECTS");
     t.check(ed.savePromptOpen() && app.inEditor, "HOME asks to save the changes first");
     t.shot("16_save_prompt");
     lclick("sp_save");
@@ -1893,7 +1926,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.frame(3);
     t.check(app.inEditor && ed.scene.entities.size() == 2, "Baseplate template: a floor and a player start");
     t.check(!ed.dirty(), "a new project has no unsaved changes");
-    lclick("home");
+    lclick("filemenu"); lclick("menu:BACK TO PROJECTS");
     t.check(!app.inEditor && !ed.savePromptOpen(), "HOME without changes goes straight back");
     t.check(app.launcher.projects().size() == 2, "the launcher lists both projects");
     t.check(app.launcher.projects()[0].name == "Obby Tower", "the newest opened project comes first");
@@ -1958,7 +1991,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.check(ed.uiState().rectOf("claude_view_badge", br), "a lost connection shows a red warning");
         t.shot("32_claude_lost");
     }
-    lclick("home");
+    lclick("filemenu"); lclick("menu:BACK TO PROJECTS");
 
     lclick("nav_news");
     t.check(app.launcher.page == Launcher::Page::WhatsNew, "WHAT'S NEW page");
@@ -2066,10 +2099,25 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.check(theme::current() == -1, "CUSTOM is chosen");
         lclick("td_copy");
         t.check(theme::custom().accent.x == theme::presets()[4].accent.x, "COPY IT starts the custom theme from SUNSET");
-        UI::Rect sr;
-        if (lrect("td_ACCENT2", sr)) t.drag(sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, sr.x + sr.w - 2, sr.y + sr.h * 0.5f);
+        // the color picker: a click on the color opens it, a hex code changes the color at once
+        lclick("td_ACCENT");
+        lclick("cp_hex");
+        t.type(std::string(10, '\b').c_str());
+        t.type("1E90FF");
         t.frame(2);
-        t.check(theme::custom().accent.z > 0.95f && theme::accent.z > 0.95f, "a slider changes the custom color at once");
+        t.shot("37b_color_picker");
+        t.check(theme::custom().accent.z > 0.95f && theme::accent.z > 0.95f && std::fabs(theme::custom().accent.x - 30 / 255.0f) < 0.01f,
+                "a hex code in the color picker changes the custom color at once");
+        t.key(plat::KEY_ENTER);
+        lclick("cp_square");
+        t.check(theme::custom().accent.z < 0.95f, "a click in the color square picks a color");
+        lclick("cp_hex");
+        t.type(std::string(10, '\b').c_str());
+        t.type("1E90FF");
+        t.key(plat::KEY_ENTER);
+        t.frame(2);
+        t.key(plat::KEY_ESC);
+        t.frame(2);
         theme::customMut().accent.z = 0;
         theme::load();
         t.check(theme::current() == -1 && theme::custom().accent.z > 0.95f, "the custom colors are saved");
@@ -2098,7 +2146,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         ed.scene.makeDefault();
         ed.markSaved();
         t.frame(3);
-        clickId("settings");
+        clickId("filemenu"); clickId("menu:SETTINGS");
         t.check(ed.settingsOpen(), "SETTINGS opens the window in the editor");
         clickId("theme_LIGHT");
         t.check(theme::active().name == "LIGHT", "the editor changes the theme too");
@@ -2108,7 +2156,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.check(!ed.settingsOpen(), "X closes the settings");
         t.frame(2);
         t.shot("39_editor_light");
-        clickId("settings");
+        clickId("filemenu"); clickId("menu:SETTINGS");
         clickId("theme_MIDNIGHT");
         clickId("set_close");
         t.frame(2);

@@ -80,27 +80,21 @@ void drawTheme(UI& ui, float x0, float y0, float w, float h, float& scroll) {
             theme::save();
         }
         y += rh + 2 * p;
-        // one row per color: name, swatch, R G B
-        float labelW = 100 * s, sw = 14 * s;
-        float sx = x + labelW + sw + 6 * s;
-        float slw = (iw - (sx - x) - 4 * s) / 3 - 2 * s;
-        const vec3 rgb[3] = {theme::axisX, theme::axisY, theme::axisZ};
+        // one row per color: name and its color (a click opens the color picker)
+        float labelW = 100 * s;
+        float cw = std::fmin(110 * s, iw - labelW - 4 * s);
         for (const theme::Slot& sl : theme::slots()) {
             vec3& c = theme::customMut().*(sl.color);
             ui.label(x, y + 1 * s, sl.name, theme::text);
             if (*sl.help) ui.label(x, y + 9.5f * s, sl.help, theme::dim, s * 0.75f);
-            ui.rect(x + labelW, y, sw, rh, c);
-            ui.outline(x + labelW, y, sw, rh, theme::bgDark, s * 0.5f);
-            for (int k = 0; k < 3; ++k) {
-                std::string id = std::string("td_") + sl.name + std::to_string(k);
-                if (ui.slider(id.c_str(), sx + k * (slw + 2 * s), y, slw, rh, (&c.x)[k], 0, 1, rgb[k])) {
-                    theme::applyCustom();
-                    g_dirty = true;
-                }
+            std::string id = std::string("td_") + sl.name;
+            if (ui.colorField(id.c_str(), x + labelW, y, cw, rh, c)) {
+                theme::applyCustom();
+                g_dirty = true;
             }
             y += rh + 6 * s;
         }
-        if (g_dirty && !ui.in->mouseDown[plat::MOUSE_LEFT]) {   // save when the slider is let go
+        if (g_dirty && !ui.in->mouseDown[plat::MOUSE_LEFT] && !ui.wantsKeyboard()) {   // save when the color is let go
             theme::save();
             g_dirty = false;
         }

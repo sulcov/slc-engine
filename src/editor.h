@@ -114,6 +114,8 @@ public:
     void deleteSelected();
     void duplicateSelected();
     void groupSelected(Kind kind);   // Model or Folder
+    void freezeSelected();           // Freeze / Unfreeze the selected parts (and the parts in selected groups)
+    bool selectionFrozen() const;
     void ungroupSelected();
     void moveSelectedTo(int parent);
     void focusSelected();
@@ -335,6 +337,7 @@ private:
     void drawOutput(const plat::Input& in);
     void drawMenu(const plat::Input& in);
     void openMenu(int target, float x, float y);
+    void openDropdown(int target, const std::vector<std::string>& items, float x, float y);
     bool showSettings = false;        // the SETTINGS window (themes)
     float settingsScroll = 0;
     void drawSettings();

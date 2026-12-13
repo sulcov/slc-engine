@@ -35,6 +35,19 @@ public:
     bool slider(const char* id, float x, float y, float w, float h, float& v, float mn, float mx,
                 const vec3& fill);
     bool textField(const char* id, float x, float y, float w, float h, std::string& v);
+    // a color: a swatch and its hex code. A click opens the color picker (a saturation / brightness
+    // square, a hue bar, a hex field and quick colors) next to it; returns true when the color changed.
+    bool colorField(const char* id, float x, float y, float w, float h, vec3& c);
+    bool colorPickerOpen() const { return cpId != 0; }
+    bool overColorPicker(float x, float y) const {
+        return cpId && x >= cpX && x < cpX + cpW && y >= cpY && y < cpY + cpH;
+    }
+    void closeColorPicker() { cpId = 0; }
+    static std::string toHex(const vec3& c);
+    // UI text in normal case: "MOVE TO WORKSPACE" -> "Move to Workspace". Only text that is all capitals
+    // is changed (names typed by the user keep their case); short codes like GUI, AI or F5 stay.
+    static std::string nice(const std::string& t);
+    static bool fromHex(const std::string& t, vec3& out);
 
     // state
     bool mouseIn(float x, float y, float w, float h) const;
@@ -70,6 +83,7 @@ private:
     bool     beginTextEdit(unsigned id, const std::string& initial);
     void     editText();           // handles typing into editBuf
     void     drawEditBox(float x, float y, float w, float h);
+    void     drawColorPicker();     // the open color picker, drawn over everything in end()
 
     Renderer* r = nullptr;
     int winW = 0, winH = 0;
@@ -87,4 +101,15 @@ private:
     std::unordered_map<std::string, Rect> rects;
     float    clipX = 0, clipY = 0, clipW = 0, clipH = 0;
     double   blink = 0;
+    // the color picker
+    unsigned cpId = 0, cpOwnerFrame = 0;
+    float    cpX = 0, cpY = 0, cpW = 0, cpH = 0;
+    float    cpHue = 0, cpSat = 0, cpVal = 0;
+    vec3     cpColor{1, 1, 1};
+    bool     cpChanged = false, cpDrawing = false;
+    int      cpDrag = 0;            // 1 = the square, 2 = the hue bar
+    std::string cpHex;
+    unsigned cpSvTex = 0, cpHueTex = 0;
+    float    cpTexHue = -1;
+    unsigned frameNo = 0;
 };
