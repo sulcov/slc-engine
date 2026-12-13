@@ -8,6 +8,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <filesystem>
 #include <windowsx.h>
 #include <shellapi.h>
 #include <commdlg.h>
@@ -219,7 +220,9 @@ bool createWindow(const char* title, int width, int height, bool maximized) {
     wc.lpfnWndProc = wndProc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    // the program's own icon (a built game's icon), or the standard one
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    if (!wc.hIcon) wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
     wc.lpszClassName = L"SLCEngineWindow";
     if (!RegisterClassW(&wc)) return false;
 
@@ -399,16 +402,21 @@ std::string exeDir() {
     return sl == std::string::npos ? std::string() : p.substr(0, sl + 1);
 }
 
+static std::string g_dataName = "SLC Engine";
+
+void setDataFolderName(const std::string& name) { g_dataName = name.empty() ? std::string("SLC Engine") : name; }
+
 std::string userDataDir() {
     wchar_t* path = nullptr;
     std::string d;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &path))) {
-        d = toUtf8(path) + "\\SLC Engine";
+        d = toUtf8(path) + "\\" + g_dataName;
         CoTaskMemFree(path);
     } else {
         d = exeDir() + "settings";
     }
-    CreateDirectoryW(widen(d).c_str(), nullptr);
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(d), ec);
     return d;
 }
 

@@ -55,6 +55,8 @@ void   setVsync(bool on);
 std::string exePath();                // full path of the running program
 std::string exeDir();                 // its folder, ending with a slash
 std::string userDataDir();            // where the launcher keeps its settings (created if missing)
+// A built game keeps its settings and saves in its own folder (e.g. "Author/Game") instead of the engine's.
+void   setDataFolderName(const std::string& name);
 std::string documentsDir();           // the user's Documents folder
 void   openInShell(const std::string& pathOrUrl);   // open a folder in Explorer or a URL in the browser
 bool   restartWith(const std::string& exePath);     // start a program (the updated engine) and return

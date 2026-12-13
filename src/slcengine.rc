@@ -1,0 +1,2 @@
+// The program's icon (id 1). A built game replaces it with its own icon.
+1 ICON "slcengine.ico"

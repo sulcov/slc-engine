@@ -64,6 +64,7 @@ struct ScriptContext {
     int*    guiFocus = nullptr;                                 // the TextBox being typed in (0 = none)
     CameraState* camera = nullptr;
     std::function<void(const std::string&, const std::string&)> loadScene;   // game:LoadScene (done after the frame)
+    std::function<void()> quit;                                             // game:Quit()
     std::string sceneName;
     std::function<bool()> getFullscreen;
     std::function<void(bool)> setFullscreen;

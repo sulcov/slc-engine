@@ -10,6 +10,9 @@ endif()
 file(GLOB SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 
 if(WIN32)
+    # the program's icon
+    enable_language(RC)
+    list(APPEND SOURCES src/slcengine.rc)
     # WIN32 = windowed app without a console window
     add_executable(slc WIN32 ${SOURCES})
     target_link_libraries(slc PRIVATE opengl32 gdi32 user32 comdlg32 shell32 ole32 winhttp winmm ws2_32)

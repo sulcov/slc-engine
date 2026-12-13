@@ -634,7 +634,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         if (in.pressed[plat::KEY_ESC]) { menu.open = false; in.pressed[plat::KEY_ESC] = false; }
     }
 
-    bool modal = askExit != Exit::None || showSettings || showJoin;
+    bool modal = askExit != Exit::None || showSettings || showJoin || showBuild;
     if (!playing && !modal) handleSplitters(in);
     else plat::setCursor(plat::CURSOR_ARROW);
 
@@ -1592,7 +1592,7 @@ void Editor::drawGizmo() {
 void Editor::drawUI(const plat::Input& in) {
     ui.begin(renderer, in, winW, winH);
     if (menu.open) ui.setBlock(menu.x, menu.y, menu.w, menu.h);
-    if (askExit != Exit::None || showSettings || showJoin) ui.setBlock(0, 0, (float)winW, (float)winH);
+    if (askExit != Exit::None || showSettings || showJoin || showBuild) ui.setBlock(0, 0, (float)winW, (float)winH);
     if (!(showCode && code.isOpen())) drawGui(true);
     drawTopBar();
     drawLeftPanel(in);
@@ -1626,6 +1626,7 @@ void Editor::drawUI(const plat::Input& in) {
         if (menu.open) drawMenu(in);
         if (showSettings) drawSettings();
         if (showJoin) drawJoin();
+        if (showBuild) drawBuild();
         if (askExit != Exit::None) drawSavePrompt();
         ui.end();
         return;
@@ -1653,6 +1654,7 @@ void Editor::drawUI(const plat::Input& in) {
     if (menu.open) drawMenu(in);
     if (showSettings) drawSettings();
     if (showJoin) drawJoin();
+    if (showBuild) drawBuild();
     if (askExit != Exit::None) drawSavePrompt();
     ui.end();
 }
@@ -1723,6 +1725,7 @@ void Editor::drawTopBar() {
     if (btn("redo", "->")) redo();
     x += 4 * s;
     if (btn("settings", wide ? "SETTINGS" : "SET")) { showSettings = true; settingsScroll = 0; }
+    if (hasProject && btn("build", "BUILD")) openBuild();
 
     // TEST with a menu arrow (TEST HERE), above the properties; the AI light on the right
     const char* pt = rightW >= 150 * s ? "> TEST  F5" : "> TEST";
@@ -3139,11 +3142,13 @@ void Editor::drawStatusBar() {
 // ================================================================ play mode
 
 std::string Editor::gameName() const {
+    if (!builtName.empty()) return builtName;
     return hasProject && !project.name.empty() ? project.name : fileName;
 }
 
 void Editor::startPlay(bool here) {
     if (playing) return;
+    quitRequested = false;
     closeAnimator();
     keepOffer = false;
     rewinding = false;
@@ -3234,6 +3239,7 @@ void Editor::startPlay(bool here) {
     ctx.guiFocus = &guiFocus;
     ctx.camera = &camState;
     ctx.loadScene = [this](const std::string& name, const std::string& at) { pendingScene = name; pendingStart = at; };
+    ctx.quit = [this]() { quitRequested = true; };   // a built game closes; a test goes back to the editor
     ctx.sceneName = playSceneName;
     ctx.getFullscreen = []() { return plat::isFullscreen(); };
     ctx.setFullscreen = [this](bool on) {
@@ -3386,8 +3392,9 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     if (in.pressed[plat::KEY_ESC]) {
         if (guiFocus) guiFocus = 0;   // stop typing in a TextBox
         else if (liveCode) { liveCode = false; code.focused = false; }
-        else { stopPlay(); return; }
+        else if (!standalone || escQuits) { stopPlay(); return; }
     }
+    if (quitRequested) { quitRequested = false; stopPlay(); return; }
     if (in.pressed[plat::KEY_F1] && !standalone && timeline.count() > 0) { enterRewind(); return; }
     if (in.pressed[plat::KEY_F2] && !standalone) {
         if (liveCode) { liveCode = false; code.focused = false; }
@@ -3673,8 +3680,8 @@ void Editor::drawPlayHud(const plat::Input& in) {
         ui.rect((winW - tw) * 0.5f - 6 * s, winH - 17 * s, tw + 12 * s, 13 * s, {0, 0, 0}, 0.4f * hintAlpha);
         renderer.text2D(std::floor((winW - tw) * 0.5f), winH - 14 * s, s, t, {1, 1, 1}, hintAlpha);
     }
-    // recent script output (fades after a few seconds)
-    {
+    // recent script output (fades after a few seconds); a built game doesn't show it to its players
+    if (builtName.empty()) {
         int shown = 0;
         float y = winH - 30 * s;
         for (int i = (int)output.size() - 1; i >= 0 && shown < 6; --i) {
@@ -4459,5 +4466,175 @@ void Editor::drawJoin() {
     if (close) {
         if (mpJoining) { mp.leave(); mpJoining = false; }
         showJoin = false;
+    }
+}
+
+// ================================================================ BUILD: a finished game
+
+void Editor::openBuild() {
+    if (playing || !hasProject) return;
+    buildCfg = BuildSettings();
+    buildCfg.name = project.name;
+    buildCfg.startScene = project.mainScene.empty() ? "main" : project.mainScene;
+    gamebuild::load(project.folder, buildCfg);
+    if (buildCfg.name.empty()) buildCfg.name = project.name;
+    buildDone = false;
+    showBuild = true;
+}
+
+BuildResult Editor::buildGameNow() {
+    if (dirty()) saveScene();   // the build uses the saved scenes
+    gamebuild::save(project.folder, buildCfg);
+    lastBuild = gamebuild::build(project.folder, buildCfg);
+    buildDone = true;
+    if (lastBuild.ok) {
+        addOutput("Built " + buildCfg.name + " " + buildCfg.version + ": " + lastBuild.exe, false);
+        for (const std::string& n : lastBuild.notes) addOutput("Build: " + n, false);
+        status("GAME BUILT");
+    } else {
+        addOutput("Build failed: " + lastBuild.error, true);
+        status("BUILD FAILED");
+    }
+    return lastBuild;
+}
+
+void Editor::drawBuild() {
+    float s = ui.s;
+    ui.rect(0, 0, (float)winW, (float)winH, {0, 0, 0}, 0.55f);
+    float w = std::fmin(340 * s, winW - 20 * s), h = std::fmin(318 * s, winH - 20 * s);
+    float x = (winW - w) * 0.5f, y = (winH - h) * 0.5f;
+    float rh = ui.rowH(), p = ui.pad();
+    ui.rect(x, y, w, h, theme::bg);
+    ui.outline(x, y, w, h, theme::header, s);
+    ui.rect(x, y, w, rh + 4 * s, theme::header);
+    ui.label(x + p, y + (rh + 4 * s - ui.textH()) * 0.5f, "BUILD GAME", theme::text);
+    bool close = ui.button("build_close", x + w - rh - 4 * s, y, rh + 4 * s, rh + 4 * s, "X", false, &theme::header);
+    if (ui.in && ui.in->pressed[plat::KEY_ESC] && !ui.wantsKeyboard()) close = true;
+    float cx = x + 10 * s, cw = w - 20 * s, cy = y + rh + 10 * s;
+    float lw = 74 * s, fx = cx + lw, fw = cw - lw;
+    auto row = [&](const char* label) { ui.label(cx, cy + (rh - ui.textH()) * 0.5f, label, theme::dim); };
+    auto next = [&]() { cy += rh + 4 * s; };
+    auto cycle = [&](const char* idp, const std::string& text) {
+        int dir = 0;
+        std::string l = std::string(idp) + "<", r = std::string(idp) + ">";
+        if (ui.button(l.c_str(), fx, cy, rh, rh, "<")) dir = -1;
+        ui.labelCentered(fx + rh, cy, fw - 2 * rh, rh, text.c_str());
+        if (ui.button(r.c_str(), fx + fw - rh, cy, rh, rh, ">")) dir = 1;
+        return dir;
+    };
+
+    // the icon preview, top right of the fields
+    float iconS = rh * 3 + 8 * s;
+    float tfw = fw - iconS - 6 * s;
+    row("GAME NAME");
+    ui.textField("build_name", fx, cy, tfw, rh, buildCfg.name);
+    float iconY = cy;
+    next();
+    row("AUTHOR");
+    ui.textField("build_author", fx, cy, tfw, rh, buildCfg.author);
+    next();
+    row("VERSION");
+    ui.textField("build_version", fx, cy, tfw, rh, buildCfg.version);
+    next();
+    ui.rect(fx + fw - iconS, iconY, iconS, iconS, theme::bgDark);
+    GLuint itex = buildCfg.icon.empty() ? 0 : renderer.texture(buildCfg.icon);
+    int iw = 0, ih = 0;
+    if (itex && Renderer::textureSize(itex, iw, ih)) {
+        float k = std::fmin(iconS / iw, iconS / ih);
+        float dw = iw * k, dh = ih * k;
+        renderer.image2D(fx + fw - iconS + (iconS - dw) * 0.5f, iconY + (iconS - dh) * 0.5f, dw, dh, itex, 0, 0);
+    } else ui.labelCentered(fx + fw - iconS, iconY, iconS, iconS, "SLC", theme::dim);
+    ui.outline(fx + fw - iconS, iconY, iconS, iconS, theme::header, s * 0.5f);
+
+    row("DESCRIPTION");
+    ui.textField("build_desc", fx, cy, fw, rh, buildCfg.description);
+    next();
+    // the icon: any image in the project's assets
+    row("ICON");
+    {
+        std::vector<std::string> imgs = assets::listTextures();
+        imgs.insert(imgs.begin(), "");
+        int cur = 0;
+        for (size_t i = 0; i < imgs.size(); ++i) if (imgs[i] == buildCfg.icon) cur = (int)i;
+        int d = cycle("build_icon", buildCfg.icon.empty() ? "ENGINE ICON" : assets::fileName(buildCfg.icon));
+        if (d) buildCfg.icon = imgs[(cur + d + (int)imgs.size()) % (int)imgs.size()];
+    }
+    next();
+    row("START SCENE");
+    {
+        std::vector<std::string> scenes;
+        std::error_code ec;
+        for (auto& it : std::filesystem::directory_iterator(std::filesystem::u8path(project.folder), ec))
+            if (it.path().extension() == ".slc") scenes.push_back(it.path().stem().u8string());
+        std::sort(scenes.begin(), scenes.end());
+        if (scenes.empty()) scenes.push_back(buildCfg.startScene);
+        int cur = 0;
+        for (size_t i = 0; i < scenes.size(); ++i) if (scenes[i] == buildCfg.startScene) cur = (int)i;
+        int d = cycle("build_scene", buildCfg.startScene + ".slc");
+        if (d) buildCfg.startScene = scenes[(cur + d + (int)scenes.size()) % (int)scenes.size()];
+    }
+    next();
+    row("WINDOW");
+    {
+        static const int sizes[][2] = {{960, 540}, {1280, 720}, {1600, 900}, {1920, 1080}};
+        int cur = 1;
+        for (int i = 0; i < 4; ++i) if (sizes[i][0] == buildCfg.width && sizes[i][1] == buildCfg.height) cur = i;
+        std::string t = std::to_string(buildCfg.width) + " X " + std::to_string(buildCfg.height);
+        int d = cycle("build_size", t);
+        if (d) {
+            cur = (cur + d + 4) % 4;
+            buildCfg.width = sizes[cur][0];
+            buildCfg.height = sizes[cur][1];
+        }
+    }
+    next();
+    ui.checkbox("build_full", fx, cy, fw / 2, "FULLSCREEN", buildCfg.fullscreen);
+    ui.checkbox("build_esc", fx + fw / 2, cy, fw / 2, "ESC QUITS", buildCfg.escQuits);
+    next();
+    row("FOLDER");
+    std::string shown = buildCfg.output.empty() ? std::string("BUILDS (IN THE PROJECT)") : buildCfg.output;
+    if (ui.textField("build_out", fx, cy, fw, rh, buildCfg.output)) {}
+    if (buildCfg.output.empty() && !ui.wantsKeyboard()) ui.label(fx + p, cy + (rh - ui.textH()) * 0.5f, shown.c_str(), theme::dim);
+    next();
+    ui.checkbox("build_zip", fx, cy, fw, "ALSO MAKE A .ZIP TO SEND", buildCfg.zip);
+    next();
+#if defined(_WIN32)
+    const char* platform = "WINDOWS 64-BIT";
+#else
+    const char* platform = "LINUX 64-BIT (THIS ENGINE)";
+#endif
+    row("PLATFORM");
+    ui.label(fx, cy + (rh - ui.textH()) * 0.5f, platform, theme::text);
+    next();
+
+    // the result of the last build
+    float by = y + h - rh - 30 * s;
+    if (buildDone) {
+        if (lastBuild.ok) {
+            char sz[64];
+            std::snprintf(sz, sizeof(sz), "%d FILES, %.1f MB", lastBuild.files, lastBuild.bytes / 1048576.0);
+            ui.label(cx, by, (std::string("BUILT: ") + sz).c_str(), theme::play);
+            std::string where = lastBuild.folder;
+            float maxW = cw;
+            while (where.size() > 4 && ui.textW(where.c_str()) * 0.75f > maxW) where = "..." + where.substr(4);
+            ui.label(cx, by + 10 * s, where.c_str(), theme::dim, s * 0.75f);
+            if (!lastBuild.notes.empty()) ui.label(cx, by + 18 * s, lastBuild.notes[0].c_str(), theme::dim, s * 0.75f);
+        } else {
+            ui.label(cx, by, "BUILD FAILED", theme::danger);
+            ui.label(cx, by + 10 * s, lastBuild.error.c_str(), theme::danger, s * 0.75f);
+        }
+    } else {
+        ui.label(cx, by, "THE GAME RUNS WITHOUT THE EDITOR. SEND THE FOLDER OR THE ZIP.", theme::dim, s * 0.75f);
+        ui.label(cx, by + 9 * s, "SETTINGS AND SAVES GO TO APPDATA / AUTHOR / GAME NAME.", theme::dim, s * 0.75f);
+    }
+    float bw = 70 * s, bh = rh + 2 * s, byy = y + h - bh - 6 * s;
+    if (ui.button("build_go", x + w - bw - 8 * s, byy, bw, bh, "BUILD", true, &theme::play)) buildGameNow();
+    if (buildDone && lastBuild.ok && ui.button("build_open", x + w - 2 * bw - 12 * s, byy, bw, bh, "OPEN FOLDER"))
+        plat::openInShell(lastBuild.folder);
+    if (buildDone && lastBuild.ok && ui.button("build_run", x + w - 3 * bw - 16 * s, byy, bw, bh, "PLAY IT"))
+        plat::restartWith(lastBuild.exe);
+    if (close) {
+        gamebuild::save(project.folder, buildCfg);
+        showBuild = false;
     }
 }

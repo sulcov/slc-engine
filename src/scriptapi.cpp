@@ -1135,7 +1135,11 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
             if (ctx.loadScene) ctx.loadScene(name, at);
             return Value();
         }
-        in.error("game has no method '" + m + "' (try :LoadScene(name))", line);
+        if (m == "Quit") {
+            if (ctx.quit) ctx.quit();
+            return Value();
+        }
+        in.error("game has no method '" + m + "' (try :LoadScene(name) or :Quit())", line);
     }
     if (id <= SIGNAL_BASE) {
         if (m == "Connect") {

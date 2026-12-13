@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <functional>
 #include "version.h"
+#include "gamebuild.h"
 #include "assets.h"
 #include <cstdio>
 #include <cstring>
@@ -1761,6 +1762,66 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.check(fs::exists(fs::u8path(crystalDir + "/project.slcproj")) && fs::exists(fs::u8path(crystalDir + "/main.slc")),
             "the project folder has project.slcproj and main.slc");
     t.check(fs::exists(fs::u8path(crystalDir + "/thumbnail.bmp")), "a thumbnail was made for the launcher");
+    {
+        // BUILD GAME: a folder with the game's program, its data and a zip
+        fs::create_directories(fs::u8path(crystalDir + "/assets/textures"));
+        std::vector<unsigned char> px(96 * 64 * 4);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 96; ++x) {
+                unsigned char* q = &px[(y * 96 + x) * 4];
+                bool gem = std::abs(x - 48) + std::abs(y - 32) < 26;
+                q[0] = gem ? 90 : 20; q[1] = gem ? 230 : 40; q[2] = gem ? 255 : 70; q[3] = 255;
+            }
+        std::vector<unsigned char> png = gamebuild::iconPNG(px, 96, 64, 64);
+        { std::ofstream f(fs::u8path(crystalDir + "/assets/textures/gem.png"), std::ios::binary); f.write((const char*)png.data(), (std::streamsize)png.size()); }
+        lclick("build");
+        t.check(ed.buildOpen(), "BUILD opens the build window");
+        BuildSettings& b = ed.buildSettings();
+        t.check(b.name == "Crystal Run" && b.startScene == "main", "the build starts with the project's name and main scene");
+        b.author = "sulcov";
+        b.version = "1.2.0";
+        b.icon = "assets/textures/gem.png";
+        b.description = "Collect every crystal";
+        t.frame(3);
+        t.shot("15b_build_window");
+        lclick("build_go");
+        t.frame(3);
+        t.shot("15c_build_done");
+        std::string gdir = crystalDir + "/Builds/Crystal Run";
+#if defined(_WIN32)
+        std::string gexe = gdir + "/Crystal Run.exe";
+#else
+        std::string gexe = gdir + "/Crystal Run";
+#endif
+        t.check(fs::exists(fs::u8path(gexe)) && fs::exists(fs::u8path(gdir + "/Crystal Run_Data/main.slc")) &&
+                    fs::exists(fs::u8path(gdir + "/Crystal Run_Data/assets/textures/gem.png")) && fs::exists(fs::u8path(gdir + "/Crystal Run_Data/icon.png")),
+                "the build has the program, the scenes, the assets and the icon");
+        json::Value gj;
+        {
+            std::ifstream f(fs::u8path(gdir + "/Crystal Run_Data/game.json"));
+            std::stringstream ss;
+            ss << f.rdbuf();
+            json::tryParse(ss.str(), gj);
+        }
+        t.check(gj.get("name").str() == "Crystal Run" && gj.get("author").str() == "sulcov" && gj.get("version").str() == "1.2.0" &&
+                    gj.get("startScene").str() == "main", "game.json has the name, author, version and start scene");
+        std::vector<std::string> names;
+        bool zipOk = gamebuild::readZipNames(crystalDir + "/Builds/Crystal Run-1.2.0.zip", names);
+        bool hasExe = false, hasJson = false;
+        for (const std::string& n : names) {
+            if (n == "Crystal Run/Crystal Run" || n == "Crystal Run/Crystal Run.exe") hasExe = true;
+            if (n == "Crystal Run/Crystal Run_Data/game.json") hasJson = true;
+        }
+        t.check(zipOk && hasExe && hasJson, "the zip has the whole game in one folder");
+        t.check(fs::exists(fs::u8path(crystalDir + "/build.json")), "the build settings are kept in the project");
+        BuildResult again = ed.buildGameNow();
+        t.check(again.ok, "building again replaces the old build");
+        lclick("build_close");
+        t.check(!ed.buildOpen(), "X closes the build window");
+        BuildSettings bad = b;
+        bad.startScene = "nothing_here";
+        t.check(!gamebuild::build(crystalDir, bad).ok, "a missing start scene stops the build with an error");
+    }
     ed.addObject(Kind::Part, Shape::Sphere);
     t.frame(3);
     t.shot("15_project_editor");
@@ -2049,7 +2110,20 @@ int main(int argc, char** argv) {
     }
 
     bool test = !testDir.empty();
-    if (!plat::createWindow("SLC Engine", 1600, 900, !test)) {
+
+    // a built game: <Name>.exe with <Name>_Data/game.json next to it
+    GameInfo game;
+    bool built = !test && playFile.empty() && projectArg.empty() && gamebuild::findGame(game);
+    if (built) {
+        std::error_code ec;
+        std::filesystem::current_path(std::filesystem::u8path(game.dataFolder), ec);
+        plat::setDataFolderName(game.author.empty() ? gamebuild::safeName(game.name)
+                                                    : gamebuild::safeName(game.author) + "/" + gamebuild::safeName(game.name));
+        playFile = game.startScene;
+        if (game.fullscreen) fullscreen = true;
+    }
+    int winW = built ? game.width : 1600, winH = built ? game.height : 900;
+    if (!plat::createWindow(built ? game.name.c_str() : "SLC Engine", winW, winH, !test && !built)) {
         std::fprintf(stderr, "Failed to create the window.\n");
         return 1;
     }
@@ -2082,6 +2156,10 @@ int main(int argc, char** argv) {
         if (f.size() > 4 && f.substr(f.size() - 4) == ".slc") f = f.substr(0, f.size() - 4);
         editor.fileName = f;
         editor.standalone = true;
+        if (built) {
+            editor.builtName = game.name;
+            editor.escQuits = game.escQuits;
+        }
         if (fullscreen) plat::setFullscreen(true);
         if (!editor.scene.load(f + ".slc")) editor.scene.makeDefault();
         editor.startPlay();
@@ -2120,7 +2198,8 @@ int main(int argc, char** argv) {
         }
         plat::swapBuffers();
 
-        std::string title = playFile.empty() ? app.title() : std::string("SLC Engine " SLC_VERSION " - ") + editor.fileName + ".slc";
+        std::string title = built ? game.name
+                            : playFile.empty() ? app.title() : std::string("SLC Engine " SLC_VERSION " - ") + editor.fileName + ".slc";
         if (title != lastTitle) { plat::setTitle(title.c_str()); lastTitle = title; }
     }
 

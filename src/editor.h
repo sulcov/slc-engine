@@ -2,6 +2,7 @@
 #pragma once
 #include "net.h"
 #include "scene.h"
+#include "gamebuild.h"
 #include "player.h"
 #include "renderer.h"
 #include "ui.h"
@@ -90,6 +91,9 @@ public:
     const ControlsState& controlsState() const { return controls; }
 
     bool standalone = false;     // game only, no editor (--play)
+    bool escQuits = true;        // standalone: Esc closes the game (a built game can turn it off)
+    std::string builtName;       // a built game's name (its saves are kept under it)
+    bool quitRequested = false;  // game:Quit()
     std::string fileName = "scene";
     Scene scene;
     std::vector<int> selection;  // selected objects (or one service); the last one is the primary
@@ -354,6 +358,18 @@ private:
     Scene beforeJoin;
     std::string joinError;
     void  drawJoin();
+    // BUILD: a finished game with its own .exe, icon and details
+    bool  showBuild = false;
+    BuildSettings buildCfg;
+    BuildResult   lastBuild;
+    bool  buildDone = false;
+    void  openBuild();
+    void  drawBuild();
+public:
+    BuildResult buildGameNow();      // builds with buildCfg (also used by the automatic test)
+    BuildSettings& buildSettings() { return buildCfg; }
+    bool buildOpen() const { return showBuild; }
+private:
     void  mpPlayUpdate(float dt);
     void runMenuItem(const std::string& item);
 

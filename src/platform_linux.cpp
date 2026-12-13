@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "platform.h"
+#include <filesystem>
 
 // GLX is declared by hand so no OpenGL dev headers are needed
 typedef struct __GLXcontextRec* GLXContext;
@@ -327,13 +328,17 @@ std::string exeDir() {
     return sl == std::string::npos ? std::string() : p.substr(0, sl + 1);
 }
 
+static std::string g_dataName = "slc-engine";
+
+void setDataFolderName(const std::string& name) { g_dataName = name.empty() ? std::string("slc-engine") : name; }
+
 std::string userDataDir() {
     const char* xdg = std::getenv("XDG_CONFIG_HOME");
     const char* home = std::getenv("HOME");
     std::string d = xdg && *xdg ? std::string(xdg) : std::string(home ? home : ".") + "/.config";
-    d += "/slc-engine";
-    ::mkdir((d.substr(0, d.rfind('/'))).c_str(), 0755);
-    ::mkdir(d.c_str(), 0755);
+    d += "/" + g_dataName;
+    std::error_code ec;
+    std::filesystem::create_directories(d, ec);
     return d;
 }
 
