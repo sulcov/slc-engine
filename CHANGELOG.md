@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.18.1] - 2026-12-13
+
+### 🔄 Changed
+- The view cube is half the size, so it takes less of the view.
+- Only the sides that face the camera show their names (thin sides were too small to read). Every visible side can still be clicked.
+
 ## [0.18.0] - 2026-12-13
 
 A new editor look: an INSERT window, a color picker, a top bar with icons, new Explorer icons and a view cube. 🎨
@@ -449,7 +455,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/sulcov/slc-engine/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/sulcov/slc-engine/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/sulcov/slc-engine/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/sulcov/slc-engine/compare/v0.15.1...v0.16.0
