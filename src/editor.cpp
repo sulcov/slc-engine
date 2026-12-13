@@ -177,9 +177,17 @@ void Editor::layoutGui() {
 
 void Editor::drawGui(bool editorView) {
     layoutGui();
-    if (editorView) ui.setClip((float)vx, (float)vy, (float)vw, (float)vh);
-    gui::draw(renderer, scene, guiLayout, playing ? guiHover : 0, playing ? guiPressed : 0);
+    gui::DrawState st;
+    st.hover = playing ? guiHover : 0;
+    st.pressed = playing ? guiPressed : 0;
+    st.focus = playing ? guiFocus : 0;
+    st.caret = std::fmod(caretClock, 1.0f) < 0.55f;
+    gui::Rect view{(float)vx, (float)vy, (float)vw, (float)vh};
+    if (editorView) st.baseClip = &view;
+    st.windowH = winH;
+    gui::draw(renderer, scene, guiLayout, st);
     if (editorView) {
+        ui.setClip((float)vx, (float)vy, (float)vw, (float)vh);
         // selected elements: an outline and the anchor point
         float s = ui.s;
         for (int id : selection) {
@@ -187,10 +195,13 @@ void Editor::drawGui(bool editorView) {
             const Entity* e = scene.find(id);
             if (it == guiLayout.rects.end() || !e) continue;
             const gui::Rect& r = it->second;
+            const gui::Xf& xf = guiLayout.nodes[id].xf;
+            renderer.setTransform2D(xf.a, xf.b, xf.c, xf.d, xf.tx, xf.ty);
             ui.outline(r.x - s, r.y - s, r.w + 2 * s, r.h + 2 * s, theme::accent, s);
             float axp = r.x + e->anchor.x * r.w, ayp = r.y + e->anchor.y * r.h;
             ui.rect(axp - 2 * s, ayp - 2 * s, 4 * s, 4 * s, {1, 1, 1});
             ui.rect(axp - s, ayp - s, 2 * s, 2 * s, theme::accent);
+            renderer.setTransform2D(1, 0, 0, 1, 0, 0);
         }
         ui.clearClip();
     }
@@ -711,7 +722,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
         drawRewindHud(in);
     } else if (playing) {
         light.flashlight = flashlight;
-        drawScene(playCam, light, false);
+        drawScene(viewCam, light, false);
         drawPlayHud(in);
     } else {
         if (!(showCode && code.isOpen())) drawScene(edCam, light, true);
@@ -813,7 +824,7 @@ void Editor::editorUpdate(const plat::Input& in, float dt) {
             dragDirX = dx / len;
             dragDirY = dy / len;
             dragPxPerUnit = len / size;
-        } else if (int gid = gui::hit(scene, guiLayout, in.mouseX, in.mouseY, false)) {
+        } else if (int gid = gui::hit(scene, guiLayout, in.mouseX, in.mouseY, gui::Hit::Any)) {
             // GUI elements are on top of the 3D view: select and start dragging
             bool additive = in.down[plat::KEY_CTRL] || in.down[plat::KEY_SHIFT];
             if (!(isSelected(gid) && !additive)) select(gid, additive);
@@ -1002,7 +1013,7 @@ int Editor::insertParent() const {
 int Editor::insertParentFor(Kind kind) const {
     int p = insertParent();
     const Entity* sel = scene.find(primary());
-    if (kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel) {
+    if (kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel || kind == Kind::TextBox) {
         if (sel && sel->kind == Kind::Frame) return sel->id;   // inside the selected frame
         if (primary() == GUI_SERVICE || (sel && sel->isGui())) return sel && sel->isGui() ? sel->parent : GUI_SERVICE;
         return GUI_SERVICE;
@@ -1268,7 +1279,7 @@ bool Editor::worldToScreen(const vec3& p, float& sx, float& sy) const {
 }
 
 void Editor::mouseRay(float mx, float my, vec3& origin, vec3& dir) const {
-    const Camera& cam = playing ? playCam : edCam;
+    const Camera& cam = playing ? viewCam : edCam;
     mat4 proj = mat4::perspective(cam.fov, (float)vw / (float)vh, 0.05f, 1000.0f);
     mat4 view = mat4::lookAt(cam.pos, cam.pos + cam.forward(), {0, 1, 0});
     mat4 inv = (proj * view).inverse();
@@ -1766,6 +1777,7 @@ void Editor::drawLeftPanel(const plat::Input& in) {
         {"FRAME", Kind::Frame, Shape::Cube, 0},    {"LABEL", Kind::TextLabel, Shape::Cube, 0},
         {"BUTTON", Kind::TextButton, Shape::Cube, 0}, {"IMAGE", Kind::ImageLabel, Shape::Cube, 0},
         {"EFFECT", Kind::Effect, Shape::Cube, 0},  {"ANIMATION", Kind::Animation, Shape::Cube, 0},
+        {"TEXTBOX", Kind::TextBox, Shape::Cube, 0},
     };
     const int nb = (int)(sizeof(buttons) / sizeof(buttons[0]));
     // one column when the panel is narrow, two when there is room for the labels
@@ -1940,6 +1952,7 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
                 case Kind::TextButton: ic = {0.45f, 0.70f, 1.00f}; letter = "B"; break;
                 case Kind::ImageLabel: ic = {0.80f, 0.82f, 0.88f}; letter = "I"; break;
                 case Kind::Animation: ic = {0.98f, 0.62f, 0.25f}; letter = "A"; break;
+                case Kind::TextBox: ic = {0.95f, 0.95f, 0.97f}; letter = "_"; break;
                 default:
                     ic = e->color;
                     if (e->shape == Shape::Spawn) letter = "P";
@@ -1980,7 +1993,7 @@ void Editor::openMenu(int target, float x, float y) {
     if (target == LIGHTING) {
         menu.items = {"PRESET: DAY", "PRESET: SUNSET", "PRESET: NIGHT", "PRESET: FOG"};
     } else {
-        if (inGui) menu.items = {"INSERT FRAME", "INSERT TEXTLABEL", "INSERT TEXTBUTTON", "INSERT IMAGELABEL", "INSERT SOUND"};
+        if (inGui) menu.items = {"INSERT FRAME", "INSERT TEXTLABEL", "INSERT TEXTBUTTON", "INSERT TEXTBOX", "INSERT IMAGELABEL", "INSERT SOUND"};
         else menu.items = {"INSERT PART", "INSERT LIGHT", "INSERT MODEL", "INSERT FOLDER", "INSERT SCRIPT", "INSERT SOUND", "INSERT EFFECT", "INSERT ANIMATION"};
         if (!isService(target)) {
             const Entity* e = scene.find(target);
@@ -2059,6 +2072,7 @@ void Editor::runMenuItem(const std::string& item) {
     else if (item == "INSERT FRAME") addObject(Kind::Frame);
     else if (item == "INSERT TEXTLABEL") addObject(Kind::TextLabel);
     else if (item == "INSERT TEXTBUTTON") addObject(Kind::TextButton);
+    else if (item == "INSERT TEXTBOX") addObject(Kind::TextBox);
     else if (item == "INSERT IMAGELABEL") addObject(Kind::ImageLabel);
     else if (item == "PLAY SOUND") { if (Entity* e = scene.find(menu.target)) previewSound(*e); }
     else if (item == "STOP SOUND") { if (Entity* e = scene.find(menu.target)) sounds::stop(*e); }
@@ -2251,6 +2265,8 @@ void Editor::drawPropertiesContent(float x, float& y, float iw) {
         y += rh + p;
         if (ui.button("g_button", x, y, bw, rh, "+ BUTTON")) addObject(Kind::TextButton);
         if (ui.button("g_image", x + bw + p, y, bw, rh, "+ IMAGE")) addObject(Kind::ImageLabel);
+        y += rh + p;
+        if (ui.button("g_textbox", x, y, bw, rh, "+ TEXTBOX")) addObject(Kind::TextBox);
         y += rh + 2 * p;
         y += wrapText(ui, x, y, iw, "POSITION AND SIZE ARE PIXELS PLUS A PERCENTAGE OF THE PARENT (THE SCREEN OR A FRAME), "
                                     "SO THE LAYOUT FITS ANY WINDOW SIZE. CLICK AND DRAG ELEMENTS IN THE VIEW.", theme::dim) + p;
@@ -2587,6 +2603,21 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         }
         ui.checkbox("vis", x, y, iw, "VISIBLE", e.visible);
         y += rh + p;
+        {
+            rowLabel("Z INDEX");
+            float z = (float)e.zindex;
+            if (ui.dragFloat("gz", fx, y, fw, rh, z, 0.05f, 0)) e.zindex = (int)std::round(z);
+            y += rh + p;
+            rowLabel("ROTATION");
+            ui.dragFloat("grot", fx, y, fw, rh, e.grot, 0.5f, 1);
+            y += rh + p;
+            float half = iw / 2;
+            ui.checkbox("gclip", x, y, half, "CLIP KIDS", e.clipChildren);
+            ui.checkbox("gscroll", x + half, y, half, "SCROLLABLE", e.scrollable);
+            y += rh + p;
+            ui.checkbox("gpass", x, y, iw, "MOUSE PASSES THROUGH", e.mousePass);
+            y += rh + p;
+        }
 
         sectionRow(ui, x, y, iw, e.kind == Kind::ImageLabel ? "IMAGE" : "BACKGROUND");
         if (e.kind == Kind::ImageLabel) {
@@ -2613,22 +2644,35 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         y += rh + p;
         if (e.border > 0) colorEditorAs(e.borderColor, "BORDER C", "bc");
 
-        if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+        if (e.hasText()) {
             sectionRow(ui, x, y, iw, "TEXT");
             rowLabel("TEXT");
             ui.textField("text", fx, y, fw, rh, e.text);
             y += rh + p;
-            float ts = (float)e.textSize;
-            rowLabel("SIZE");
-            if (ui.dragFloat("tsize", fx, y, fw, rh, ts, 0.05f, 0)) e.textSize = (int)clampf(std::round(ts), 1, 16);
-            y += rh + p;
+            if (e.kind == Kind::TextBox) {
+                rowLabel("HINT");
+                ui.textField("tph", fx, y, fw, rh, e.placeholder);
+                y += rh + p;
+                ui.checkbox("tnum", x, y, iw, "NUMBERS ONLY", e.numbersOnly);
+                y += rh + p;
+            }
             int dir;
+            static const char* fontNames[5] = {"PIXEL", "SANS", "BOLD", "MONO", "TITLE"};
+            cycle("FONT", "font", fontNames[std::max(0, std::min(4, e.font))], dir);
+            if (dir) e.font = (e.font + 5 + dir) % 5;
+            float ts = e.textSize;
+            rowLabel("SIZE");
+            if (ui.dragFloat("tsize", fx, y, fw, rh, ts, 0.02f, e.font == 0 ? 0 : 1))
+                e.textSize = e.font == 0 ? clampf(std::round(ts), 1, 16) : clampf(std::round(ts * 10) / 10, 0.5f, 16);
+            y += rh + p;
             const char* al[3] = {"LEFT", "CENTER", "RIGHT"};
             cycle("ALIGN", "align", al[e.align], dir);
             if (dir) e.align = (e.align + 3 + dir) % 3;
             colorEditorAs(e.textColor, "TEXT C", "tc");
         }
-        if (e.kind == Kind::TextButton)
+        if (e.kind == Kind::TextBox)
+            y += wrapText(ui, x, y, iw, "THE PLAYER CLICKS IT AND TYPES. SCRIPTS: box.Submitted:Connect(function(text) ... end)", theme::dim) + p;
+        else if (e.kind == Kind::TextButton)
             y += wrapText(ui, x, y, iw, "SCRIPTS: button.Clicked:Connect(function() ... end). IN THE GAME, HOLD ALT TO USE THE MOUSE.", theme::dim) + p;
         else
             y += wrapText(ui, x, y, iw, "DRAWN ON TOP OF THE GAME. DRAG IT IN THE VIEW TO MOVE IT.", theme::dim) + p;
@@ -2640,6 +2684,8 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
     if (e0.kind == Kind::Script) {
         sectionRow(ui, x, y, iw, "SCRIPT");
         ui.checkbox("vis", x, y, iw, "ENABLED", e0.visible);
+        y += rh + p;
+        ui.checkbox("module", x, y, iw, "MODULE (RUNS WHEN REQUIRED)", e0.module);
         y += rh + p;
         int lines = 0;
         for (char c : e0.source) if (c == '\n') ++lines;
@@ -2653,7 +2699,8 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         if (ui.button("edit", x, y, iw, rh, "EDIT SCRIPT", false, &theme::accent)) openScript(id);
         y += rh + 2 * p;
         bool live = scene.rootService(id) == WORKSPACE;
-        y += wrapText(ui, x, y, iw, live ? "RUNS WHEN YOU PRESS PLAY. DOUBLE-CLICK IT IN THE EXPLORER TO EDIT."
+        if (e0.module) y += wrapText(ui, x, y, iw, "A MODULE DOESN'T RUN BY ITSELF. OTHER SCRIPTS GET WHAT IT RETURNS WITH require(" + e0.name + ").", theme::dim) + p;
+        else y += wrapText(ui, x, y, iw, live ? "RUNS WHEN YOU PRESS PLAY. DOUBLE-CLICK IT IN THE EXPLORER TO EDIT."
                                          : "NOT IN WORKSPACE, SO IT WON'T RUN. MOVE IT INTO WORKSPACE TO RUN IT.",
                       live ? theme::dim : theme::danger) + p;
         float bw = (iw - p) / 2;
@@ -3058,7 +3105,12 @@ void Editor::startPlay(bool here) {
     }
     plat::setMouseLocked(true);
     scriptMouseFree = mouseFree = false;
-    guiHover = guiPressed = guiDrag = 0;
+    guiHover = guiPressed = guiDrag = guiFocus = guiOver = 0;
+    guiLeftDown = false;
+    camState = CameraState();
+    pendingScene.clear();
+    sceneSwitched = false;
+    playSceneName = fileName;
     for (Entity& e : scene.entities) {
         e.vel = {};
         e.asleep = false;
@@ -3087,6 +3139,17 @@ void Editor::startPlay(bool here) {
         x = it->second.x; y = it->second.y; w = it->second.w; h = it->second.h;
         return true;
     };
+    ctx.guiContentHeight = [this](int id) {
+        layoutGui();
+        auto it = guiLayout.nodes.find(id);
+        return it == guiLayout.nodes.end() ? 0.0f : it->second.contentH;
+    };
+    ctx.guiFocus = &guiFocus;
+    ctx.camera = &camState;
+    ctx.loadScene = [this](const std::string& name, const std::string& at) { pendingScene = name; pendingStart = at; };
+    ctx.sceneName = playSceneName;
+    playCtx = ctx;
+    scripts.resetShared();
     int n = 0;
     for (const Entity& e : scene.entities) if (e.kind == Kind::Script && e.live && e.visible) ++n;
     if (n) addOutput("--- test started, running " + std::to_string(n) + (n == 1 ? " script ---" : " scripts ---"), false);
@@ -3096,6 +3159,83 @@ void Editor::startPlay(bool here) {
     anim::startAll(scene);
     scripts.start(ctx);
     scene.refresh();
+    updateViewCam();
+}
+
+void Editor::updateViewCam() {
+    if (camState.lookRequest) {   // Player:LookAt / Player.LookDirection
+        vec3 d = normalize(camState.look);
+        playCam.yaw = std::atan2(d.x, -d.z);
+        playCam.pitch = clampf(std::asin(clampf(d.y, -1, 1)), -1.5f, 1.5f);
+        camState.lookRequest = false;
+        lookDir = playCam.forward();
+    }
+    playCam.fov = camState.fov * DEG;
+    if (camState.mode == 0) {
+        camState.pos = playCam.pos;
+        camState.dir = playCam.forward();
+        viewCam = playCam;
+    } else {
+        vec3 d = normalize(camState.dir);
+        viewCam.pos = camState.pos;
+        viewCam.yaw = std::atan2(d.x, -d.z);
+        viewCam.pitch = std::asin(clampf(d.y, -0.999f, 0.999f));
+        viewCam.fov = playCam.fov;
+    }
+}
+
+void Editor::switchScene() {
+    std::string name = pendingScene, at = pendingStart;
+    pendingScene.clear();
+    pendingStart.clear();
+    std::string file = name;
+    if (file.size() < 4 || file.compare(file.size() - 4, 4, ".slc") != 0) file += ".slc";
+    Scene next;
+    if (!next.load(file)) {
+        addOutput("game:LoadScene: there is no scene \"" + name + "\" (" + file + " in the project folder)", true);
+        return;
+    }
+    // the old scene stops; `shared` and DataSave stay
+    scripts.stop();
+    sounds::stopAll(scene);
+    vfx::clearAll();
+    timeline.clear();
+    scene = next;
+    sceneSwitched = true;
+    playSceneName = file.substr(0, file.size() - 4);
+    gemsTotal = gemsTaken = 0;
+    won = false;
+    for (Entity& e : scene.entities) {
+        e.basePos = e.pos;
+        e.baseRotY = e.rot.y;
+        e.time = 0;
+        e.collected = false;
+        e.vel = {};
+        e.asleep = false;
+        if (e.live && e.behavior == Behavior::Collect) ++gemsTotal;
+    }
+    respawn();
+    if (!at.empty()) {
+        const Entity* start = nullptr;
+        for (const Entity& e : scene.entities) if (e.name == at && e.hasTransform()) { start = &e; break; }
+        if (start) {
+            player.pos = start->pos + vec3(0, start->scale.y * 0.5f + 0.01f, 0);
+            playCam.yaw = start->rot.y * DEG;
+        } else addOutput("game:LoadScene: no part named \"" + at + "\" in " + name + " - starting at its player start", true);
+    }
+    guiHover = guiPressed = guiFocus = guiOver = 0;
+    touching.clear();
+    camState = CameraState();
+    playCam.pos = player.eye();
+    addOutput("--- scene " + playSceneName + " ---", false);
+    for (Entity& e : scene.entities)
+        if (e.kind == Kind::Sound && e.live && e.autoplay) sounds::play(e);
+    anim::startAll(scene);
+    playCtx.scene = &scene;
+    playCtx.sceneName = playSceneName;
+    scripts.start(playCtx);
+    scene.refresh();
+    updateViewCam();
 }
 
 void Editor::stopPlay() {
@@ -3118,7 +3258,7 @@ void Editor::stopPlay() {
         testEnd = playBackup = scene;
     }
     // offer to keep what the test changed
-    keepCount = standalone ? 0 : countTestChanges(playBackup, testEnd);
+    keepCount = standalone || sceneSwitched ? 0 : countTestChanges(playBackup, testEnd);
     keepOffer = keepCount > 0;
     keepTimer = 20;
     mouseFree = scriptMouseFree = false;
@@ -3147,7 +3287,8 @@ void Editor::respawn() {
 
 void Editor::playUpdate(const plat::Input& in, float dt) {
     if (in.pressed[plat::KEY_ESC]) {
-        if (liveCode) { liveCode = false; code.focused = false; }
+        if (guiFocus) guiFocus = 0;   // stop typing in a TextBox
+        else if (liveCode) { liveCode = false; code.focused = false; }
         else { stopPlay(); return; }
     }
     if (in.pressed[plat::KEY_F1] && !standalone && timeline.count() > 0) { enterRewind(); return; }
@@ -3156,26 +3297,83 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
         else openLiveCode();
     }
     // the mouse: locked for looking around, or free for GUI buttons (hold Alt, or a script sets MouseFree)
-    bool wantFree = scriptMouseFree || in.down[plat::KEY_ALT] || liveCode;
+    bool wantFree = scriptMouseFree || in.down[plat::KEY_ALT] || liveCode || camState.mode == 1;
     if (wantFree && plat::mouseLocked()) plat::setMouseLocked(false);
     if (!wantFree && mouseFree) plat::setMouseLocked(true);   // Alt released: back to looking around
     mouseFree = wantFree;
     if (!mouseFree && !plat::mouseLocked() && in.mousePressed[plat::MOUSE_LEFT]) plat::setMouseLocked(true);
     bool active = plat::mouseLocked() || mouseFree;
 
-    // GUI buttons
+    // GUI: the element under the mouse, clicks, typing in a TextBox, scrolling
     layoutGui();
-    guiHover = mouseFree ? gui::hit(scene, guiLayout, in.mouseX, in.mouseY, true) : 0;
-    if (mouseFree && in.mousePressed[plat::MOUSE_LEFT]) guiPressed = guiHover;
-    if (guiPressed && !in.mouseDown[plat::MOUSE_LEFT]) {
+    caretClock += dt;
+    if (guiFocus) {
+        const Entity* f = scene.find(guiFocus);
+        if (!f || f->kind != Kind::TextBox || !guiLayout.rects.count(guiFocus)) guiFocus = 0;
+    }
+    int top = mouseFree ? gui::hit(scene, guiLayout, in.mouseX, in.mouseY, gui::Hit::Mouse) : 0;
+    guiHover = top;
+    auto mouseAt = [&]() { return std::vector<slc::Value>{slc::Value::number(in.mouseX), slc::Value::number(in.mouseY)}; };
+    if (top != guiOver) {
+        int old = guiOver;
+        guiOver = top;
+        if (old && scene.find(old)) scripts.guiEvent(old, "MouseLeave", {});
+        if (top) scripts.guiEvent(top, "MouseEnter", {});
+    }
+    if (mouseFree && in.mousePressed[plat::MOUSE_LEFT]) {
+        guiPressed = top;
+        const Entity* t = scene.find(top);
+        int nf = t && t->kind == Kind::TextBox ? top : 0;
+        if (nf != guiFocus) { guiFocus = nf; caretClock = 0; }
+        if (top) scripts.guiEvent(top, "MouseDown", mouseAt());
+    }
+    if (mouseFree && in.mousePressed[plat::MOUSE_RIGHT] && top) scripts.guiEvent(top, "RightClicked", mouseAt());
+    if (guiLeftDown && !in.mouseDown[plat::MOUSE_LEFT]) {
         int b = guiPressed;
         guiPressed = 0;
-        if (b == guiHover) scripts.clicked(b);
+        if (top) scripts.guiEvent(top, "MouseUp", mouseAt());
+        if (b && b == top && scene.find(b)) scripts.clicked(b);
+    }
+    guiLeftDown = in.mouseDown[plat::MOUSE_LEFT];
+    bool typing = guiFocus != 0;
+    if (typing) {
+        Entity* tb = scene.find(guiFocus);
+        std::string before = tb->text;
+        for (char ch : in.text) {
+            if (ch == '\b') {
+                while (!tb->text.empty() && ((unsigned char)tb->text.back() & 0xC0) == 0x80) tb->text.pop_back();   // a whole UTF-8 letter
+                if (!tb->text.empty()) tb->text.pop_back();
+            } else if ((unsigned char)ch >= 32 && ch != 127) {
+                if (tb->numbersOnly && !(std::isdigit((unsigned char)ch) || ch == '-' || ch == '.' || ch == ',')) continue;
+                if (tb->text.size() < 1000) tb->text += (tb->numbersOnly && ch == ',') ? '.' : ch;
+            }
+        }
+        int id = guiFocus;
+        if (tb->text != before) { caretClock = 0; scripts.guiEvent(id, "TextChanged", {slc::Value::string(tb->text)}); }
+        if (in.pressed[plat::KEY_ENTER] && scene.find(id)) {
+            std::string t = scene.find(id)->text;
+            guiFocus = 0;
+            scripts.guiEvent(id, "Submitted", {slc::Value::string(t)});
+        }
+    }
+    bool scrolled = false;
+    if (in.wheel != 0 && mouseFree) {
+        for (int q = gui::hit(scene, guiLayout, in.mouseX, in.mouseY, gui::Hit::Any); q > 0; ) {
+            Entity* e = scene.find(q);
+            if (!e) break;
+            if (e->scrollable && guiLayout.rects.count(q)) {
+                float maxY = std::max(0.0f, guiLayout.nodes[q].contentH - guiLayout.rects[q].h);
+                e->scrollY = clampf(e->scrollY - in.wheel * 40.0f, 0, maxY);
+                scrolled = true;
+                break;
+            }
+            q = e->parent;
+        }
     }
 
-    // keyboard and mouse for scripts (not while typing code)
+    // keyboard and mouse for scripts (not while typing code or text)
     if (!liveCode) {
-        for (int k = 0; k < plat::KEY_COUNT; ++k) {
+        for (int k = 0; k < plat::KEY_COUNT && !typing; ++k) {
             if (!*keyName(k)) continue;
             bool was = controls.keys[k];
             controls.keys[k] = in.down[k];
@@ -3191,7 +3389,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
             if (in.mousePressed[b] && usable && !onButton) scripts.controlEvent("MousePress", slc::Value::string(mouseNames[b]));
             else if (was && !in.mouseDown[b]) scripts.controlEvent("MouseRelease", slc::Value::string(mouseNames[b]));
         }
-        if (in.wheel != 0) scripts.controlEvent("Scroll", slc::Value::number(in.wheel));
+        if (in.wheel != 0 && !scrolled) scripts.controlEvent("Scroll", slc::Value::number(in.wheel));
         controls.mousePos = mouseFree ? vec3(in.mouseX, in.mouseY, 0) : vec3(winW * 0.5f, winH * 0.5f, 0);
         controls.mouseMove = {in.mouseDX, in.mouseDY, 0};
         // what the crosshair (or the free mouse) points at
@@ -3205,7 +3403,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     }
 
     PlayerInput pi;
-    if (active && !liveCode) {
+    if (active && !liveCode && !typing) {
         if (plat::mouseLocked()) {
             playCam.yaw += in.mouseDX * 0.0022f;
             playCam.pitch = clampf(playCam.pitch - in.mouseDY * 0.0022f, -1.5f, 1.5f);
@@ -3300,6 +3498,8 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     for (int id : fresh) scripts.touched(id);
     scripts.update(dt);
     scene.refresh();
+    updateViewCam();
+    if (!pendingScene.empty()) { switchScene(); if (!playing) return; }
     // the recorder for rewind
     if (!standalone) timeline.record(scene, player.pos, playCam.yaw, playCam.pitch, output.size(), dt);
 
@@ -3310,7 +3510,7 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
 
     // sounds: 3D position, and Ended events
     std::vector<int> ended;
-    sounds::update(scene, playCam.pos, playCam.right(), ended);
+    sounds::update(scene, viewCam.pos, viewCam.right(), ended);
     for (int id : ended) scripts.soundEnded(id);
     if (msgTime > 0) msgTime -= dt;
 }
@@ -3324,7 +3524,7 @@ void Editor::drawPlayHud(const plat::Input& in) {
             float sx, sy;
             vec3 top = o.pos + vec3(0, (o.crouch ? 1.2f : 1.75f) + 0.35f, 0);
             if (!worldToScreen(top, sx, sy)) continue;
-            float d = length(top - playCam.pos);
+            float d = length(top - viewCam.pos);
             if (d > 80) continue;
             float tw = ui.textW(o.name.c_str());
             ui.rect(sx - tw * 0.5f - 3 * s, sy - 10 * s, tw + 6 * s, 10 * s, {0, 0, 0}, 0.5f);

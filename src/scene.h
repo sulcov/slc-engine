@@ -21,7 +21,7 @@ constexpr int GUI_SERVICE = -4;
 const char* serviceName(int id);   // "Workspace", "Lighting", "GameStorage", "GUI"
 inline bool isService(int id) { return id == WORKSPACE || id == LIGHTING || id == GAMESTORAGE || id == GUI_SERVICE; }
 
-enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect, Animation, Count };
+enum class Kind { Part, Model, Folder, Light, MeshPart, Script, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect, Animation, TextBox, Count };
 
 // Animations: an Animation object moves the object it is in and the objects inside that.
 // A key says how far an object is from where it was placed (its rest pose) at one moment.
@@ -112,10 +112,20 @@ struct Entity {
     float       bgAlpha = 1.0f;       // 0 = invisible background
     std::string text;
     vec3        textColor{1, 1, 1};
-    int         textSize = 2;         // size of one font pixel, in screen pixels
+    float       textSize = 2;         // a line of text is 9 * TextSize pixels tall (the pixel font: one font pixel = TextSize pixels)
     int         align = 1;            // 0 left, 1 center, 2 right
     float       border = 0;           // border width in pixels
     vec3        borderColor{0.1f, 0.1f, 0.1f};
+    int         font = 0;             // 0 Pixel, 1 Sans, 2 Bold, 3 Mono, 4 Title
+    int         zindex = 0;           // higher = drawn on top of its brothers and sisters
+    float       grot = 0;             // rotation in degrees (children turn with it)
+    bool        clipChildren = false; // children are cut off at the element's edges
+    bool        scrollable = false;   // the mouse wheel scrolls the children (cuts them off too)
+    float       scrollY = 0;          // how far it is scrolled, in pixels
+    bool        mousePass = false;    // the mouse goes through it to what is below
+    std::string placeholder;          // TextBox: grey text while empty
+    bool        numbersOnly = false;  // TextBox: only digits, - and .
+    bool        module = false;       // Script: runs only when another script require()s it
 
     // effects (particles): color = start color, glow = added light, visible = enabled
     float       rate = 20;            // particles per second
@@ -152,7 +162,8 @@ struct Entity {
     std::vector<AnimRest> animRest;   // where the animated objects were when it first played
 
     bool isGroup() const { return kind == Kind::Model || kind == Kind::Folder; }
-    bool isGui() const { return kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel; }
+    bool isGui() const { return kind == Kind::Frame || kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::ImageLabel || kind == Kind::TextBox; }
+    bool hasText() const { return kind == Kind::TextLabel || kind == Kind::TextButton || kind == Kind::TextBox; }
     bool hasTransform() const { return !isGroup() && kind != Kind::Script && kind != Kind::Sound && kind != Kind::Animation && !isGui(); }
     bool isGeometry() const { return kind == Kind::Part || kind == Kind::MeshPart; }
     bool isMarker() const { return kind == Kind::Light || kind == Kind::Effect; }   // small cubes, editor only

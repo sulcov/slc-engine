@@ -152,6 +152,18 @@ private:
     bool  scriptMouseFree = false;   // game.Player.MouseFree
     bool  mouseFree = false;         // the mouse is free for GUI this frame (Alt or script)
     int   guiDrag = 0;               // dragging GUI elements in the editor view
+    int   guiFocus = 0;              // the TextBox being typed in (in a test)
+    int   guiOver = 0;               // the GUI element under the mouse (for MouseEnter / MouseLeave)
+    float caretClock = 0;
+    CameraState camState;            // Camera.Mode, Position, ... (scripts)
+    Camera viewCam;                  // what the test shows (the player's eyes, or the fixed camera)
+    std::string pendingScene, pendingStart;   // game:LoadScene, done after the frame
+    bool sceneSwitched = false;      // the test moved to another scene: nothing to keep afterwards
+    std::string playSceneName;
+    ScriptContext playCtx;
+    void switchScene();
+    void updateViewCam();
+    bool guiLeftDown = false;
     float guiDragX = 0, guiDragY = 0;
     std::vector<std::pair<int, UDim2>> guiOrig;
     void  layoutGui();
@@ -313,6 +325,11 @@ public:
     bool joinedGame() const { return mpJoined; }
     bool joinOpen() const { return showJoin; }
     const Scene& playBackupScene() const { return playBackup; }
+    const Camera& viewCamera() const { return viewCam; }
+    vec3 playerPos() const { return player.pos; }
+    void layoutGuiNow() { layoutGui(); }
+    int guiFocused() const { return guiFocus; }
+    bool switchedScene() const { return sceneSwitched; }
     std::string joinCode, joinName;
     // the animator: edit an Animation's keys on a timeline under the view
     int   animatorOpen() const { return animEdit; }

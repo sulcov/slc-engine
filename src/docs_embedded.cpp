@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.13.1**.
+This documentation describes **version 0.14.0**.
 
 ## Contents
 
@@ -29,6 +29,7 @@ This documentation describes **version 0.13.1**.
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
 | [Testing: Test, Test here, rewind, live code](testing.md) | Testing your game, going back in time, changing scripts while it runs, keeping what a test changed |
 | [Animation](animation.md) | The animator, keys and easing, importing Blender animations (.glb), playing them from scripts |
+| [Camera, scenes and scripts working together](game-toolkit.md) | A fixed camera, switching scenes, `shared`, your own Signals, Module scripts and `require` |
 | [Multiplayer](multiplayer.md) | Hosting a game, joining with a code or from the list, the Multiplayer Test, scripting with Multiplayer |
 | [Gameplay](gameplay.md) | Player controls, collisions, behaviors |
 | [Physics](physics.md) | Frozen and unfrozen parts: falling, stacking, pushing |
@@ -203,6 +204,7 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `anim.*` | Animations: keys, sampling, rest poses, playing; quaternion math |
 | `gltf.*` | glTF 2.0 import (.glb / .gltf): meshes to .obj, animations baked into keys |
 | `net.*` | Multiplayer over UDP: hosting, joining, game codes, sending the scene, player positions, script messages, the game browser |
+| `fonts_embedded.*` | The smooth GUI fonts (Sans, Bold, Mono, Title), baked by `tools/bake_fonts.py` |
 | `theme.*` | The UI colors in use, the ready-made themes, the custom theme, `settings.json` |
 | `settingsui.*` | The theme picker and theme designer, shared by the launcher and the editor |
 | `script.*` | The SLC language: lexer, parser (syntax tree), tree-walking interpreter, values, built-in functions. Knows nothing about scenes. |
@@ -817,6 +819,149 @@ See [Scripting with SLC](scripting.md).
     }
     {
         std::string t;
+        t += R"SLCDOC(# Camera, scenes and scripts working together
+
+Tools for bigger games: a camera you control, several scenes, and many scripts that talk to each other.
+
+## Camera
+
+`Camera` (also `game.Camera` and `workspace.Camera`) is what the player sees.
+
+| Property | Type | |
+|---|---|---|
+| `Mode` | text | `"FirstPerson"` (default): the camera is the player's eyes. `"Fixed"`: it stays where `Position` and `LookAt` put it. |
+| `Position` | vector | Where the camera is. In FirstPerson it follows the eyes (read it to know where they are). |
+| `LookDirection` | vector | Where it looks |
+| `FieldOfView` | number | Degrees, 10–120. Default 70. Smaller = zoomed in. Works in both modes. |
+
+| Method | |
+|---|---|
+| `Camera:LookAt(point)` | Turns the camera towards a point (from its Position) |
+
+With a **Fixed** camera the mouse cursor is free all the time, so the player can click the GUI and objects in the world. `Controls.Target` tells which object is under the cursor. The player still walks with WASD unless you stop them with `game.Player.WalkSpeed = 0`.
+
+```slc
+-- sitting behind the counter: a fixed view of the window and the counter
+Camera.Mode = "Fixed"
+Camera.Position = workspace.CounterSeat.Position + Vector(0, 1.2, 0)
+Camera:LookAt(workspace.Window.Position)
+Camera.FieldOfView = 55
+game.Player.WalkSpeed = 0
+
+-- getting up again
+gui.Leave.Clicked:Connect(function()
+    Camera.Mode = "FirstPerson"
+    game.Player.WalkSpeed = 5
+end)
+```
+
+To turn the **player** (in FirstPerson), use `game.Player:LookAt(point)` or set `game.Player.LookDirection`.
+
+## Scripts working together
+
+A bigger game has several systems: money, the inventory, customers... Keep each in its own script and connect them with these three things.
+
+### shared
+
+`shared` is one map that every script sees. Put values in it, read them anywhere.
+
+```slc
+-- script "Economy"
+shared.money = 250
+
+-- script "Shop"
+if shared.money >= price then
+    shared.money -= price
+end
+```
+
+`shared` starts empty at every TEST and is kept when you switch scenes with `game:LoadScene`.
+
+### Signals: your own events
+
+`Signal()` makes an event of your own. `:Connect(function)` listens, `:Fire(...)` calls every listener with the values you give.
+
+```slc
+shared.moneyChanged = Signal()
+
+-- anywhere: listen
+shared.moneyChanged:Connect(function(amount)
+    gui.Money.Text = amount .. " $"
+end)
+
+-- anywhere: fire
+shared.money += 30
+shared.moneyChanged:Fire(shared.money)
+```
+
+### Modules
+
+A **module** is a Script with **Module** turned on (Properties > MODULE). It doesn't run by itself. The first `require(module)` runs it and gives back what it returns. Every later `require` gives the same value, so all scripts share the module's lists, maps, functions and signals.
+
+```slc
+-- Script "Inventory" in GameStorage, with Module on
+local inv = {items = [], changed = Signal()}
+
+inv.add = function(name)
+    inv.items:push(name)
+    inv.changed:Fire(name)
+end
+
+inv.has = function(name)
+    return inv.items:find(name) ~= nil
+end
+
+return inv
+```
+
+```slc
+-- any other script
+local inv = require(game.GameStorage.Inventory)
+inv.changed:Connect(function(name) message("You got " .. name, 2) end)
+inv.add("old radio")
+```
+
+Modules can require other modules. Two modules that require each other give an error.
+
+## Switching scenes
+
+A project can have more scenes (`.slc` files in the project folder, made with **NEW** / **SAVE** in the editor). During a test:
+
+```slc
+game:LoadScene("tunnels")                 -- tunnels.slc, the player at its player start
+game:LoadScene("tunnels", "Entrance")     -- ...standing on the part called "Entrance"
+print(game.SceneName)                     -- "tunnels"
+```
+
+What happens:
+
+- the current scene's scripts, sounds and effects stop;
+- the new scene loads, and its scripts start;
+- **`shared` and `DataSave` are kept**, so carry the inventory and money there. The Camera goes back to FirstPerson;
+- the scene switches after the current frame, so the code after `LoadScene` still runs.
+
+When the test ends, the editor shows the scene you started from, and nothing is offered to keep.
+
+## The player start
+
+Scripts can move the player start, and `Respawn()` uses where it is now (and which way it faces):
+
+```slc
+local start = workspace["Player start"]
+start.Position = workspace.Checkpoint.Position + Vector(0, 1, 0)
+start.Rotation = Vector(0, 90, 0)
+game.Player:Respawn()
+```
+
+## Good to know
+
+- GUI elements made with `new()` and given a Parent are drawn on top of what was there before (later = on top), unless a ZIndex says otherwise. Moving an element to another parent doesn't change its order; use ZIndex for that.
+- More about the mouse on the GUI, TextBoxes, scrolling and fonts: [GUI](gui.md).
+)SLCDOC";
+        list.push_back({"game-toolkit", t});
+    }
+    {
+        std::string t;
         t += R"SLCDOC(# Gameplay
 
 Press `F5` or **TEST** to test the scene in first person (`F6`, or the arrow next to TEST → **TEST HERE**, starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
@@ -955,7 +1100,7 @@ Next: [Editor](editor.md).
     }
     {
         std::string t;
-        t += R"SLCDOC(# GUI: frames, labels, buttons and images
+        t += R"SLCDOC(# GUI: frames, labels, buttons, text boxes and images
 
 The **GUI** service in the Explorer holds 2D elements that are drawn on top of the game: a score, a health bar, a main menu, a "You win!" screen, a picture.
 
@@ -964,7 +1109,10 @@ The **GUI** service in the Explorer holds 2D elements that are drawn on top of t
 | **Frame** | FRAME | A rectangle. Used as a background and to group other elements. |
 | **TextLabel** | LABEL | Text (with an optional background) |
 | **TextButton** | BUTTON | Text that can be clicked; scripts react with `Clicked` |
+| **TextBox** | TEXTBOX | A field the player clicks and types into (a name, a price...) |
 | **ImageLabel** | IMAGE | A picture from `assets` |
+
+Every element can react to the mouse (MouseDown, MouseUp, MouseEnter, MouseLeave, Clicked), be turned (Rotation), go on top of others (ZIndex), and cut off or scroll what is inside it.
 
 ## Building a GUI
 
@@ -1010,25 +1158,131 @@ The final value is *percentage of the parent + pixels*. So the layout adapts to 
 | `BackgroundOpacity` | OPACITY | `bgalpha` | number | all | 0 = no background, 1 = solid |
 | `BorderSize` | BORDER | `border` | number | all | Pixels, 0 = no border |
 | `BorderColor` | BORDER C | `bordercolor` | color | all | |
-| `Text` | TEXT | `text` | text | TextLabel, TextButton | Long text wraps onto more lines. `\n` starts a new line. |
-| `TextColor` | TEXT C | `textcolor` | color | TextLabel, TextButton | |
-| `TextSize` | SIZE (Text section) | `textsize` | number | TextLabel, TextButton | 1–16: the size of one pixel of the font. 2 = small, 3 = normal, 5 = big |
-| `TextAlign` | ALIGN | `align` | text | TextLabel, TextButton | `"Left"`, `"Center"`, `"Right"` (file: 0, 1, 2) |
+| `ZIndex` | Z INDEX | `zindex` | number | all | Higher = on top of its brothers and sisters (same parent). Default 0; equal ones: the later one is on top. |
+| `Rotation` | ROTATION | `grot` | number | all | Degrees, clockwise, around the element's centre. Everything inside turns with it. |
+| `ClipChildren` | CLIP KIDS | `clipchildren` | boolean | all | What is inside is cut off at the element's edges (and can't be clicked outside them) |
+| `Scrollable` | SCROLLABLE | `scrollable` | boolean | all | The mouse wheel over it scrolls what is inside (cuts it off too) |
+| `ScrollY` | — | — | number | all | Scripts: how far it is scrolled, in pixels (0 = top) |
+| `ScrollHeight` | — | — | number | all | Scripts, read-only: how tall the content is |
+| `MousePassThrough` | MOUSE PASSES THROUGH | `mousepass` | boolean | all | The mouse ignores it and reaches what is below (for something you drag) |
+| `Text` | TEXT | `text` | text | TextLabel, TextButton, TextBox | Long text wraps onto more lines. `\n` starts a new line. |
+| `TextColor` | TEXT C | `textcolor` | color | text elements | |
+| `TextSize` | SIZE (Text section) | `textsize` | number | text elements | A line is 9 × TextSize pixels tall. Pixel font: whole numbers 1–16 (2 = small, 3 = normal, 5 = big). Other fonts: 0.5–16 in steps of 0.1. |
+| `Font` | FONT | `font` | text | text elements | `"Pixel"` (default), `"Sans"`, `"Bold"`, `"Mono"`, `"Title"` (file: 0–4). See [Fonts](#fonts). |
+| `TextAlign` | ALIGN | `align` | text | text elements | `"Left"`, `"Center"`, `"Right"` (file: 0, 1, 2) |
+| `PlaceholderText` | HINT | `placeholder` | text | TextBox | Grey text shown while it is empty |
+| `NumbersOnly` | NUMBERS ONLY | `numbersonly` | boolean | TextBox | Only digits, `-` and `.` can be typed |
+| `Focused` | — | — | boolean | TextBox | Scripts, read-only: is the player typing in it? |
 | `Image` | IMAGE | `texture` | text | ImageLabel | Path of an image in `assets` (stretched to the element) |
-| `AbsolutePosition` | — | — | vector | all | Scripts, read-only: where it is on the screen now, in pixels |
+| `AbsolutePosition` | — | — | vector | all | Scripts, read-only: where it is on the screen now, in pixels (before Rotation) |
 | `AbsoluteSize` | — | — | vector | all | Scripts, read-only: its size on the screen now |
-| `Clicked` | — | — | event | TextButton | Fires when the button is clicked |
+
+### Events and methods
+
+| Name | Classes | |
+|---|---|---|
+| `Clicked` | all | Pressed and let go over the same element (left button) |
+| `RightClicked` | all | `(x, y)`: the right mouse button |
+| `MouseDown`, `MouseUp` | all | `(x, y)`: the left button goes down / up over it. MouseUp fires on the element under the mouse, even if the press started somewhere else, so you can drop things on it. |
+| `MouseEnter`, `MouseLeave` | all | The mouse comes over it / leaves it |
+| `TextChanged` | TextBox | `(text)`: after every typed letter |
+| `Submitted` | TextBox | `(text)`: the player pressed Enter |
+| `:Focus()`, `:Release()` | TextBox | Start / stop typing in it from a script |
+
+`(x, y)` are screen pixels, like `Controls.MousePosition`.
+
+**Which element gets the mouse:** the topmost one under the mouse that takes it. Buttons and TextBoxes always do; other elements do when they have a background or an image (BackgroundOpacity above 0). Elements with **MousePassThrough** never do, so the mouse goes to what is below them. Text labels without a background let the mouse through too.
 
 Vectors for GUI use only x and y: `Vector(20, 40, 0)`.
 
 Buttons get lighter when the mouse is over them and darker while they are held down.
 
+## Fonts
+
+Text elements have five fonts. **Pixel** is the engine's own; the others are smooth and have Czech and other European letters (č, ř, ž, ü, é, ß...).
+
+| Font | Looks | Good for |
+|---|---|---|
+| `Pixel` | The blocky engine font (letters A–Z, digits, signs) | Retro games, the default |
+| `Sans` | Clean modern letters (Inter) | Most text, long text |
+| `Bold` | The same, thick (Inter Bold) | Titles of panels, buttons, prices |
+| `Mono` | Every letter the same width (DejaVu Sans Mono) | Numbers in columns, codes, a terminal |
+| `Title` | Tall and narrow (Anton) | Big headlines, signs, posters |
+
+A line is 9 × TextSize pixels tall in every font, so switching the font keeps the layout. Smooth fonts look good at any size, including half sizes like 2.5.
+
+## Typing: the TextBox
+
+The player clicks a TextBox and types; a blinking cursor shows it is active. **Enter** sends the text (`Submitted`), **Esc** or a click elsewhere stops typing. While typing, the keys don't move the player or reach `Controls`.
+
+```slc
+-- haggling: the player types their price
+local box = gui.Offer                  -- a TextBox with NumbersOnly on
+box.PlaceholderText = "Your price"
+box.Submitted:Connect(function(text)
+    local price = tonumber(text)
+    if price == nil then return end
+    if price >= 80 then message("Deal!", 2) else message("Too low...", 2) end
+    box.Text = ""
+end)
+```
+
+## Drag and drop
+
+MouseDown, MouseUp, MousePassThrough and ZIndex are all you need. The dragged item lets the mouse through, so the cell under it gets `MouseEnter` and `MouseUp`:
+
+```slc
+local item = gui.Bag.Item              -- an ImageLabel
+local dragging = false
+local over = nil                       -- the cell under the mouse
+
+item.MouseDown:Connect(function()
+    dragging = true
+    item.MousePassThrough = true       -- the cells below get the mouse now
+    item.ZIndex = 100                  -- on top of everything in the bag
+end)
+
+for cell in gui.Bag.Grid:GetChildren() do
+    cell.MouseEnter:Connect(function() over = cell end)
+    cell.MouseUp:Connect(function()
+        if dragging then
+            item.Position = cell.Position       -- snap into the cell
+        end
+    end)
+end
+
+Controls.MouseRelease:Connect(function()
+    dragging = false
+    item.MousePassThrough = false
+    item.ZIndex = 1
+end)
+
+game.Update:Connect(function()
+    if dragging then
+        local m = Controls.MousePosition - gui.Bag.AbsolutePosition
+        item.Position = m - item.Size / 2
+    end
+end)
+
+-- R turns the item while dragging
+Controls.KeyPress:Connect(function(key)
+    if key == "R" and dragging then item.Rotation = (item.Rotation + 90) % 360 end
+end)
+```
+
+## Long lists: scrolling
+
+Turn on **Scrollable** on a Frame and put more inside it than fits. The mouse wheel over it scrolls, and what sticks out is cut off. Scripts can scroll it too: `list.ScrollY = 0` goes back to the top, `list.ScrollY = list.ScrollHeight` to the bottom.
+
+**ClipChildren** only cuts off (no scrolling), e.g. for a window or a map that shows part of something bigger.
+
 ## Clicking buttons in the game
 
-In the game the mouse turns the camera, so there is no cursor. There are two ways to use the mouse for buttons:
+In the game the mouse turns the camera, so there is no cursor. There are three ways to use the mouse for buttons:
 
 - **Hold `Alt`**: the cursor appears and you can click. Let go of `Alt` to look around again.
 - **From a script**: `game.Player.MouseFree = true` shows the cursor until the script sets it back to `false`. Good for menus.
+- **A fixed camera**: with `Camera.Mode = "Fixed"` the cursor is always free (see [Camera, scenes and scripts working together](game-toolkit.md#camera)).
 
 The player can still walk with the keys while the mouse is free.
 
@@ -1073,7 +1327,8 @@ local health = 100
 local function hurt(amount)
     health = math.max(0, health - amount)
     gui.Health.Bar.SizeScale = Vector(health / 100, 1, 0)
-    if health == 0 then message("Game over", 3) end
+)SLCDOC";
+        t += R"SLCDOC(    if health == 0 then message("Game over", 3) end
 end
 workspace.Spikes.Touched:Connect(function() hurt(25) end)
 ```
@@ -2310,6 +2565,11 @@ part.Position = Vector(p.X, 5, p.Z)
 | `gui` | Same as `game.GUI` |
 | `Controls` | Keyboard and mouse. See [Controls](controls.md). |
 | `DataSave` | What the game remembers between plays. See [DataSave](datasave.md). |
+| `Camera` | What the player sees. See [Camera](game-toolkit.md#camera). |
+| `Multiplayer` | Playing together. See [Multiplayer](multiplayer.md). |
+| `shared` | A map every script shares. See [Scripts working together](game-toolkit.md#scripts-working-together). |
+| `Signal()` | Makes your own event. See [Signals](game-toolkit.md#signals-your-own-events). |
+| `require(module)` | Gets what a Module script returns. See [Modules](game-toolkit.md#modules). |
 | `script` | The Script object that is running (e.g. `script.Parent`) |
 
 ### game
@@ -2321,6 +2581,13 @@ part.Position = Vector(p.X, 5, p.Z)
 | `game.Player` | The player |
 | `game.Update` | Event fired every frame with the frame time `dt` |
 | `game.Time` | Seconds since play started |
+| `game.Camera` | Same as `Camera` (also `workspace.Camera`) |
+| `game.SceneName` | The scene that is playing (its file name without `.slc`) |
+
+| Method | |
+|---|---|
+)SLCDOC";
+        t += R"SLCDOC(| `game:LoadScene(name, startAt)` | Switches to another scene of the project. See [Scenes](game-toolkit.md#switching-scenes). |
 
 ### Finding objects
 
@@ -2344,8 +2611,7 @@ if door then door.Visible = false end
 |---|---|
 | `obj:FindFirstChild(name)` | The child with that name, or `nil`. `obj:FindFirstChild(name, true)` also searches deeper. |
 | `obj:GetChildren()` | List of children |
-)SLCDOC";
-        t += R"SLCDOC(| `obj:GetDescendants()` | List of everything inside, at any depth |
+| `obj:GetDescendants()` | List of everything inside, at any depth |
 | `obj:IsA(className)` | `true` if the class matches. `"BasePart"` matches Part and MeshPart. |
 | `obj:Clone()` | A copy with everything inside. Its `Parent` is `nil` until you set it. |
 | `obj:Destroy()` | Removes the object with everything inside |
@@ -2438,7 +2704,7 @@ DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 
 ### GUI elements
 
-Frame, TextLabel, TextButton and ImageLabel: `Position`, `PositionScale`, `Size`, `SizeScale`, `AnchorPoint` (vectors, x and y), `Visible`, `BackgroundColor`, `BackgroundOpacity`, `BorderSize`, `BorderColor`, `AbsolutePosition`, `AbsoluteSize` (read-only). Text elements add `Text`, `TextColor`, `TextSize`, `TextAlign`; ImageLabel adds `Image`; TextButton has the event `Clicked`. Details and examples: [GUI](gui.md).
+Frame, TextLabel, TextButton, TextBox and ImageLabel: `Position`, `PositionScale`, `Size`, `SizeScale`, `AnchorPoint` (vectors, x and y), `Visible`, `BackgroundColor`, `BackgroundOpacity`, `BorderSize`, `BorderColor`, `ZIndex`, `Rotation`, `ClipChildren`, `Scrollable`, `ScrollY`, `ScrollHeight` (read-only), `MousePassThrough`, `AbsolutePosition`, `AbsoluteSize` (read-only), and the events `Clicked`, `RightClicked`, `MouseDown`, `MouseUp`, `MouseEnter`, `MouseLeave`. Text elements add `Text`, `TextColor`, `TextSize`, `TextAlign`, `Font`; TextBox adds `PlaceholderText`, `NumbersOnly`, `Focused`, `:Focus()`, `:Release()` and the events `TextChanged` and `Submitted`; ImageLabel adds `Image`. Details and examples: [GUI](gui.md).
 
 ```slc
 gui.Score.Text = "Score: " .. points
@@ -2456,6 +2722,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 | Property | |
 |---|---|
 | `Enabled` | Turning it off doesn't stop a script that is already running |
+| `Module` | A module doesn't run by itself; `require(it)` runs it once and gives back what it returns |
 | `Source` | The code, read-only |
 
 ### Workspace
@@ -2485,12 +2752,13 @@ game.Lighting.FogDensity = 0.08
 | `SprintSpeed` | number | Default 8.5 |
 | `JumpPower` | number | Default 7 |
 | `OnGround` | boolean | Read-only |
-| `LookDirection` | vector | Where the camera looks. Read-only. |
+| `LookDirection` | vector | Where the player looks. Setting it turns the player. |
 | `MouseFree` | boolean | `true` shows the mouse cursor so the player can click GUI buttons (the camera stops turning). Default `false`. |
 
 | Method | |
 |---|---|
-| `Player:Respawn()` | Back to the player start |
+| `Player:Respawn()` | Back to the player start (where it is now: scripts can move it first) |
+| `Player:LookAt(point)` | Turns the player to look at a point |
 
 Speeds set by scripts are kept when the player respawns.
 

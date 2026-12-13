@@ -32,6 +32,7 @@ const char* kindName(Kind k) {
         case Kind::Frame:    return "FRAME";
         case Kind::TextLabel:  return "TEXTLABEL";
         case Kind::TextButton: return "TEXTBUTTON";
+        case Kind::TextBox: return "TEXTBOX";
         case Kind::ImageLabel: return "IMAGELABEL";
         case Kind::Effect:   return "EFFECT";
         case Kind::Animation: return "ANIMATION";
@@ -50,6 +51,7 @@ static const char* kindKey(Kind k) {
         case Kind::Frame:    return "frame";
         case Kind::TextLabel:  return "textlabel";
         case Kind::TextButton: return "textbutton";
+        case Kind::TextBox: return "textbox";
         case Kind::ImageLabel: return "imagelabel";
         case Kind::Effect:   return "effect";
         case Kind::Animation: return "animation";
@@ -348,6 +350,19 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
             e.gpos = {0, 20, 0, 20};
             e.gsize = {0, 180, 0, 44};
             e.textSize = 3;
+            break;
+        case Kind::TextBox:
+            base = "TEXTBOX";
+            e.text = "";
+            e.placeholder = "Type here...";
+            e.color = {0.95f, 0.95f, 0.97f};
+            e.textColor = {0.08f, 0.09f, 0.12f};
+            e.border = 2;
+            e.borderColor = {0.26f, 0.56f, 0.96f};
+            e.gpos = {0, 20, 0, 20};
+            e.gsize = {0, 220, 0, 40};
+            e.textSize = 2;
+            e.align = 0;
             break;
         case Kind::Effect:
             base = "EFFECT";
@@ -848,18 +863,29 @@ std::string Scene::serialize() const {
             o << "bgalpha " << e.bgAlpha << "\n";
             o << "visible " << (e.visible ? 1 : 0) << "\n";
             if (e.border > 0) { o << "border " << e.border << "\n"; putVec(o, "bordercolor", e.borderColor); }
-            if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+            if (e.hasText()) {
                 o << "text " << e.text << "\n";
                 putVec(o, "textcolor", e.textColor);
                 o << "textsize " << e.textSize << "\n";
                 o << "align " << e.align << "\n";
+                if (e.font) o << "font " << e.font << "\n";
             }
+            if (e.kind == Kind::TextBox) {
+                if (!e.placeholder.empty()) o << "placeholder " << e.placeholder << "\n";
+                if (e.numbersOnly) o << "numbersonly 1\n";
+            }
+            if (e.zindex) o << "zindex " << e.zindex << "\n";
+            if (e.grot != 0) o << "grot " << e.grot << "\n";
+            if (e.clipChildren) o << "clipchildren 1\n";
+            if (e.scrollable) o << "scrollable 1\n";
+            if (e.mousePass) o << "mousepass 1\n";
             if (e.kind == Kind::ImageLabel && !e.texture.empty()) o << "texture " << e.texture << "\n";
             o << "end\n";
             continue;
         }
         if (e.kind == Kind::Script) {
             o << "visible " << (e.visible ? 1 : 0) << "\n";
+            if (e.module) o << "module 1\n";
             // the code, one "line" entry per line of source
             size_t st = 0;
             while (st <= e.source.size()) {
@@ -1011,7 +1037,16 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "bordercolor") cur.borderColor = readVec(r);
         else if (key == "text") cur.text = rest;
         else if (key == "textcolor") cur.textColor = readVec(r);
-        else if (key == "textsize") cur.textSize = std::max(1, std::min(16, std::atoi(r)));
+        else if (key == "textsize") cur.textSize = std::max(0.5f, std::min(16.0f, (float)std::atof(r)));
+        else if (key == "font") cur.font = std::max(0, std::min(4, std::atoi(r)));
+        else if (key == "zindex") cur.zindex = std::atoi(r);
+        else if (key == "grot") cur.grot = (float)std::atof(r);
+        else if (key == "clipchildren") cur.clipChildren = std::atoi(r) != 0;
+        else if (key == "scrollable") cur.scrollable = std::atoi(r) != 0;
+        else if (key == "mousepass") cur.mousePass = std::atoi(r) != 0;
+        else if (key == "placeholder") cur.placeholder = rest;
+        else if (key == "numbersonly") cur.numbersOnly = std::atoi(r) != 0;
+        else if (key == "module") cur.module = std::atoi(r) != 0;
         else if (key == "align") cur.align = std::max(0, std::min(2, std::atoi(r)));
         else if (key == "behavior") {
             int b = std::atoi(r);

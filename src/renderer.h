@@ -125,6 +125,14 @@ public:
     void image2D(float x, float y, float w, float h, GLuint tex, int texW, int texH, float alpha = 1.0f,
                  const vec3& tint = vec3(1, 1, 1));
     void end2D();
+    // the 2D transform for what is drawn next (pixels: x' = a*x + c*y + tx, y' = b*x + d*y + ty)
+    void setTransform2D(float a, float b, float c, float d, float tx, float ty);
+    const float* transform2D() const { return xf; }
+    // part of a texture: u0,v0 = the rectangle's bottom-left, u1,v1 = top-right
+    void image2DUV(float x, float y, float w, float h, GLuint tex, float u0, float v0, float u1, float v1, const vec3& tint, float alpha = 1.0f);
+    // text in a GUI font: 0 = the pixel font, 1 Sans, 2 Bold, 3 Mono, 4 Title. A line is 9 * size pixels.
+    void textFont2D(float x, float y, float size, const char* text, const vec3& color, int font, float alpha = 1.0f);
+    static float textWidthFont(const char* text, float size, int font);
 
 private:
     GLuint meshProg = 0, skyProg = 0, uiProg = 0, lineProg = 0;
@@ -144,7 +152,9 @@ private:
     mat4  lightVP = mat4::identity();
     std::unordered_map<std::string, GLuint> textures;
     GLint uSkyInvVP = -1, uSkyTop = -1, uSkyHorizon = -1, uSkySun = -1, uSkyCam = -1, uSkyDisc = -1;
-    GLint uUiRect = -1, uUiColor = -1, uUiUseTex = -1, uUiUV = -1;
+    GLint uUiRect = -1, uUiColor = -1, uUiUseTex = -1, uUiUV = -1, uUiXf = -1, uUiXfT = -1;
+    float xf[6] = {1, 0, 0, 1, 0, 0};
+    GLuint fontTex[8] = {};
     GLint uLineVP = -1;
 
     mat4   viewProj = mat4::identity();

@@ -68,6 +68,7 @@ const char* className(Kind k) {
         case Kind::Frame: return "Frame";
         case Kind::TextLabel: return "TextLabel";
         case Kind::TextButton: return "TextButton";
+        case Kind::TextBox: return "TextBox";
         case Kind::ImageLabel: return "ImageLabel";
         case Kind::Effect: return "Effect";
         case Kind::Animation: return "Animation";
@@ -367,7 +368,7 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
                  "Behavior", "Frozen"});
             break;
         case Kind::Light: add({"Position", "Color", "Brightness", "Range", "Enabled"}); break;
-        case Kind::Script: add({"Enabled"}); break;
+        case Kind::Script: add({"Enabled", "Module"}); break;
         case Kind::Sound: add({"SoundFile", "Volume", "Pitch", "Looped", "Autoplay", "Range", "TimeLength"}); break;
         case Kind::Model: add({"Pivot"}); break;
         case Kind::Animation: add({"Length", "Speed", "Looped", "Autoplay"}); break;
@@ -379,10 +380,13 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
         case Kind::Frame:
         case Kind::TextLabel:
         case Kind::TextButton:
+        case Kind::TextBox:
         case Kind::ImageLabel:
             add({"Position", "PositionScale", "Size", "SizeScale", "AnchorPoint", "Visible", "BackgroundColor",
-                 "BackgroundOpacity", "BorderSize", "BorderColor"});
-            if (e->kind == Kind::TextLabel || e->kind == Kind::TextButton) add({"Text", "TextColor", "TextSize", "TextAlign"});
+                 "BackgroundOpacity", "BorderSize", "BorderColor", "ZIndex", "Rotation", "ClipChildren", "Scrollable",
+                 "MousePassThrough"});
+            if (e->hasText()) add({"Text", "TextColor", "TextSize", "TextAlign", "Font"});
+            if (e->kind == Kind::TextBox) add({"PlaceholderText", "NumbersOnly"});
             if (e->kind == Kind::ImageLabel) add({"Image"});
             break;
         default: break;
@@ -568,7 +572,7 @@ How a game is made:
 - A project is a folder with scenes (.slc). The scene is a tree under four services: Workspace (the 3D world),
   Lighting (sun, sky, fog), GameStorage (objects kept out of the world, for scripts to spawn) and GUI (2D elements on screen).
 - Classes: Part (Shape: Cube, Sphere, Cylinder, Pyramid, Ramp), MeshPart (.obj), Light, Model, Folder, Script, Sound,
-  and the GUI classes Frame, TextLabel, TextButton, ImageLabel.
+  and the GUI classes Frame, TextLabel, TextButton, TextBox, ImageLabel, plus Effect and Animation.
 - Units are meters; Y is up; rotations are degrees; colors are [r, g, b] from 0 to 1 (or "#rrggbb").
   A 1x1x1 cube standing on the ground (top at y = 0) has Position y = 0.5. The player is 1.75 m tall and jumps ~1.2 m.
 - Scripts are written in SLC, the engine's own language (read_docs "scripting" before writing one).
@@ -681,7 +685,7 @@ void Server::registerTools() {
             "{\"Shape\":\"Sphere\",\"Position\":[0,2,0],\"Size\":[1,1,1],\"Color\":[1,0,0],\"Frozen\":false}. "
             "For a Script give \"Source\" (SLC code). For a MeshPart give \"Mesh\" (an .obj from list_assets).",
             R"({"type":"object","properties":{
-                "class":{"type":"string","enum":["Part","MeshPart","Light","Model","Folder","Script","Sound","Frame","TextLabel","TextButton","ImageLabel","Effect"]},
+                "class":{"type":"string","enum":["Part","MeshPart","Light","Model","Folder","Script","Sound","Frame","TextLabel","TextButton","TextBox","ImageLabel","Effect","Animation"]},
                 "parent":{"type":["string","integer"],"description":"Where to put it. Default: Workspace (GUI for GUI classes)."},
                 "name":{"type":"string"},
                 "properties":{"type":"object"}},"required":["class"]})",
@@ -693,7 +697,7 @@ void Server::registerTools() {
                 for (int i = 0; i < (int)Kind::Count; ++i)
                     if (cls == className((Kind)i)) k = (Kind)i;
                 if (k == Kind::Count) throw ToolError{"Unknown class \"" + cls + "\"."};
-                bool guiKind = k == Kind::Frame || k == Kind::TextLabel || k == Kind::TextButton || k == Kind::ImageLabel;
+                bool guiKind = k == Kind::Frame || k == Kind::TextLabel || k == Kind::TextButton || k == Kind::ImageLabel || k == Kind::TextBox;
                 int parent = a.has("parent") ? resolve(a.get("parent")) : (guiKind ? GUI_SERVICE : WORKSPACE);
                 ed.pushUndo();
                 Entity& e = ed.scene.add(k, Shape::Cube, NO_PARENT);

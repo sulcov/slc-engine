@@ -1319,6 +1319,202 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         t.frame(2);
     }
 
+    // ---------------- 0.14: camera, modules and signals, GUI mouse events, TextBox, scrolling, fonts, scenes
+    std::printf("game toolkit\n");
+    {
+        t.check(Renderer::textWidthFont("Hello", 2, 1) > 10 && Renderer::textWidthFont("iii", 2, 1) < Renderer::textWidthFont("MMM", 2, 1) &&
+                Renderer::textWidthFont("ŘeŽ", 2, 1) > 5, "smooth fonts: proportional widths, Czech letters");
+        {
+            auto lines = gui::wrapText("one two three four", Renderer::textWidthFont("one two", 2, 2) + 1, 2, 2);
+            t.check(lines.size() >= 2 && lines[0] == "one two", "text wraps by the font's real widths");
+        }
+        ed.scene.makeBaseplate();
+        ed.markSaved();
+        ed.clearSelection();
+        auto addGui = [&](Kind k, int parent, const char* name, float x, float y, float w, float h) {
+            Entity& e = ed.scene.add(k, Shape::Cube, parent);
+            e.name = name;
+            e.gpos = {0, x, 0, y};
+            e.gsize = {0, w, 0, h};
+            e.anchor = {};
+            return e.id;
+        };
+        int grid = addGui(Kind::Frame, GUI_SERVICE, "Grid", 100, 100, 300, 300);
+        ed.scene.find(grid)->color = {0.15f, 0.16f, 0.2f};
+        ed.scene.find(grid)->clipChildren = true;
+        int cell = addGui(Kind::Frame, grid, "Cell", 0, 0, 100, 100);
+        ed.scene.find(cell)->color = {0.3f, 0.35f, 0.45f};
+        ed.scene.find(cell)->border = 2;
+        int item = addGui(Kind::Frame, grid, "Item", 20, 20, 60, 120);   // on top (ZIndex), lets the mouse through
+        ed.scene.find(item)->color = {0.95f, 0.6f, 0.2f};
+        ed.scene.find(item)->zindex = 5;
+        ed.scene.find(item)->mousePass = true;
+        int under = addGui(Kind::Frame, grid, "Under", 40, 40, 60, 60);    // added later, but ZIndex 0: below the item
+        ed.scene.find(under)->color = {0.2f, 0.8f, 0.4f};
+        int outside = addGui(Kind::Frame, grid, "Outside", 280, 280, 100, 100);   // half cut off by the grid
+        ed.scene.find(outside)->color = {0.8f, 0.3f, 0.3f};
+        int rot = addGui(Kind::TextLabel, GUI_SERVICE, "Turned", 600, 180, 200, 40);
+        ed.scene.find(rot)->grot = 90;
+        ed.scene.find(rot)->bgAlpha = 1;
+        ed.scene.find(rot)->text = "TURNED 90";
+        int list = addGui(Kind::Frame, GUI_SERVICE, "List", 100, 450, 220, 120);
+        ed.scene.find(list)->scrollable = true;
+        ed.scene.find(list)->color = {0.12f, 0.12f, 0.15f};
+        for (int i = 0; i < 10; ++i) {
+            std::string nm = "Row " + std::to_string(i + 1);
+            int r = addGui(Kind::TextLabel, list, nm.c_str(), 0, i * 40.0f, 220, 36);
+            ed.scene.find(r)->text = "WANTED #" + std::to_string(i + 1) + " - Řezník";
+            ed.scene.find(r)->font = 1;
+            ed.scene.find(r)->align = 0;
+            ed.scene.find(r)->bgAlpha = 0.3f;
+            ed.scene.find(r)->color = {0.3f, 0.3f, 0.4f};
+        }
+        int price = addGui(Kind::TextBox, GUI_SERVICE, "Price", 420, 450, 220, 44);
+        ed.scene.find(price)->numbersOnly = true;
+        ed.scene.find(price)->placeholder = "Your price";
+        ed.scene.find(price)->font = 1;
+        const char* fontNames[4] = {"Sans: The quick brown fox", "Bold: Haggle for it!", "Mono: 0123456789 $", "TITLE: THE BORDER"};
+        for (int i = 0; i < 4; ++i) {
+            std::string nm = "Font " + std::to_string(i + 1);
+            int f = addGui(Kind::TextLabel, GUI_SERVICE, nm.c_str(), 900, 100 + i * 60.0f, 600, 50);
+            ed.scene.find(f)->text = fontNames[i];
+            ed.scene.find(f)->font = i + 1;
+            ed.scene.find(f)->textSize = i == 3 ? 4.5f : 3;
+            ed.scene.find(f)->align = 0;
+        }
+        int out = addGui(Kind::TextLabel, GUI_SERVICE, "Out", 420, 520, 400, 40);
+        ed.scene.find(out)->text = "";
+        // a module with a signal, and the script that uses it
+        Entity& mod = ed.scene.add(Kind::Script, Shape::Cube, GAMESTORAGE);
+        mod.name = "Inventory";
+        mod.module = true;
+        mod.source =
+            "local inv = {count = 0}\n"
+            "inv.changed = Signal()\n"
+            "inv.add = function(name)\n"
+            "    inv.count = inv.count + 1\n"
+            "    inv.changed:Fire(name, inv.count)\n"
+            "end\n"
+            "print(\"inventory module loaded\")\n"
+            "return inv\n";
+        Entity& shop = ed.scene.add(Kind::Script, Shape::Cube, WORKSPACE);
+        shop.name = "Shop";
+        shop.source =
+            "local inv = require(game.GameStorage.Inventory)\n"
+            "local inv2 = require(game.GameStorage.Inventory)\n"
+            "print(\"same module: \" .. tostring(inv == inv2))\n"
+            "shared.money = 100\n"
+            "inv.changed:Connect(function(name, n) print(\"got \" .. name .. \" \" .. n) end)\n"
+            "Camera.Mode = \"Fixed\"\n"
+            "Camera.Position = Vector(0, 6, 14)\n"
+            "Camera:LookAt(Vector(0, 0, 0))\n"
+            "Camera.FieldOfView = 50\n"
+            "local cell = gui.Grid.Cell\n"
+            "cell.MouseEnter:Connect(function() print(\"enter cell\") end)\n"
+            "cell.MouseLeave:Connect(function() print(\"leave cell\") end)\n"
+            "cell.MouseDown:Connect(function(x, y) print(\"down at \" .. math.floor(x)) end)\n"
+            "cell.MouseUp:Connect(function() print(\"up on cell\") end)\n"
+            "cell.Clicked:Connect(function() inv.add(\"gem\") end)\n"
+            "gui.Price.Submitted:Connect(function(t) print(\"price \" .. t) end)\n"
+            "gui.Price.TextChanged:Connect(function(t) gui.Out.Text = \"typing \" .. t end)\n"
+            "Controls.KeyPress:Connect(function(k) if k == \"L\" then game:LoadScene(\"tunnels\", \"Entrance\") end end)\n";
+        Entity& other = ed.scene.add(Kind::Script, Shape::Cube, WORKSPACE);
+        other.name = "Other";
+        other.source = "after(0.1, function() print(\"other sees money \" .. tostring(shared.money)) end)\n";
+        // the second scene
+        {
+            Scene tun;
+            tun.makeBaseplate();
+            Entity& en = tun.add(Kind::Part, Shape::Cube);
+            en.name = "Entrance";
+            en.pos = {40, 0.5f, 40};
+            en.scale = {4, 1, 4};
+            Entity& ts = tun.add(Kind::Script, Shape::Cube);
+            ts.name = "Tunnels";
+            ts.source = "print(\"in tunnels \" .. tostring(shared.money) .. \" \" .. game.SceneName)\n"
+                        "game.Player:LookAt(game.Player.Position + Vector(1, 2.62, 0))\n";
+            tun.save((std::filesystem::current_path() / "tunnels.slc").u8string());
+        }
+        // layout checks (before playing)
+        gui::Layout L;
+        gui::layout(ed.scene, {0, 0, 1600, 900}, L);
+        auto pos = [&](int id) { return std::find(L.order.begin(), L.order.end(), id) - L.order.begin(); };
+        t.check(pos(item) > pos(under) && pos(item) > pos(outside), "ZIndex: a higher one draws on top even if added first");
+        t.check(gui::hit(ed.scene, L, 150, 150, gui::Hit::Any) == item && gui::hit(ed.scene, L, 150, 150, gui::Hit::Mouse) == under,
+                "MousePassThrough lets the mouse reach what is below");
+        t.check(gui::hit(ed.scene, L, 395, 395, gui::Hit::Any) == outside && gui::hit(ed.scene, L, 405, 405, gui::Hit::Any) == 0,
+                "ClipChildren cuts off what sticks out");
+        // turned 90 degrees around its centre (700, 200): now 40 wide, 200 tall
+        t.check(gui::hit(ed.scene, L, 700, 280, gui::Hit::Any) == rot && gui::hit(ed.scene, L, 780, 200, gui::Hit::Any) == 0,
+                "Rotation turns the element (and where it takes the mouse)");
+        t.check(std::fabs(L.nodes.at(list).contentH - 396) < 1, "a scrollable frame knows how tall its content is");
+
+        auto out_has = [&](const std::string& what) {
+            for (const auto& o : ed.outputLines()) if (o.text.find(what) != std::string::npos) return true;
+            return false;
+        };
+        t.key(plat::KEY_F5);
+        t.frame(12);
+        for (const auto& o : ed.outputLines()) if (o.error) std::printf("  error: %s\n", o.text.c_str());
+        t.check(out_has("inventory module loaded") && out_has("same module: true"), "require() runs a module once and gives everyone the same value");
+        t.check(out_has("other sees money 100"), "shared is the same table in every script");
+        const Camera& vc = ed.viewCamera();
+        vec3 f = vc.forward();
+        t.check(length(vc.pos - vec3(0, 6, 14)) < 0.01f && dot(f, normalize(vec3(0, -6, -14))) > 0.999f && std::fabs(vc.fov - 50 * 3.14159265f / 180) < 0.01f,
+                "Camera.Mode = Fixed, Position, LookAt, FieldOfView");
+        t.check(ed.mouseIsFree(), "a Fixed camera frees the mouse");
+        // the mouse over the cell (through the item), press, release: Enter, Down, Up, Clicked
+        t.move(110, 110);
+        t.frame(2);
+        t.click(110, 110);
+        t.frame(3);
+        t.check(out_has("enter cell") && out_has("down at 110") && out_has("up on cell"), "MouseEnter, MouseDown and MouseUp on a Frame");
+        t.check(out_has("got gem 1"), "Clicked on a Frame, and a Signal fired by a module");
+        t.move(500, 300);
+        t.frame(2);
+        t.check(out_has("leave cell"), "MouseLeave");
+        // scrolling the list with the wheel
+        t.move(200, 500);
+        t.in.wheel = -1;
+        t.frame();
+        t.in.wheel = 0;
+        t.frame();
+        t.check(std::fabs(ed.scene.find(list)->scrollY - 40) < 0.01f, "the mouse wheel scrolls a Scrollable frame");
+        // typing a price
+        t.click(500, 470);
+        t.frame(2);
+        t.check(ed.guiFocused() == price, "clicking a TextBox starts typing");
+        t.type("12a5");
+        t.frame(2);
+        t.check(ed.scene.find(price)->text == "125" && ed.scene.find(out)->text == "typing 125", "TextBox: NumbersOnly, TextChanged");
+        t.shot("46_toolkit_gui");
+        bool wasPlaying = ed.playing;
+        t.key(plat::KEY_ENTER);
+        t.frame(2);
+        t.check(out_has("price 125") && ed.guiFocused() == 0 && wasPlaying && ed.playing, "Enter submits (and doesn't stop the test)");
+        // Esc while typing stops typing, not the test
+        t.click(500, 470);
+        t.key(plat::KEY_ESC);
+        t.check(ed.playing && ed.guiFocused() == 0, "Esc while typing only stops the typing");
+        // another scene
+        t.key(plat::KEY_L);
+        t.frame(4);
+        t.check(out_has("in tunnels 100 tunnels") && findName("Entrance") && !findName("Grid") && ed.switchedScene(),
+                "game:LoadScene switches the scene; shared stays");
+        t.check(length(ed.playerPos() - vec3(40, 1.0f, 40)) < 0.3f, "...the player starts on the named part");
+        vec3 ld = ed.viewCamera().forward();
+        t.check(ld.x > 0.5f && ld.y > 0.3f && std::fabs(ld.z) < 0.05f, "Player:LookAt turns the player (the camera is FirstPerson again)");
+        t.shot("47_toolkit_tunnels");
+        t.key(plat::KEY_ESC);
+        t.frame(2);
+        t.check(!ed.playing && findName("Grid") && !findName("Entrance") && !ed.keepOffered(), "after the test the first scene is back, nothing to keep");
+        std::filesystem::remove(std::filesystem::current_path() / "tunnels.slc");
+        ed.scene.makeDefault();
+        ed.markSaved();
+        ed.clearSelection();
+        t.frame(2);
+    }
+
     // ---------------- 0.6: launcher, projects, updates
     std::printf("launcher\n");
     namespace fs = std::filesystem;

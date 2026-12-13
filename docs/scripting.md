@@ -325,6 +325,11 @@ part.Position = Vector(p.X, 5, p.Z)
 | `gui` | Same as `game.GUI` |
 | `Controls` | Keyboard and mouse. See [Controls](controls.md). |
 | `DataSave` | What the game remembers between plays. See [DataSave](datasave.md). |
+| `Camera` | What the player sees. See [Camera](game-toolkit.md#camera). |
+| `Multiplayer` | Playing together. See [Multiplayer](multiplayer.md). |
+| `shared` | A map every script shares. See [Scripts working together](game-toolkit.md#scripts-working-together). |
+| `Signal()` | Makes your own event. See [Signals](game-toolkit.md#signals-your-own-events). |
+| `require(module)` | Gets what a Module script returns. See [Modules](game-toolkit.md#modules). |
 | `script` | The Script object that is running (e.g. `script.Parent`) |
 
 ### game
@@ -336,6 +341,12 @@ part.Position = Vector(p.X, 5, p.Z)
 | `game.Player` | The player |
 | `game.Update` | Event fired every frame with the frame time `dt` |
 | `game.Time` | Seconds since play started |
+| `game.Camera` | Same as `Camera` (also `workspace.Camera`) |
+| `game.SceneName` | The scene that is playing (its file name without `.slc`) |
+
+| Method | |
+|---|---|
+| `game:LoadScene(name, startAt)` | Switches to another scene of the project. See [Scenes](game-toolkit.md#switching-scenes). |
 
 ### Finding objects
 
@@ -452,7 +463,7 @@ DataSave:Set("coins", DataSave:Get("coins", 0) + 1)
 
 ### GUI elements
 
-Frame, TextLabel, TextButton and ImageLabel: `Position`, `PositionScale`, `Size`, `SizeScale`, `AnchorPoint` (vectors, x and y), `Visible`, `BackgroundColor`, `BackgroundOpacity`, `BorderSize`, `BorderColor`, `AbsolutePosition`, `AbsoluteSize` (read-only). Text elements add `Text`, `TextColor`, `TextSize`, `TextAlign`; ImageLabel adds `Image`; TextButton has the event `Clicked`. Details and examples: [GUI](gui.md).
+Frame, TextLabel, TextButton, TextBox and ImageLabel: `Position`, `PositionScale`, `Size`, `SizeScale`, `AnchorPoint` (vectors, x and y), `Visible`, `BackgroundColor`, `BackgroundOpacity`, `BorderSize`, `BorderColor`, `ZIndex`, `Rotation`, `ClipChildren`, `Scrollable`, `ScrollY`, `ScrollHeight` (read-only), `MousePassThrough`, `AbsolutePosition`, `AbsoluteSize` (read-only), and the events `Clicked`, `RightClicked`, `MouseDown`, `MouseUp`, `MouseEnter`, `MouseLeave`. Text elements add `Text`, `TextColor`, `TextSize`, `TextAlign`, `Font`; TextBox adds `PlaceholderText`, `NumbersOnly`, `Focused`, `:Focus()`, `:Release()` and the events `TextChanged` and `Submitted`; ImageLabel adds `Image`. Details and examples: [GUI](gui.md).
 
 ```slc
 gui.Score.Text = "Score: " .. points
@@ -470,6 +481,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 | Property | |
 |---|---|
 | `Enabled` | Turning it off doesn't stop a script that is already running |
+| `Module` | A module doesn't run by itself; `require(it)` runs it once and gives back what it returns |
 | `Source` | The code, read-only |
 
 ### Workspace
@@ -499,12 +511,13 @@ game.Lighting.FogDensity = 0.08
 | `SprintSpeed` | number | Default 8.5 |
 | `JumpPower` | number | Default 7 |
 | `OnGround` | boolean | Read-only |
-| `LookDirection` | vector | Where the camera looks. Read-only. |
+| `LookDirection` | vector | Where the player looks. Setting it turns the player. |
 | `MouseFree` | boolean | `true` shows the mouse cursor so the player can click GUI buttons (the camera stops turning). Default `false`. |
 
 | Method | |
 |---|---|
-| `Player:Respawn()` | Back to the player start |
+| `Player:Respawn()` | Back to the player start (where it is now: scripts can move it first) |
+| `Player:LookAt(point)` | Turns the player to look at a point |
 
 Speeds set by scripts are kept when the player respawns.
 

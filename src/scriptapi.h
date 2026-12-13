@@ -20,6 +20,18 @@ constexpr int PLAYER_ID = -20;   // game.Player
 constexpr int CONTROLS_ID = -30; // Controls: keyboard and mouse
 constexpr int DATASAVE_ID = -40; // DataSave: what the game remembers
 constexpr int MULTI_ID = -50;    // Multiplayer: the other players, messages
+constexpr int CAMERA_ID = -60;   // Camera: what the player sees
+constexpr int SIGNAL_BASE = -1000000;   // Signal() objects: SIGNAL_BASE - n
+
+// the camera, as scripts set it
+struct CameraState {
+    int   mode = 0;                // 0 FirstPerson (follows the player), 1 Fixed (stays where Position / LookAt put it)
+    vec3  pos{0, 2, 0};            // FirstPerson: the player's eyes (kept up to date)
+    vec3  dir{0, 0, -1};
+    float fov = 70;                // degrees
+    bool  lookRequest = false;     // Player:LookAt / Player.LookDirection: turn the player
+    vec3  look{0, 0, -1};
+};
 
 // keyboard and mouse as scripts see them (filled in by the editor every frame)
 struct ControlsState {
@@ -48,6 +60,11 @@ struct ScriptContext {
     net::Session* net = nullptr;                                // multiplayer (null or not active = playing alone)
     // screen rectangle of a GUI element (false = not shown)
     std::function<bool(int, float&, float&, float&, float&)> guiRect;
+    std::function<float(int)> guiContentHeight;                 // how tall a GUI element's children are
+    int*    guiFocus = nullptr;                                 // the TextBox being typed in (0 = none)
+    CameraState* camera = nullptr;
+    std::function<void(const std::string&, const std::string&)> loadScene;   // game:LoadScene (done after the frame)
+    std::string sceneName;
 };
 
 class ScriptRuntime : public slc::Host {
@@ -64,6 +81,8 @@ public:
     void soundEnded(int soundId);           // a Sound finished playing
     void animationFinished(int animId);     // an Animation reached its end
     void multiplayerEvents();               // PlayerJoined, PlayerLeft, Received (from ctx.net)
+    void guiEvent(int id, const char* event, const std::vector<slc::Value>& args);   // MouseDown, MouseEnter, Submitted...
+    void resetShared();                     // a new test: `shared` starts empty (LoadScene keeps it)
     void controlEvent(const char* event, const slc::Value& arg);   // KeyPress, MousePress, Scroll...
     // Live editing: stops what the script set up (events, timers) and runs its new code.
     bool reloadScript(int scriptId, const std::string& source);
@@ -110,6 +129,12 @@ private:
     std::vector<Runner> runners;
     std::vector<Conn> conns;
     std::vector<Timer> timers;
+    slc::Value shared = slc::Value::newMap();   // the `shared` table, the same for every script (and kept by LoadScene)
+    int nextSignal = 1;
+    struct Module { int scriptId; slc::Value result; bool loading; };
+    std::vector<Module> modules;
+    std::vector<std::unique_ptr<slc::Interp>> moduleInterps;
+    slc::Value require(slc::Interp& in, int scriptId, int line);
 
     void installGlobals(slc::Interp& in, int scriptId);
     Entity* entity(slc::Interp& in, int id, int line);

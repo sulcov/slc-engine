@@ -3,6 +3,10 @@
 #include <cstring>
 #include <algorithm>
 #include "image.h"
+#include "fonts_embedded.h"
+#include "stb_image.h"
+#include <cmath>
+#include <vector>
 
 // ---------------------------------------------------------------- shaders
 
@@ -181,11 +185,16 @@ void main() {
 
 static const char* UI_VS = R"(#version 330 core
 uniform vec4 uRect;
+uniform vec4 uXf;       // 2D transform in pixels: a, b, c, d (x' = a*x + c*y + tx, y' = b*x + d*y + ty)
+uniform vec4 uXfT;      // tx, ty, screen width, screen height
 out vec2 vUV;
 void main() {
     vec2 c = vec2(gl_VertexID & 1, (gl_VertexID >> 1) & 1);
     vUV = c;
-    gl_Position = vec4(uRect.xy + c * uRect.zw, 0.0, 1.0);
+    vec2 ndc = uRect.xy + c * uRect.zw;
+    vec2 px = vec2((ndc.x + 1.0) * 0.5 * uXfT.z, (1.0 - ndc.y) * 0.5 * uXfT.w);
+    px = vec2(uXf.x * px.x + uXf.z * px.y + uXfT.x, uXf.y * px.x + uXf.w * px.y + uXfT.y);
+    gl_Position = vec4(px.x / uXfT.z * 2.0 - 1.0, 1.0 - px.y / uXfT.w * 2.0, 0.0, 1.0);
 }
 )";
 
@@ -489,6 +498,8 @@ bool Renderer::init() {
     uUiColor = glGetUniformLocation(uiProg, "uColor");
     uUiUseTex = glGetUniformLocation(uiProg, "uUseTex");
     uUiUV    = glGetUniformLocation(uiProg, "uUV");
+    uUiXf    = glGetUniformLocation(uiProg, "uXf");
+    uUiXfT   = glGetUniformLocation(uiProg, "uXfT");
     glUseProgram(uiProg);
     glUniform1i(glGetUniformLocation(uiProg, "uTex"), 0);
     glUniform1i(uUiUseTex, 0);
@@ -806,6 +817,116 @@ void Renderer::begin2D(int winW, int winH) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(uiProg);
     glBindVertexArray(emptyVao);
+    setTransform2D(1, 0, 0, 1, 0, 0);
+}
+
+void Renderer::setTransform2D(float a, float b, float c, float d, float tx, float ty) {
+    xf[0] = a; xf[1] = b; xf[2] = c; xf[3] = d; xf[4] = tx; xf[5] = ty;
+    glUniform4f(uUiXf, a, b, c, d);
+    glUniform4f(uUiXfT, tx, ty, (float)width, (float)height);
+}
+
+void Renderer::image2DUV(float x, float y, float w, float h, GLuint tex, float u0, float v0, float u1, float v1, const vec3& tint, float alpha) {
+    if (w <= 0 || h <= 0 || !tex) return;
+    float nx = x / width * 2.0f - 1.0f;
+    float ny = 1.0f - (y + h) / height * 2.0f;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glUniform1i(uUiUseTex, 1);
+    glUniform4f(uUiUV, u0, v0, u1, v1);
+    glUniform4f(uUiRect, nx, ny, w / width * 2.0f, h / height * 2.0f);
+    glUniform4f(uUiColor, tint.x, tint.y, tint.z, alpha);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDrawArrays(GL_TRIANGLES, 1, 3);
+    glUniform1i(uUiUseTex, 0);
+}
+
+// ---------------------------------------------------------------- smooth fonts
+
+static int nextCodepoint(const char*& p) {
+    unsigned char c = (unsigned char)*p++;
+    if (c < 0x80) return c;
+    int n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    int cp = n == 3 ? c & 7 : n == 2 ? c & 15 : c & 31;
+    if (n == 0) return '?';
+    for (int i = 0; i < n; ++i) {
+        unsigned char d = (unsigned char)*p;
+        if ((d & 0xC0) != 0x80) return '?';
+        cp = (cp << 6) | (d & 63);
+        ++p;
+    }
+    return cp;
+}
+
+static const fonts::Glyph* findGlyph(const fonts::Font* f, int cp) {
+    // the table is sorted by code point
+    int lo = 0, hi = f->glyphCount - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (f->glyphs[mid].cp == cp) return &f->glyphs[mid];
+        if (f->glyphs[mid].cp < cp) lo = mid + 1; else hi = mid - 1;
+    }
+    return nullptr;
+}
+
+// a line of text is 9 * size pixels tall in every font; this is the em size of the smooth fonts
+static float emOf(const fonts::Font* f, float size) {
+    float lineEm = (float)(f->ascent + f->descent) / (float)f->px;   // line height in ems
+    return 8.6f * size / std::max(1.0f, lineEm);
+}
+
+float Renderer::textWidthFont(const char* text, float size, int font) {
+    const fonts::Font* f = fonts::get(font);
+    if (!f) return textWidth(text, std::max(1.0f, std::round(size)));
+    float scale = emOf(f, size) / (float)f->px, w = 0;
+    for (const char* p = text; *p;) {
+        int cp = nextCodepoint(p);
+        const fonts::Glyph* g = findGlyph(f, cp);
+        if (!g) g = findGlyph(f, '?');
+        if (g) w += g->advance * scale;
+    }
+    return w;
+}
+
+void Renderer::textFont2D(float x, float y, float size, const char* text, const vec3& color, int font, float alpha) {
+    const fonts::Font* f = fonts::get(font);
+    if (!f) { text2D(x, y, std::max(1.0f, std::round(size)), text, color, alpha); return; }
+    GLuint& tex = fontTex[font];
+    if (!tex) {
+        int w = 0, h = 0, n = 0;
+        stbi_set_flip_vertically_on_load(0);   // the glyph table counts rows from the top
+        unsigned char* px = stbi_load_from_memory(f->png, f->pngSize, &w, &h, &n, 1);
+        if (!px) return;
+        std::vector<unsigned char> rgba((size_t)w * h * 4, 255);
+        for (size_t i = 0; i < (size_t)w * h; ++i) rgba[i * 4 + 3] = px[i];
+        stbi_image_free(px);
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    float scale = emOf(f, size) / (float)f->px;
+    float baseline = y + 7.0f * size;   // the same baseline as the pixel font
+    float pen = x;
+    float aw = (float)f->atlasW, ah = (float)f->atlasH;
+    for (const char* p = text; *p;) {
+        int cp = nextCodepoint(p);
+        const fonts::Glyph* g = findGlyph(f, cp);
+        if (!g) g = findGlyph(f, '?');
+        if (!g) continue;
+        if (g->w > 0) {
+            float gx = pen + g->xoff * scale;
+            float gy = baseline - (f->ascent - g->yoff) * scale;
+            image2DUV(gx, gy, g->w * scale, g->h * scale, tex, g->x / aw, (g->y + g->h) / ah, (g->x + g->w) / aw, g->y / ah, color, alpha);
+        }
+        pen += g->advance * scale;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void Renderer::rect2D(float x, float y, float w, float h, const vec3& c, float a) {

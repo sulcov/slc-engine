@@ -35,6 +35,7 @@ The full documentation is in [`docs/`](docs/README.md):
 [VFX maker](docs/vfx.md) ·
 [Animation](docs/animation.md) ·
 [Multiplayer](docs/multiplayer.md) ·
+[Camera, scenes, modules](docs/game-toolkit.md) ·
 [Scene format](docs/scene-format.md) ·
 [Scripting with SLC](docs/scripting.md) ·
 [Architecture](docs/architecture.md)

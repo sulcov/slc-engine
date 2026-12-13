@@ -53,6 +53,7 @@ static const char* classOf(Kind k) {
         case Kind::ImageLabel: return "ImageLabel";
         case Kind::Effect:   return "Effect";
         case Kind::Animation: return "Animation";
+        case Kind::TextBox: return "TextBox";
         default:             return "?";
     }
 }
@@ -103,6 +104,8 @@ std::string ScriptRuntime::className(int id) const {
     if (id == CONTROLS_ID) return "Controls";
     if (id == DATASAVE_ID) return "DataSave";
     if (id == MULTI_ID) return "Multiplayer";
+    if (id == CAMERA_ID) return "Camera";
+    if (id <= SIGNAL_BASE) return "Signal";
     if (isService(id)) return serviceName(id);
     const Entity* e = ctx.scene ? ctx.scene->find(id) : nullptr;
     return e ? classOf(e->kind) : "?";
@@ -114,6 +117,8 @@ std::string ScriptRuntime::objectName(int id) {
     if (id == CONTROLS_ID) return "Controls";
     if (id == DATASAVE_ID) return "DataSave";
     if (id == MULTI_ID) return "Multiplayer";
+    if (id == CAMERA_ID) return "Camera";
+    if (id <= SIGNAL_BASE) return "Signal";
     if (isService(id)) return serviceName(id);
     const Entity* e = ctx.scene->find(id);
     return e ? e->name : "(destroyed object)";
@@ -152,7 +157,7 @@ void ScriptRuntime::start(const ScriptContext& c) {
     // collect first: running a script may add or remove objects
     std::vector<int> ids;
     for (const Entity& e : ctx.scene->entities)
-        if (e.kind == Kind::Script && e.live && e.visible) ids.push_back(e.id);
+        if (e.kind == Kind::Script && e.live && e.visible && !e.module) ids.push_back(e.id);
     for (int id : ids) {
         const Entity* e = ctx.scene->find(id);
         if (!e) continue;
@@ -208,6 +213,36 @@ void ScriptRuntime::stop() {
     conns.clear();
     timers.clear();
     runners.clear();
+    modules.clear();
+    moduleInterps.clear();
+}
+
+void ScriptRuntime::resetShared() {
+    shared = Value::newMap();
+    nextSignal = 1;
+}
+
+void ScriptRuntime::guiEvent(int id, const char* event, const std::vector<Value>& args) { fire(id, event, args); }
+
+Value ScriptRuntime::require(Interp& in, int id, int line) {
+    const Entity* e = ctx.scene ? ctx.scene->find(id) : nullptr;
+    if (!e || e->kind != Kind::Script) in.error("require() needs a Script (with Module on)", line);
+    for (Module& m : modules) {
+        if (m.scriptId != id) continue;
+        if (m.loading) in.error("'" + e->name + "' and another module require each other", line);
+        return m.result;
+    }
+    // runs once; everyone who requires it gets the same value (lists and maps are shared)
+    modules.push_back({id, Value(), true});
+    auto mi = std::make_unique<Interp>(this, e->name);
+    installGlobals(*mi, id);
+    std::string src = e->source;
+    Interp* raw = mi.get();
+    moduleInterps.push_back(std::move(mi));
+    bool ok = raw->run(src);
+    for (Module& m : modules)
+        if (m.scriptId == id) { m.loading = false; m.result = ok ? raw->result() : Value(); return m.result; }
+    return Value();
 }
 
 void ScriptRuntime::update(float dt) {
@@ -341,7 +376,16 @@ void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
     in.setGlobal("Controls", Value::object(CONTROLS_ID));
     in.setGlobal("DataSave", Value::object(DATASAVE_ID));
     in.setGlobal("Multiplayer", Value::object(MULTI_ID));
+    in.setGlobal("Camera", Value::object(CAMERA_ID));
+    in.setGlobal("shared", shared);
     in.setGlobal("script", Value::object(scriptId));
+    in.setGlobal("Signal", Value::nativeFn("Signal", [this](Interp&, std::vector<Value>&, int) {
+        return Value::object(SIGNAL_BASE - nextSignal++);
+    }));
+    in.setGlobal("require", Value::nativeFn("require", [this](Interp& in, std::vector<Value>& a, int line) {
+        if (a.empty() || a[0].t != Type::Object) in.error("use: require(workspace.MyModule) - a Script with Module on", line);
+        return require(in, a[0].id, line);
+    }));
     in.setGlobal("after", Value::nativeFn("after", [this](Interp& in, std::vector<Value>& a, int line) {
         if (a.size() < 2 || a[1].t != Type::Function) in.error("use: after(seconds, function() ... end)", line);
         double s = num(in, a[0], "the delay", line);
@@ -368,12 +412,12 @@ void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
     }));
     in.setGlobal("time", Value::nativeFn("time", [this](Interp&, std::vector<Value>&, int) { return Value::number(time); }));
     in.setGlobal("new", Value::nativeFn("new", [this](Interp& in, std::vector<Value>& a, int line) {
-        const char* classes = "Part, Light, Model, Folder, Sound, Frame, TextLabel, TextButton, ImageLabel, Effect";
+        const char* classes = "Part, Light, Model, Folder, Sound, Frame, TextLabel, TextButton, TextBox, ImageLabel, Effect, Animation";
         if (a.empty()) in.error(std::string("use: new(\"Part\") - classes: ") + classes, line);
         std::string cls = text(in, a[0], "the class name", line);
         Kind k = Kind::Count;
         for (Kind c : {Kind::Part, Kind::Light, Kind::Model, Kind::Folder, Kind::Sound, Kind::Frame, Kind::TextLabel,
-                       Kind::TextButton, Kind::ImageLabel, Kind::Effect})
+                       Kind::TextButton, Kind::TextBox, Kind::ImageLabel, Kind::Effect, Kind::Animation})
             if (cls == classOf(c)) k = c;
         if (k == Kind::Count) in.error("new() can create " + std::string(classes) + ", not '" + cls + "'", line);
         Entity& e = ctx.scene->add(k, Shape::Cube, NO_PARENT);
@@ -402,7 +446,7 @@ void ScriptRuntime::prepareNew(int rootId) {
 // ---------------------------------------------------------------- objects
 
 void ScriptRuntime::checkAlive(Interp& in, int id, int line) {
-    if (id == GAME_ID || id == PLAYER_ID || id == CONTROLS_ID || id == DATASAVE_ID || id == MULTI_ID || isService(id)) return;
+    if (id == GAME_ID || id == PLAYER_ID || id == CONTROLS_ID || id == DATASAVE_ID || id == MULTI_ID || id == CAMERA_ID || id <= SIGNAL_BASE || isService(id)) return;
     if (!ctx.scene->find(id)) in.error("this object was destroyed", line);
 }
 
@@ -481,6 +525,8 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Player") return Value::object(PLAYER_ID);
         if (n == "Update") return Value::event(GAME_ID, "Update");
         if (n == "Time") return Value::number(time);
+        if (n == "Camera") return Value::object(CAMERA_ID);
+        if (n == "SceneName") return Value::string(ctx.sceneName);
         in.error("'" + n + "' is not part of game (try Workspace, Lighting, GameStorage, GUI, Player, Controls, DataSave, Update, Time)", line);
     }
     if (id == CONTROLS_ID) {
@@ -521,6 +567,22 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Name" || n == "ClassName") return Value::string("DataSave");
         in.error("'" + n + "' is not part of DataSave (use DataSave:Get(\"key\") and DataSave:Set(\"key\", value))", line);
     }
+    if (id == CAMERA_ID) {
+        static CameraState none;
+        const CameraState& c = ctx.camera ? *ctx.camera : none;
+        if (n == "Mode") return Value::string(c.mode == 1 ? "Fixed" : "FirstPerson");
+        if (n == "Position") return Value::vector(c.pos);
+        if (n == "LookDirection") return Value::vector(c.dir);
+        if (n == "FieldOfView") return Value::number(c.fov);
+        if (n == "Name" || n == "ClassName") return Value::string("Camera");
+        in.error("'" + n + "' is not part of the Camera (try Mode, Position, LookDirection, FieldOfView, :LookAt(point))", line);
+    }
+    if (id <= SIGNAL_BASE) {
+        if (n == "Fired") return Value::event(id, "Fired");
+        if (n == "Name" || n == "ClassName") return Value::string("Signal");
+        in.error("a Signal has :Connect(function), :Fire(...) and the event Fired", line);
+    }
+    if (id == WORKSPACE && n == "Camera") return Value::object(CAMERA_ID);
     if (id == PLAYER_ID) {
         Player& p = *ctx.player;
         if (n == "Position") return Value::vector(p.pos);
@@ -642,14 +704,29 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
             if (ctx.guiRect) ctx.guiRect(id, x, y, w, h);
             return n == "AbsolutePosition" ? Value::vector({x, y, 0}) : Value::vector({w, h, 0});
         }
-        if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+        if (n == "ZIndex") return Value::number(e.zindex);
+        if (n == "Rotation") return Value::number(e.grot);
+        if (n == "ClipChildren") return Value::boolean(e.clipChildren);
+        if (n == "Scrollable") return Value::boolean(e.scrollable);
+        if (n == "ScrollY") return Value::number(e.scrollY);
+        if (n == "ScrollHeight") return Value::number(ctx.guiContentHeight ? ctx.guiContentHeight(id) : 0);
+        if (n == "MousePassThrough") return Value::boolean(e.mousePass);
+        if (n == "Clicked" || n == "MouseDown" || n == "MouseUp" || n == "MouseEnter" || n == "MouseLeave" || n == "RightClicked")
+            return Value::event(id, n);
+        if (e.hasText()) {
             if (n == "Text") return Value::string(e.text);
             if (n == "TextColor") return Value::color(e.textColor);
             if (n == "TextSize") return Value::number(e.textSize);
             if (n == "TextAlign") return Value::string(e.align == 0 ? "Left" : e.align == 2 ? "Right" : "Center");
+            if (n == "Font") { static const char* f[5] = {"Pixel", "Sans", "Bold", "Mono", "Title"}; return Value::string(f[std::max(0, std::min(4, e.font))]); }
+        }
+        if (e.kind == Kind::TextBox) {
+            if (n == "PlaceholderText") return Value::string(e.placeholder);
+            if (n == "NumbersOnly") return Value::boolean(e.numbersOnly);
+            if (n == "Focused") return Value::boolean(ctx.guiFocus && *ctx.guiFocus == id);
+            if (n == "Submitted" || n == "TextChanged") return Value::event(id, n);
         }
         if (e.kind == Kind::ImageLabel && n == "Image") return Value::string(e.texture);
-        if (e.kind == Kind::TextButton && n == "Clicked") return Value::event(id, "Clicked");
     }
     if (e.kind == Kind::Light) {
         if (n == "Brightness") return Value::number(e.brightness);
@@ -659,6 +736,7 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
     if (e.kind == Kind::Script) {
         if (n == "Enabled") return Value::boolean(e.visible);
         if (n == "Source") return Value::string(e.source);
+        if (n == "Module") return Value::boolean(e.module);
     }
     if (e.isGroup() && n == "Pivot") {
         std::vector<int> all;
@@ -689,6 +767,22 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
     }
     if (id == DATASAVE_ID) in.error("use DataSave:Set(\"" + n + "\", value) to save something", line);
     if (id == MULTI_ID) in.error("Multiplayer." + n + " can't be set", line);
+    if (id <= SIGNAL_BASE) in.error("a Signal has nothing to set", line);
+    if (id == CAMERA_ID) {
+        if (!ctx.camera) return;
+        CameraState& c = *ctx.camera;
+        if (n == "Mode") {
+            std::string m = text(in, v, n, line);
+            if (m == "FirstPerson") c.mode = 0;
+            else if (m == "Fixed") c.mode = 1;
+            else in.error("Camera.Mode must be \"FirstPerson\" or \"Fixed\"", line);
+            return;
+        }
+        if (n == "Position") { c.pos = vector(in, v, n, line); return; }
+        if (n == "LookDirection") { vec3 d = vector(in, v, n, line); if (length(d) > 1e-5f) c.dir = normalize(d); return; }
+        if (n == "FieldOfView") { c.fov = std::max(10.0f, std::min(120.0f, (float)num(in, v, n, line))); return; }
+        in.error("Camera." + n + " can't be set (try Mode, Position, LookDirection, FieldOfView)", line);
+    }
     if (id == PLAYER_ID) {
         Player& p = *ctx.player;
         if (n == "Position") { p.pos = vector(in, v, n, line); p.vel = {}; return; }
@@ -697,7 +791,12 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "SprintSpeed") { p.sprintSpeed = (float)num(in, v, n, line); return; }
         if (n == "JumpPower") { p.jumpSpeed = (float)num(in, v, n, line); return; }
         if (n == "MouseFree") { bool b = boolean(in, v, n, line); if (ctx.mouseFree) *ctx.mouseFree = b; return; }
-        in.error("the Player's '" + n + "' can't be set (try Position, Velocity, WalkSpeed, SprintSpeed, JumpPower, MouseFree)", line);
+        if (n == "LookDirection") {
+            vec3 d = vector(in, v, n, line);
+            if (ctx.camera && length(d) > 1e-5f) { ctx.camera->look = normalize(d); ctx.camera->lookRequest = true; }
+            return;
+        }
+        in.error("the Player's '" + n + "' can't be set (try Position, Velocity, WalkSpeed, SprintSpeed, JumpPower, MouseFree, LookDirection)", line);
     }
     if (isService(id)) {
         if (id == WORKSPACE && n == "Gravity") { ctx.scene->gravity = (float)num(in, v, n, line); ctx.player->gravity = ctx.scene->gravity; return; }
@@ -769,6 +868,7 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
     }
     if (e.kind == Kind::Script && n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
+    if (e.kind == Kind::Script && n == "Module") { e.module = boolean(in, v, n, line); return; }
     if (e.kind == Kind::Animation) {
         if (n == "Length") { e.length = std::max(0.05f, (float)num(in, v, n, line)); return; }
         if (n == "Speed") { e.animSpeed = (float)num(in, v, n, line); return; }
@@ -838,10 +938,34 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "BackgroundOpacity") { e.bgAlpha = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line))); return; }
         if (n == "BorderSize") { e.border = std::max(0.0f, (float)num(in, v, n, line)); return; }
         if (n == "BorderColor") { e.borderColor = color(in, v, n, line); return; }
-        if (e.kind == Kind::TextLabel || e.kind == Kind::TextButton) {
+        if (n == "ZIndex") { e.zindex = (int)num(in, v, n, line); return; }
+        if (n == "Rotation") { e.grot = (float)num(in, v, n, line); return; }
+        if (n == "ClipChildren") { e.clipChildren = boolean(in, v, n, line); return; }
+        if (n == "Scrollable") { e.scrollable = boolean(in, v, n, line); return; }
+        if (n == "ScrollY") {
+            float maxY = ctx.guiContentHeight && ctx.guiRect ? 0 : 1e9f;
+            if (ctx.guiContentHeight && ctx.guiRect) {
+                float x, y, w, h;
+                if (ctx.guiRect(id, x, y, w, h)) maxY = std::max(0.0f, ctx.guiContentHeight(id) - h);
+            }
+            e.scrollY = std::max(0.0f, std::min(maxY, (float)num(in, v, n, line)));
+            return;
+        }
+        if (n == "MousePassThrough") { e.mousePass = boolean(in, v, n, line); return; }
+        if (e.kind == Kind::TextBox) {
+            if (n == "PlaceholderText") { e.placeholder = in.toString(v); return; }
+            if (n == "NumbersOnly") { e.numbersOnly = boolean(in, v, n, line); return; }
+        }
+        if (e.hasText()) {
             if (n == "Text") { e.text = in.toString(v); return; }
             if (n == "TextColor") { e.textColor = color(in, v, n, line); return; }
-            if (n == "TextSize") { e.textSize = std::max(1, std::min(16, (int)num(in, v, n, line))); return; }
+            if (n == "TextSize") { e.textSize = std::max(0.5f, std::min(16.0f, (float)num(in, v, n, line))); return; }
+            if (n == "Font") {
+                std::string f = text(in, v, n, line);
+                static const char* names[5] = {"Pixel", "Sans", "Bold", "Mono", "Title"};
+                for (int i = 0; i < 5; ++i) if (f == names[i]) { e.font = i; return; }
+                in.error("Font must be \"Pixel\", \"Sans\", \"Bold\", \"Mono\" or \"Title\"", line);
+            }
             if (n == "TextAlign") {
                 std::string a = text(in, v, n, line);
                 if (a == "Left") e.align = 0; else if (a == "Center") e.align = 1; else if (a == "Right") e.align = 2;
@@ -938,9 +1062,52 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
     }
     if (id == PLAYER_ID) {
         if (m == "Respawn") { if (ctx.respawn) ctx.respawn(); return Value(); }
-        in.error("the Player has no method '" + m + "' (try Respawn)", line);
+        if (m == "LookAt") {
+            if (a.empty()) in.error("use: game.Player:LookAt(Vector(x, y, z))", line);
+            vec3 eye = ctx.player->eye();
+            vec3 d = vector(in, a[0], "the point", line) - eye;
+            if (ctx.camera && length(d) > 1e-5f) { ctx.camera->look = normalize(d); ctx.camera->lookRequest = true; }
+            return Value();
+        }
+        in.error("the Player has no method '" + m + "' (try :Respawn() or :LookAt(point))", line);
     }
-    if (id == GAME_ID) in.error("game has no method '" + m + "'", line);
+    if (id == GAME_ID) {
+        if (m == "LoadScene") {
+            if (a.empty()) in.error("use: game:LoadScene(\"tunnels\") - a scene file in the project folder", line);
+            std::string name = text(in, a[0], "the scene name", line);
+            std::string at = a.size() > 1 && !a[1].isNil() ? text(in, a[1], "the name of the part to start at", line) : "";
+            if (ctx.loadScene) ctx.loadScene(name, at);
+            return Value();
+        }
+        in.error("game has no method '" + m + "' (try :LoadScene(name))", line);
+    }
+    if (id <= SIGNAL_BASE) {
+        if (m == "Connect") {
+            if (a.empty() || a[0].t != Type::Function) in.error("use: signal:Connect(function(...) ... end)", line);
+            Conn c{nextHandle++, id, "Fired", a[0], &in};
+            conns.push_back(c);
+            return Value::handle(c.id, "connection");
+        }
+        if (m == "Fire") { fire(id, "Fired", a); return Value(); }
+        in.error("a Signal has :Connect(function) and :Fire(...)", line);
+    }
+    if (id == CAMERA_ID) {
+        if (!ctx.camera) return Value();
+        if (m == "LookAt") {
+            if (a.empty()) in.error("use: Camera:LookAt(Vector(x, y, z))", line);
+            vec3 d = vector(in, a[0], "the point", line) - ctx.camera->pos;
+            if (length(d) > 1e-5f) ctx.camera->dir = normalize(d);
+            return Value();
+        }
+        in.error("Camera has no method '" + m + "' (try :LookAt(point))", line);
+    }
+    if (const Entity* tb = ctx.scene->find(id); tb && tb->kind == Kind::TextBox && (m == "Focus" || m == "Release")) {
+        if (ctx.guiFocus) {
+            if (m == "Focus") *ctx.guiFocus = id;
+            else if (*ctx.guiFocus == id) *ctx.guiFocus = 0;
+        }
+        return Value();
+    }
     checkAlive(in, id, line);
 
     if (m == "FindFirstChild") {

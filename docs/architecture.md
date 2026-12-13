@@ -35,6 +35,7 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `anim.*` | Animations: keys, sampling, rest poses, playing; quaternion math |
 | `gltf.*` | glTF 2.0 import (.glb / .gltf): meshes to .obj, animations baked into keys |
 | `net.*` | Multiplayer over UDP: hosting, joining, game codes, sending the scene, player positions, script messages, the game browser |
+| `fonts_embedded.*` | The smooth GUI fonts (Sans, Bold, Mono, Title), baked by `tools/bake_fonts.py` |
 | `theme.*` | The UI colors in use, the ready-made themes, the custom theme, `settings.json` |
 | `settingsui.*` | The theme picker and theme designer, shared by the launcher and the editor |
 | `script.*` | The SLC language: lexer, parser (syntax tree), tree-walking interpreter, values, built-in functions. Knows nothing about scenes. |

@@ -133,6 +133,7 @@ public:
 
     // Runs a whole script (its top level). Errors are reported to the host; returns false on error.
     bool run(const std::string& source);
+    const Value& result() const { return lastResult; }   // what the code's top level returned
     // Calls a function value (e.g. an event handler). Errors are reported to the host.
     Value callSafe(const Value& fn, std::vector<Value> args);
 
@@ -147,6 +148,7 @@ public:
     long long stepLimit = 5000000;   // per run / callback, protects against endless loops
 
 private:
+    Value lastResult;
     enum class Flow { Normal, Break, Continue, Return };
     Flow exec(const Node& n, const std::shared_ptr<Env>& env, Value& ret);
     Flow execBlock(const Node& n, const std::shared_ptr<Env>& env, Value& ret);

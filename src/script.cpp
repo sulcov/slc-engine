@@ -598,6 +598,7 @@ bool Interp::run(const std::string& source) {
         program = parse(source);
         Value ret;
         execBlock(*program, globals, ret);
+        lastResult = ret;
         return true;
     } catch (const ScriptError& e) {
         host_->output(scriptName + ":" + std::to_string(e.line) + ": " + e.msg, true);

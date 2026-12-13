@@ -8,6 +8,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.14.0] - 2026-12-13
+
+A toolkit for bigger games: camera control, scripts that work together, a much better GUI, new fonts and several scenes. 🧰
+
+### ✨ Added
+- **Camera** (`Camera`, `game.Camera`, `workspace.Camera`):
+  - `Mode` = `"FirstPerson"` or `"Fixed"`, plus `Position`, `LookDirection`, `FieldOfView` and `:LookAt(point)`;
+  - a Fixed camera frees the mouse cursor, so the GUI and the world can be clicked.
+- **Turning the player**: `game.Player:LookAt(point)`, and `Player.LookDirection` can now be set.
+- **Scripts working together:**
+  - `shared`, one map that every script sees;
+  - `Signal()` with `:Connect` and `:Fire`, for your own events;
+  - **Module** scripts with `require(module)`, which run once and give everyone the same value.
+- **Mouse on every GUI element**: `MouseDown`, `MouseUp`, `MouseEnter`, `MouseLeave`, `RightClicked`, and `Clicked` on Frames, labels and images too.
+- **GUI layout:**
+  - `ZIndex` decides what is on top;
+  - `Rotation` turns an element and everything inside it;
+  - `MousePassThrough` lets the mouse through, for drag and drop.
+- **TextBox**: a field the player types into, with `PlaceholderText`, `NumbersOnly`, `TextChanged`, `Submitted` (Enter), `:Focus()` and `:Release()`.
+- **Cutting off and scrolling**: `ClipChildren`, and `Scrollable` with the mouse wheel, `ScrollY` and `ScrollHeight`.
+- **Fonts**: besides Pixel, text can use **Sans**, **Bold**, **Mono** and **Title**. They are smooth at any size and have Czech and other European letters. `TextSize` can now be a decimal number for them, like 2.5.
+- **Scenes**: `game:LoadScene(name, startAt)` switches to another scene of the project during a test. `shared` and DataSave are kept. Also `game.SceneName`.
+- `new()` can create a TextBox and an Animation.
+- New documentation page: [Camera, scenes and scripts working together](docs/game-toolkit.md). The GUI page has drag and drop, scrolling, typing and fonts.
+
+### 🔄 Changed
+- `Esc` while typing in a TextBox stops the typing, not the test.
+- While the player types, the keys don't move them and don't reach `Controls`.
+
 ## [0.13.1] - 2026-12-12
 
 ### 🐛 Fixed
@@ -320,7 +349,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.13.1...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/sulcov/slc-engine/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/sulcov/slc-engine/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/sulcov/slc-engine/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/sulcov/slc-engine/compare/v0.11.0...v0.12.0
