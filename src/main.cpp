@@ -475,6 +475,30 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.check(ed.primary() == platform, "clicking in the explorer selects Platform");
     t.shot("02_select");
     {
+        // the view cube: a click on a side turns the camera to look at that side
+        float cx3, cy3;
+        t.check(ed.viewCubeAt(cx3, cy3), "the view cube is in the corner of the view");
+        t.move(cx3, cy3);
+        t.frame(2);
+        t.shot("02a_view_cube");
+        t.click(cx3, cy3);
+        t.frame(30);
+        const Camera& vc = ed.editorCamera();
+        float qy = std::fabs(std::remainder(vc.yaw, 3.14159265f / 2));
+        t.check(qy < 0.01f && (std::fabs(vc.pitch) < 0.01f || std::fabs(std::fabs(vc.pitch) - 1.55f) < 0.01f),
+                "clicking the cube turns the camera straight at a side");
+        ed.viewFromSide(0);
+        t.frame(2);
+        t.check(std::fabs(ed.editorCamera().yaw) < 0.01f && std::fabs(ed.editorCamera().pitch) < 0.01f, "Front looks along -Z");
+        t.shot("02e_view_front");
+        ed.viewFromSide(4);
+        t.frame(2);
+        t.check(ed.editorCamera().pitch < -1.5f, "Top looks down");
+        t.shot("02f_view_top");
+        ed.resetCamera();
+        t.frame(2);
+    }
+    {
         // the top bar: Freeze, the File and Group menus, and the color picker of a part
         bool was = ed.scene.find(platform)->frozen;
         clickId("freeze");
@@ -1842,6 +1866,18 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     t.check(fs::exists(fs::u8path(crystalDir + "/project.slcproj")) && fs::exists(fs::u8path(crystalDir + "/main.slc")),
             "the project folder has project.slcproj and main.slc");
     t.check(fs::exists(fs::u8path(crystalDir + "/thumbnail.bmp")), "a thumbnail was made for the launcher");
+    {
+        // folded groups in the Explorer stay folded when the project is opened again
+        int crates = findName("Crates");
+        ed.setCollapsed(crates, true);
+        t.frame(2);
+        ProjectInfo again = ed.project;
+        ed.openProject(again);
+        t.frame(2);
+        t.check(crates && ed.isCollapsed(findName("Crates")) && !ed.isCollapsed(WORKSPACE), "the Explorer remembers folded groups");
+        ed.setCollapsed(findName("Crates"), false);
+        t.frame(2);
+    }
     {
         // BUILD GAME: a folder with the game's program, its data and a zip
         fs::create_directories(fs::u8path(crystalDir + "/assets/textures"));

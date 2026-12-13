@@ -15,6 +15,19 @@
 | **Build** | Builds the game. See [Building your game](building.md). |
 | **Test** | Tests the game (`F5`); its arrow has Test here, Host game and Join game |
 
+## The view cube
+
+The cube in the top right corner of the 3D view shows which way the camera looks, with the **X** (red), **Y** (green) and **Z** (blue) axes. Click one of its sides and the camera turns to look at the scene from that side, around the point in the middle of the view:
+
+| Side | The camera looks |
+|---|---|
+| Front | along −Z |
+| Back | along +Z |
+| Right | along −X (from the +X side) |
+| Left | along +X |
+| Top | straight down |
+| Bottom | straight up |
+
 ## Colors
 
 Every color (parts, lights, GUI, Lighting, effects, themes) is a swatch with its hex code. Click it to open the **color picker**: drag in the square for saturation and brightness, along the bar for the hue, type a **Hex** code like `#1E90FF`, or click a quick color. Click outside it or press Esc to close it.
@@ -70,9 +83,9 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `E` | Rotate | Rotates around that axis |
 | `R` | Scale | Resizes along the object's own axes; hold `Shift` to scale all axes |
 
-- **SETTINGS** (top bar, **SET** on smaller screens) opens the theme settings: see [Settings and themes](settings.md).
-- **BUILD** (top bar, in a project) makes a finished game: see [Building your game](building.md).
-- **SNAP** (top bar) rounds moves to 0.25 m, rotations to 15° and sizes to 0.25 m.
+- **Settings** (top bar, **Set** on smaller screens) opens the theme settings: see [Settings and themes](settings.md).
+- **Build** (top bar, in a project) makes a finished game: see [Building your game](building.md).
+- **Snap** (top bar) rounds moves to 0.25 m, rotations to 15° and sizes to 0.25 m.
 - With **several objects or a Model** selected, the gizmo sits at the center of the group:
   - Move moves everything together.
   - Rotate turns the group around the vertical (Y) axis.
@@ -100,12 +113,12 @@ The last selected object is the **primary** selection. Its properties are shown 
 
 ## Inserting objects
 
-There are two ways to open the **INSERT** window:
+There are two ways to open the **Insert** window:
 
-- **right-click** a row in the Explorer (Workspace, a Model, a Folder, GUI…) and point at **INSERT**: the window opens next to the menu, and the new object goes into the row you clicked;
-- click **+ INSERT** in the top bar: the new object goes into (or next to) the selection.
+- **right-click** a row in the Explorer (Workspace, a Model, a Folder, GUI…) and point at **Insert**: the window opens next to the menu, and the new object goes into the row you clicked;
+- click **+ Insert** in the top bar: the new object goes into (or next to) the selection.
 
-The window has a **search** field at the top (just start typing; **Enter** inserts the first match) and a scrolling list in categories. **FREQUENTLY USED** at the top shows what you inserted most. When you right-click in **GUI**, the GUI category comes first.
+The window has a **search** field at the top (just start typing; **Enter** inserts the first match) and a scrolling list in categories. **Frequently used** at the top shows what you inserted most. When you right-click in **GUI**, the GUI category comes first.
 
 | Category | Items |
 |---|---|
@@ -127,17 +140,17 @@ GUI elements always go into GUI (or the selected Frame), and 3D objects never do
 
 ## Scripts and the code editor
 
-Double-click a Script in the Explorer to open it in a tab above the viewport. **SCENE** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S`, `F5` and `F6`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
+Double-click a Script in the Explorer to open it in a tab above the viewport. **Scene** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S`, `F5` and `F6`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
 
 ## Saving and opening
 
-- Type the scene name in **FILE** (without `.slc`).
-- **SAVE** (`Ctrl+S`) writes `name.slc` into the project folder.
-- **OPEN** loads `name.slc`. Opening can be undone with `Ctrl+Z`.
-- **NEW** replaces the scene with the demo scene (can be undone).
+- Type the scene name in **File** (without `.slc`).
+- **Save** (`Ctrl+S`) writes `name.slc` into the project folder.
+- **Open** loads `name.slc`. Opening can be undone with `Ctrl+Z`.
+- **New** replaces the scene with the demo scene (can be undone).
 - Opening a project from the launcher opens its main scene (usually `main.slc`).
 - Every save also updates the project's picture in the launcher.
-- **< HOME** goes back to the [launcher](launcher.md). If there are unsaved changes, the editor asks whether to save them first. Closing the window asks the same.
+- **< Home** goes back to the [launcher](launcher.md). If there are unsaved changes, the editor asks whether to save them first. Closing the window asks the same.
 
 See [Scene file format](scene-format.md) for the file contents.
 

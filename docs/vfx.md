@@ -1,12 +1,12 @@
 # VFX maker: effects
 
-An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, explosions, fountains, dust. You design it in the **VFX MAKER** in the Properties panel and see it live in the editor while you change it.
+An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, explosions, fountains, dust. You design it in the **VFX maker** in the Properties panel and see it live in the editor while you change it.
 
 ## Making an effect
 
-1. Choose **INSERT** > **EFFECT** (right-click in the Explorer, or **+ INSERT** in the top bar). With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
+1. Choose **Insert** > **Effect** (right-click in the Explorer, or **+ Insert** in the top bar). With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
 2. Pick a **preset**: SPARKLE, FIRE, SMOKE, SPARKS, MAGIC, SNOW, RAIN, EXPLOSION, FOUNTAIN, DUST.
-3. Change anything you like. The editor shows the result right away. **> EMIT NOW** shoots a burst to try it.
+3. Change anything you like. The editor shows the result right away. **> Emit now** shoots a burst to try it.
 4. Press **Test**. Particles also fly in the game, of course.
 
 In the editor an effect is shown as a small cube (like a light), only in the editor.

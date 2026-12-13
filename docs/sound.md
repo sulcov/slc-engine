@@ -4,9 +4,9 @@ Games sound better with sound. SLC Engine plays **WAV**, **OGG** and **MP3** fil
 
 ## Adding a sound
 
-1. **Import the file.** Click **IMPORT** (`Ctrl+I`) or drag a `.wav`, `.ogg` or `.mp3` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
-2. **Or insert an empty Sound** with **INSERT** > **SOUND** and choose the file in Properties → **FILE** (the `<` `>` arrows go through every sound in `assets/`).
-3. Click **> PREVIEW** to hear it in the editor. Click **STOP** to stop it. You can also right-click the Sound in the Explorer → **PLAY SOUND**.
+1. **Import the file.** Click **Import** (`Ctrl+I`) or drag a `.wav`, `.ogg` or `.mp3` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
+2. **Or insert an empty Sound** with **Insert** > **Sound** and choose the file in Properties → **File** (the `<` `>` arrows go through every sound in `assets/`).
+3. Click **> Preview** to hear it in the editor. Click **Stop** to stop it. You can also right-click the Sound in the Explorer → **Play sound**.
 
 If a Sound is selected when you import a file, the file goes into that Sound instead of a new one.
 
@@ -19,7 +19,7 @@ Where you put the Sound decides how it is heard:
 | In **Workspace**, a **Folder**, or **GUI** | **2D**: the same volume everywhere, in both ears. Good for music and interface sounds. |
 | Inside a **Part**, **MeshPart** or **Light** (also through a Model in between) | **3D**: it comes from that object. It is louder close by, gets quieter towards **Range**, and is silent beyond it. It is louder in the ear that faces it. |
 
-To make a 3D sound, select a part before you click **SOUND** or import the file, or drag the Sound onto the part in the Explorer. Properties tells you which one it is ("3D SOUND: IT COMES FROM Campfire...").
+To make a 3D sound, select a part before you click **Sound** or import the file, or drag the Sound onto the part in the Explorer. Properties tells you which one it is ("3D SOUND: IT COMES FROM Campfire...").
 
 Sounds in **GameStorage** don't play. A playing Sound that is moved out of Workspace / GUI stops.
 

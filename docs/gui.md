@@ -14,7 +14,7 @@ Every element can react to the mouse (MouseDown, MouseUp, MouseEnter, MouseLeave
 
 ## Building a GUI
 
-1. Right-click **GUI** in the Explorer > **INSERT** and choose **FRAME**, **LABEL**, **BUTTON**, **TEXT BOX** or **IMAGE** (or select **GUI** and use the buttons in Properties).
+1. Right-click **GUI** in the Explorer > **Insert** and choose **Frame**, **Label**, **Button**, **Text box** or **Image** (or select **GUI** and use the buttons in Properties).
 2. New elements go into **GUI**, or **inside the selected Frame**. Elements inside a Frame are placed relative to it and move with it.
 3. **Click an element in the view** to select it and **drag it** to move it (with SNAP on, in steps of 5 pixels). The selected element has a blue outline and a white dot at its anchor point.
 4. Set the text, colors and size in Properties.
@@ -40,7 +40,7 @@ The final value is *percentage of the parent + pixels*. So the layout adapts to 
 | A score in the top-right corner | POS % 100, 0 · POSITION -20, 20 · ANCHOR 1, 0 |
 | A health bar that is 75 % full | the bar inside a Frame, SIZE % 75, 100 |
 
-**ANCHOR** says which point of the element sits at its position: `0, 0` the top-left corner (default), `0.5, 0.5` the center, `1, 1` the bottom-right corner. The **PLACE** buttons (TL, T, TR, L, C, R, BL, B, BR) put an element in a corner, at an edge or in the middle of its parent in one click.
+**Anchor** says which point of the element sits at its position: `0, 0` the top-left corner (default), `0.5, 0.5` the center, `1, 1` the bottom-right corner. The **Place** buttons (TL, T, TR, L, C, R, BL, B, BR) put an element in a corner, at an edge or in the middle of its parent in one click.
 
 ## Properties
 

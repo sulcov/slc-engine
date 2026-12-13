@@ -100,7 +100,7 @@ Edges are smoothed (anti-aliasing) and the result is tone mapped like film, so v
 
 ## Graphics quality
 
-**SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Bounce light, Sun rays, Contact shadows, Reflections or anti-aliasing, and sun shadows are a little less sharp. Turn it off on a slow or very old graphics card.
+**Settings > graphics > high quality** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Bounce light, Sun rays, Contact shadows, Reflections or anti-aliasing, and sun shadows are a little less sharp. Turn it off on a slow or very old graphics card.
 
 ## Tips for good-looking scenes
 

@@ -16,16 +16,16 @@ The MCP server runs on your computer, so you need the **Claude desktop app** (Wi
 ### Claude desktop app: one click
 
 1. Install the Claude app from [claude.ai/download](https://claude.ai/download) if you don't have it yet.
-2. Start SLC Engine and click **CLAUDE (AI)** in the launcher's sidebar.
-3. Click **CONNECT**. SLC Engine adds itself to Claude's settings file (`%APPDATA%\Claude\claude_desktop_config.json`) and keeps everything else in it. A backup of the old file is saved next to it as `.bak`.
+2. Start SLC Engine and click **Claude (AI)** in the launcher's sidebar.
+3. Click **Connect**. SLC Engine adds itself to Claude's settings file (`%APPDATA%\Claude\claude_desktop_config.json`) and keeps everything else in it. A backup of the old file is saved next to it as `.bak`.
 4. **Quit Claude completely** (also from the tray icon next to the clock) and start it again.
 5. In a new chat, Claude now has the SLC Engine tools. Ask it to build something.
 
-If you move `SLCEngine.exe` to another folder, click **CONNECT AGAIN**. Updates keep the same file, so they don't need it.
+If you move `SLCEngine.exe` to another folder, click **Connect again**. Updates keep the same file, so they don't need it.
 
 ### Claude Code
 
-Run the command shown on the CLAUDE page (the **COPY** button copies it):
+Run the command shown on the CLAUDE page (the **Copy** button copies it):
 
 ```
 claude mcp add slc-engine -- "C:\Games\SLC Engine\SLCEngine.exe" --mcp
@@ -33,7 +33,7 @@ claude mcp add slc-engine -- "C:\Games\SLC Engine\SLCEngine.exe" --mcp
 
 ### By hand
 
-Add this to `claude_desktop_config.json` (or any MCP client's configuration), with the real path of your exe. **COPY JSON** on the CLAUDE page copies it with the right path:
+Add this to `claude_desktop_config.json` (or any MCP client's configuration), with the real path of your exe. **Copy JSON** on the CLAUDE page copies it with the right path:
 
 ```json
 {
@@ -58,7 +58,7 @@ Add this to `claude_desktop_config.json` (or any MCP client's configuration), wi
   If Claude works on another project, the badge says which. The launcher shows *AI CONNECTED* (green) or *AI NOT CONNECTED* (red) under the CLAUDE (AI) button.
 - **Every change is saved at once.** If the project is open in the editor, the editor loads the change automatically. The status bar says *"UPDATED FROM DISK"*.
 - **Ctrl+Z in the editor** undoes a change Claude made. Claude can also undo its own last change.
-- **Your unsaved work is safe:** if you have unsaved changes when Claude changes the file, the editor doesn't load over them. It shows a warning instead. Save to keep yours, or click **OPEN** to load Claude's version.
+- **Your unsaved work is safe:** if you have unsaved changes when Claude changes the file, the editor doesn't load over them. It shows a warning instead. Save to keep yours, or click **Open** to load Claude's version.
 - Play-tests run invisibly in the background. They never take over your mouse, and nothing is heard.
 
 ## The tools

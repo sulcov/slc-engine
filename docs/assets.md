@@ -6,7 +6,7 @@ You can bring your own **3D models** (`.obj`), **images** (PNG, JPG, BMP, TGA) a
 
 There are two ways:
 
-- Click **IMPORT** in the top bar (or press `Ctrl+I`) and choose one or more files.
+- Click **Import** in the top bar (or press `Ctrl+I`) and choose one or more files.
 - **Drag files** from Windows Explorer into the editor window.
 
 What happens next depends on the file type:
@@ -44,12 +44,12 @@ Scenes refer to assets with these relative paths (for example `assets/textures/b
 
 ## Textures on Parts
 
-Select a Part and use the **TEXTURE** arrows in Properties to cycle through every image in `assets`. **NONE** removes the texture.
+Select a Part and use the **Texture** arrows in Properties to cycle through every image in `assets`. **None** removes the texture.
 
 Parts use **box mapping**: the image is projected onto the part from its three axes. This means:
 
 - The texture keeps its size when you resize the part. A longer wall shows more repeats instead of a stretched image.
-- **TILING** sets how many times the image repeats per meter. 1 = once per meter, 0.25 = once every 4 meters.
+- **Tiling** sets how many times the image repeats per meter. 1 = once per meter, 0.25 = once every 4 meters.
 - The texture moves and rotates with the part.
 
 The part's **Color** multiplies the texture. Keep it white to see the image's original colors, or tint it.
@@ -74,7 +74,7 @@ When a model is imported, its `.mtl` files and the textures they reference are c
 ### Size and position
 
 - The model is **centered** on its bounding box. Its Position is the center of the model.
-- **SCALE** is a multiplier of the original size. Very large models (over 30 m) or very small ones (under 0.1 m) are scaled automatically on import to a usable size. You can change it afterwards.
+- **Scale** is a multiplier of the original size. Very large models (over 30 m) or very small ones (under 0.1 m) are scaled automatically on import to a usable size. You can change it afterwards.
 - Collisions use the model's bounding box.
 
 ### Exporting from Blender

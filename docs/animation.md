@@ -20,26 +20,26 @@ An Animation is a list of **keys**. A key says where an object is at one moment.
 
 ## The animator
 
-1. Select a part or a Model and right-click it > **INSERT** > **ANIMATION** (or **+ INSERT** > **ANIMATION**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
+1. Select a part or a Model and right-click it > **Insert** > **Animation** (or **+ Insert** > **Animation**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
 2. Click or drag on the timeline to put the **playhead** (the blue line) at a moment.
 3. Move, turn or scale objects with the tools or in Properties. **Each change becomes a key at the playhead.** The first key of an object also gets a key at 0 s for its rest pose, so it moves from where it was.
-4. Press **> PLAY** to watch it. **|<** goes back to the start.
+4. Press **> Play** to watch it. **|<** goes back to the start.
 
-While the animator is open, moving objects makes keys. It doesn't change where they are placed. Close it with **X** and everything goes back to its rest pose. To open it again, select the Animation and click **EDIT IN ANIMATOR** (or right-click > **EDIT ANIMATION**).
+While the animator is open, moving objects makes keys. It doesn't change where they are placed. Close it with **X** and everything goes back to its rest pose. To open it again, select the Animation and click **Edit in animator** (or right-click > **Edit animation**).
 
 | Button | What it does |
 |---|---|
-| **+ KEY** | Keys the selected objects at the playhead (all of them if nothing in the animation is selected) |
-| **- KEY** | Removes every key at the playhead |
-| **EASE** | How the keys at the playhead go to the next key: **SMOOTH** (slow start and end), **LINEAR** (steady), **JUMP** (stays, then jumps) |
-| **LOOP** | The Animation's Looped |
-| **LENGTH** | The Animation's Length |
+| **+ Key** | Keys the selected objects at the playhead (all of them if nothing in the animation is selected) |
+| **- Key** | Removes every key at the playhead |
+| **Ease** | How the keys at the playhead go to the next key: **Smooth** (slow start and end), **Linear** (steady), **Jump** (stays, then jumps) |
+| **Loop** | The Animation's Looped |
+| **Length** | The Animation's Length |
 
 The timeline has a row for all keys and one per moved object. Click an object's name to select it. While you scrub, the playhead snaps to keys and to 0.05 s steps. `Ctrl+Z` undoes keys like any other change.
 
 ## From Blender
 
-Import a **glTF** file (`.glb` or `.gltf`) with **IMPORT** or by dragging it into the window. In Blender: *File > Export > glTF 2.0*. The **.glb** format is the easiest, because it is a single file.
+Import a **glTF** file (`.glb` or `.gltf`) with **Import** or by dragging it into the window. In Blender: *File > Export > glTF 2.0*. The **.glb** format is the easiest, because it is a single file.
 
 You get:
 
@@ -99,4 +99,4 @@ end)
 
 Good to know:
 
-- After a test, nothing an animation moved is offered by **KEEP CHANGES**.
+- After a test, nothing an animation moved is offered by **Keep changes**.

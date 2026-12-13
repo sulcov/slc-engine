@@ -4,7 +4,7 @@ Play together: one player **hosts** a game straight from the editor, and the oth
 
 ## Try it: the Multiplayer Test
 
-In the launcher, click **+ NEW PROJECT** and pick **MULTIPLAYER** ("Play together"). You get a small arena with:
+In the launcher, click **+ New project** and pick **Multiplayer** ("Play together"). You get a small arena with:
 
 - six **gems** that are shared: whoever touches one first gets the point, on every screen;
 - a **scoreboard** at the top showing everyone's points;
@@ -15,8 +15,8 @@ It also works alone. Press TEST and the message tells you you're playing alone.
 
 ## Hosting
 
-1. Open the **TEST menu**: the small arrow next to **TEST**.
-2. Click **HOST GAME**.
+1. Open the **TEST menu**: the small arrow next to **Test**.
+2. Click **Host game**.
 
 The test starts as usual, and the top of the screen shows the game's **code**, for example `60001-05ENS`. Tell it to your friends. The Output also shows the code and the port.
 
@@ -26,11 +26,11 @@ Press `Esc` to end the game. Everyone who joined goes back to their editor.
 
 ## Joining
 
-1. Open the **TEST menu** and click **JOIN GAME**.
-2. Write **YOUR NAME** (it is remembered).
+1. Open the **TEST menu** and click **Join game**.
+2. Write **Your name** (it is remembered).
 3. Either:
-   - pick a game under **GAMES ON YOUR NETWORK** and click **JOIN**; or
-   - type the **GAME CODE** (or an address like `192.168.1.20` or `85.70.1.2:47801`) and click **JOIN**.
+   - pick a game under **Games on your network** and click **Join**; or
+   - type the **Game code** (or an address like `192.168.1.20` or `85.70.1.2:47801`) and click **Join**.
 
 The engine downloads the host's world and starts playing it. When you press `Esc`, or the host ends the game, your own scene comes back untouched. Nothing from someone else's game is offered to keep.
 

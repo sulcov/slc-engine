@@ -248,6 +248,9 @@ private:
     struct Row { int id; int depth; bool hasKids; };
     std::vector<Row> rows;           // visible explorer rows of the last frame
     std::set<int> collapsed;
+    std::set<int> collapsedSaved;     // what slc_explorer.ini has for this scene
+    void loadCollapsed();             // which groups are folded in the Explorer, per scene (slc_explorer.ini)
+    void saveCollapsed();
     float explorerScroll = 0;
     int   pressRow = 0;              // explorer row id under the last left press (0 = none)
     float pressX = 0, pressY = 0;
@@ -338,6 +341,27 @@ private:
     void drawMenu(const plat::Input& in);
     void openMenu(int target, float x, float y);
     void openDropdown(int target, const std::vector<std::string>& items, float x, float y);
+    // the view cube in the corner of the view: click a side to look at the scene from that side
+    float vcX = 0, vcY = 0, vcR = 0;            // its center and size on screen
+    bool  vcShown = false;
+    int   vcHover = -1;
+    bool  camAnim = false;
+    float camAnimT = 0, camFromYaw = 0, camFromPitch = 0, camToYaw = 0, camToPitch = 0, camDist = 15;
+    vec3  camFocus;
+    void  drawViewCube();
+    void  lookFromSide(int face);               // 0 Front (+Z), 1 Back, 2 Right (+X), 3 Left, 4 Top, 5 Bottom
+    void  updateCamAnim(float dt);
+    bool  overViewCube(float x, float y) const {
+        return vcShown && (x - vcX) * (x - vcX) + (y - vcY) * (y - vcY) < vcR * vcR * 4.0f;
+    }
+public:
+    void  viewFromSide(int face) { lookFromSide(face); camAnimT = 1; updateCamAnim(0); }
+    bool  isCollapsed(int id) const { return collapsed.count(id) > 0; }
+    void  resetCamera() { edCam.pos = {10, 7.5f, 15}; edCam.yaw = -0.55f; edCam.pitch = -0.38f; camAnim = false; }
+    void  setCollapsed(int id, bool on) { if (on) collapsed.insert(id); else collapsed.erase(id); }
+    const Camera& editorCamera() const { return edCam; }
+    bool  viewCubeAt(float& x, float& y) const { x = vcX; y = vcY; return vcShown; }
+private:
     bool showSettings = false;        // the SETTINGS window (themes)
     float settingsScroll = 0;
     void drawSettings();

@@ -104,7 +104,7 @@ Modules can require other modules. Two modules that require each other give an e
 
 ## Switching scenes
 
-A project can have more scenes (`.slc` files in the project folder, made with **NEW** / **SAVE** in the editor). During a test:
+A project can have more scenes (`.slc` files in the project folder, made with **New** / **Save** in the editor). During a test:
 
 ```slc
 game:LoadScene("tunnels")                 -- tunnels.slc, the player at its player start

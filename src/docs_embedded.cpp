@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.17.0**.
+This documentation describes **version 0.18.0**.
 
 ## Contents
 
@@ -84,26 +84,26 @@ An Animation is a list of **keys**. A key says where an object is at one moment.
 
 ## The animator
 
-1. Select a part or a Model and right-click it > **INSERT** > **ANIMATION** (or **+ INSERT** > **ANIMATION**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
+1. Select a part or a Model and right-click it > **Insert** > **Animation** (or **+ Insert** > **Animation**). The Animation goes into the Model the selection is in, and the **animator** opens under the view.
 2. Click or drag on the timeline to put the **playhead** (the blue line) at a moment.
 3. Move, turn or scale objects with the tools or in Properties. **Each change becomes a key at the playhead.** The first key of an object also gets a key at 0 s for its rest pose, so it moves from where it was.
-4. Press **> PLAY** to watch it. **|<** goes back to the start.
+4. Press **> Play** to watch it. **|<** goes back to the start.
 
-While the animator is open, moving objects makes keys. It doesn't change where they are placed. Close it with **X** and everything goes back to its rest pose. To open it again, select the Animation and click **EDIT IN ANIMATOR** (or right-click > **EDIT ANIMATION**).
+While the animator is open, moving objects makes keys. It doesn't change where they are placed. Close it with **X** and everything goes back to its rest pose. To open it again, select the Animation and click **Edit in animator** (or right-click > **Edit animation**).
 
 | Button | What it does |
 |---|---|
-| **+ KEY** | Keys the selected objects at the playhead (all of them if nothing in the animation is selected) |
-| **- KEY** | Removes every key at the playhead |
-| **EASE** | How the keys at the playhead go to the next key: **SMOOTH** (slow start and end), **LINEAR** (steady), **JUMP** (stays, then jumps) |
-| **LOOP** | The Animation's Looped |
-| **LENGTH** | The Animation's Length |
+| **+ Key** | Keys the selected objects at the playhead (all of them if nothing in the animation is selected) |
+| **- Key** | Removes every key at the playhead |
+| **Ease** | How the keys at the playhead go to the next key: **Smooth** (slow start and end), **Linear** (steady), **Jump** (stays, then jumps) |
+| **Loop** | The Animation's Looped |
+| **Length** | The Animation's Length |
 
 The timeline has a row for all keys and one per moved object. Click an object's name to select it. While you scrub, the playhead snaps to keys and to 0.05 s steps. `Ctrl+Z` undoes keys like any other change.
 
 ## From Blender
 
-Import a **glTF** file (`.glb` or `.gltf`) with **IMPORT** or by dragging it into the window. In Blender: *File > Export > glTF 2.0*. The **.glb** format is the easiest, because it is a single file.
+Import a **glTF** file (`.glb` or `.gltf`) with **Import** or by dragging it into the window. In Blender: *File > Export > glTF 2.0*. The **.glb** format is the easiest, because it is a single file.
 
 You get:
 
@@ -163,7 +163,7 @@ end)
 
 Good to know:
 
-- After a test, nothing an animation moved is offered by **KEEP CHANGES**.
+- After a test, nothing an animation moved is offered by **Keep changes**.
 )SLCDOC";
         list.push_back({"animation", t});
     }
@@ -303,7 +303,7 @@ You can bring your own **3D models** (`.obj`), **images** (PNG, JPG, BMP, TGA) a
 
 There are two ways:
 
-- Click **IMPORT** in the top bar (or press `Ctrl+I`) and choose one or more files.
+- Click **Import** in the top bar (or press `Ctrl+I`) and choose one or more files.
 - **Drag files** from Windows Explorer into the editor window.
 
 What happens next depends on the file type:
@@ -341,12 +341,12 @@ Scenes refer to assets with these relative paths (for example `assets/textures/b
 
 ## Textures on Parts
 
-Select a Part and use the **TEXTURE** arrows in Properties to cycle through every image in `assets`. **NONE** removes the texture.
+Select a Part and use the **Texture** arrows in Properties to cycle through every image in `assets`. **None** removes the texture.
 
 Parts use **box mapping**: the image is projected onto the part from its three axes. This means:
 
 - The texture keeps its size when you resize the part. A longer wall shows more repeats instead of a stretched image.
-- **TILING** sets how many times the image repeats per meter. 1 = once per meter, 0.25 = once every 4 meters.
+- **Tiling** sets how many times the image repeats per meter. 1 = once per meter, 0.25 = once every 4 meters.
 - The texture moves and rotates with the part.
 
 The part's **Color** multiplies the texture. Keep it white to see the image's original colors, or tint it.
@@ -371,7 +371,7 @@ When a model is imported, its `.mtl` files and the textures they reference are c
 ### Size and position
 
 - The model is **centered** on its bounding box. Its Position is the center of the model.
-- **SCALE** is a multiplier of the original size. Very large models (over 30 m) or very small ones (under 0.1 m) are scaled automatically on import to a usable size. You can change it afterwards.
+- **Scale** is a multiplier of the original size. Very large models (over 30 m) or very small ones (under 0.1 m) are scaled automatically on import to a usable size. You can change it afterwards.
 - Collisions use the model's bounding box.
 
 ### Exporting from Blender
@@ -398,25 +398,25 @@ Blender uses Z-up by default. The exporter's **Forward −Z, Up Y** setting give
         std::string t;
         t += R"SLCDOC(# Building your game
 
-**BUILD** in the top bar turns your project into a finished game that runs without the editor. Send the folder or the zip to your friends; they don't need SLC Engine.
+**Build** in the top bar turns your project into a finished game that runs without the editor. Send the folder or the zip to your friends; they don't need SLC Engine.
 
 ## The build window
 
 | Field | |
 |---|---|
-| **GAME NAME** | The name of the program (`Crystal Run.exe`), the window title, and the folder for its settings and saves |
-| **AUTHOR** | You or your studio. Windows shows it in the program's details (Properties > Details), with "© year Author". |
-| **VERSION** | E.g. `1.0.0`. It is in the program's details and in the name of the zip. |
-| **DESCRIPTION** | Shown in the program's details. Empty = the game's name. |
-| **ICON** | Any image from the project's `assets` folder. It becomes the icon of the `.exe`, the window and the taskbar. A square PNG of 256 × 256 pixels looks best; other images are fitted in with transparent edges. **ENGINE ICON** keeps the SLC Engine icon. |
-| **START SCENE** | The scene the game starts with. Other scenes are included too, for `game:LoadScene`. |
-| **WINDOW** | The window size when the game starts: 960 × 540, 1280 × 720, 1600 × 900 or 1920 × 1080 |
-| **FULLSCREEN** | The game starts in fullscreen. Players can always switch with `F11`. |
-| **ESC QUITS** | Esc closes the game. Turn it off when your scripts use Esc themselves, e.g. for a pause menu, and close the game with `game:Quit()`. |
-| **FOLDER** | Where builds go. Empty = the `Builds` folder in the project. |
-| **ALSO MAKE A .ZIP TO SEND** | Also packs the game into `<Name>-<version>.zip` next to the folder |
+| **Game name** | The name of the program (`Crystal Run.exe`), the window title, and the folder for its settings and saves |
+| **Author** | You or your studio. Windows shows it in the program's details (Properties > Details), with "© year Author". |
+| **Version** | E.g. `1.0.0`. It is in the program's details and in the name of the zip. |
+| **Description** | Shown in the program's details. Empty = the game's name. |
+| **Icon** | Any image from the project's `assets` folder. It becomes the icon of the `.exe`, the window and the taskbar. A square PNG of 256 × 256 pixels looks best; other images are fitted in with transparent edges. **Engine icon** keeps the SLC Engine icon. |
+| **Start scene** | The scene the game starts with. Other scenes are included too, for `game:LoadScene`. |
+| **Window** | The window size when the game starts: 960 × 540, 1280 × 720, 1600 × 900 or 1920 × 1080 |
+| **Fullscreen** | The game starts in fullscreen. Players can always switch with `F11`. |
+| **Esc quits** | Esc closes the game. Turn it off when your scripts use Esc themselves, e.g. for a pause menu, and close the game with `game:Quit()`. |
+| **Folder** | Where builds go. Empty = the `Builds` folder in the project. |
+| **Also make A .ZIP to send** | Also packs the game into `<Name>-<version>.zip` next to the folder |
 
-**BUILD** saves the scene, builds the game and shows where it went. **OPEN FOLDER** opens it, and **PLAY IT** starts the built game. The settings are kept in the project (`build.json`), so the next build only needs one click.
+**Build** saves the scene, builds the game and shows where it went. **Open Folder** opens it, and **Play it** starts the built game. The settings are kept in the project (`build.json`), so the next build only needs one click.
 
 ## What is in a build
 
@@ -437,7 +437,7 @@ Building again replaces the old build of the same game. The editor's own files (
 
 ## How the built game behaves
 
-- It starts the start scene straight away, like **TEST**, in its own window with its name and icon.
+- It starts the start scene straight away, like **Test**, in its own window with its name and icon.
 - There are no editor keys: no rewind, no live code, and the key hints at the bottom are not shown.
 - `print` output is not shown to the players.
 - Esc closes the game (unless ESC QUITS is off). `game:Quit()` closes it from a script, for example from a QUIT button.
@@ -629,7 +629,7 @@ A built game keeps its saves in its own folder instead: see [Building your game]
 
 It is written about once a second while something changes, and when the game stops.
 
-**Playing in the editor uses the same save as the game**, so you can test that things are remembered. Select **Workspace** in the Explorer to see what is saved; **CLEAR SAVED DATA** starts from zero.
+**Playing in the editor uses the same save as the game**, so you can test that things are remembered. Select **Workspace** in the Explorer to see what is saved; **Clear saved data** starts from zero.
 
 Play-tests made by Claude through MCP use a temporary save and never touch the real one.
 
@@ -684,6 +684,19 @@ end)
 | **Undo**, **Redo** | `Ctrl+Z`, `Ctrl+Y` |
 | **Build** | Builds the game. See [Building your game](building.md). |
 | **Test** | Tests the game (`F5`); its arrow has Test here, Host game and Join game |
+
+## The view cube
+
+The cube in the top right corner of the 3D view shows which way the camera looks, with the **X** (red), **Y** (green) and **Z** (blue) axes. Click one of its sides and the camera turns to look at the scene from that side, around the point in the middle of the view:
+
+| Side | The camera looks |
+|---|---|
+| Front | along −Z |
+| Back | along +Z |
+| Right | along −X (from the +X side) |
+| Left | along +X |
+| Top | straight down |
+| Bottom | straight up |
 
 ## Colors
 
@@ -740,9 +753,9 @@ The last selected object is the **primary** selection. Its properties are shown 
 | `E` | Rotate | Rotates around that axis |
 | `R` | Scale | Resizes along the object's own axes; hold `Shift` to scale all axes |
 
-- **SETTINGS** (top bar, **SET** on smaller screens) opens the theme settings: see [Settings and themes](settings.md).
-- **BUILD** (top bar, in a project) makes a finished game: see [Building your game](building.md).
-- **SNAP** (top bar) rounds moves to 0.25 m, rotations to 15° and sizes to 0.25 m.
+- **Settings** (top bar, **Set** on smaller screens) opens the theme settings: see [Settings and themes](settings.md).
+- **Build** (top bar, in a project) makes a finished game: see [Building your game](building.md).
+- **Snap** (top bar) rounds moves to 0.25 m, rotations to 15° and sizes to 0.25 m.
 - With **several objects or a Model** selected, the gizmo sits at the center of the group:
   - Move moves everything together.
   - Rotate turns the group around the vertical (Y) axis.
@@ -770,12 +783,12 @@ The last selected object is the **primary** selection. Its properties are shown 
 
 ## Inserting objects
 
-There are two ways to open the **INSERT** window:
+There are two ways to open the **Insert** window:
 
-- **right-click** a row in the Explorer (Workspace, a Model, a Folder, GUI…) and point at **INSERT**: the window opens next to the menu, and the new object goes into the row you clicked;
-- click **+ INSERT** in the top bar: the new object goes into (or next to) the selection.
+- **right-click** a row in the Explorer (Workspace, a Model, a Folder, GUI…) and point at **Insert**: the window opens next to the menu, and the new object goes into the row you clicked;
+- click **+ Insert** in the top bar: the new object goes into (or next to) the selection.
 
-The window has a **search** field at the top (just start typing; **Enter** inserts the first match) and a scrolling list in categories. **FREQUENTLY USED** at the top shows what you inserted most. When you right-click in **GUI**, the GUI category comes first.
+The window has a **search** field at the top (just start typing; **Enter** inserts the first match) and a scrolling list in categories. **Frequently used** at the top shows what you inserted most. When you right-click in **GUI**, the GUI category comes first.
 
 | Category | Items |
 |---|---|
@@ -797,17 +810,17 @@ GUI elements always go into GUI (or the selected Frame), and 3D objects never do
 
 ## Scripts and the code editor
 
-Double-click a Script in the Explorer to open it in a tab above the viewport. **SCENE** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S`, `F5` and `F6`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
+Double-click a Script in the Explorer to open it in a tab above the viewport. **Scene** switches back to the 3D view. While you type code, the editor shortcuts are off, except `Ctrl+S`, `F5` and `F6`. Everything about the editor and the SLC language is in [Scripting with SLC](scripting.md).
 
 ## Saving and opening
 
-- Type the scene name in **FILE** (without `.slc`).
-- **SAVE** (`Ctrl+S`) writes `name.slc` into the project folder.
-- **OPEN** loads `name.slc`. Opening can be undone with `Ctrl+Z`.
-- **NEW** replaces the scene with the demo scene (can be undone).
+- Type the scene name in **File** (without `.slc`).
+- **Save** (`Ctrl+S`) writes `name.slc` into the project folder.
+- **Open** loads `name.slc`. Opening can be undone with `Ctrl+Z`.
+- **New** replaces the scene with the demo scene (can be undone).
 - Opening a project from the launcher opens its main scene (usually `main.slc`).
 - Every save also updates the project's picture in the launcher.
-- **< HOME** goes back to the [launcher](launcher.md). If there are unsaved changes, the editor asks whether to save them first. Closing the window asks the same.
+- **< Home** goes back to the [launcher](launcher.md). If there are unsaved changes, the editor asks whether to save them first. Closing the window asks the same.
 
 See [Scene file format](scene-format.md) for the file contents.
 
@@ -839,6 +852,10 @@ GameStorage            <- kept out of the world
 └── Spare Crate
 ```
 
+## Icons
+
+Every row has an icon: a globe for **Workspace**, a bulb for **Lighting**, a box for **GameStorage**, a screen for **GUI**, colorful shapes for a **Model**, a folder for a **Folder**, the shape and color of a **Part** (cube, sphere, cylinder, pyramid, ramp, a flag for the player start), a bulb or a cone for a **Light**, a page for a **Script** (purple for a module script), a speaker for a **Sound**, a sparkle for an **Effect**, a film for an **Animation**, and a frame, a "T", a button, a text field or a picture for GUI elements. Hidden and switched-off objects have faded icons.
+
 ## Services
 
 Services are the four fixed top-level entries. They can't be deleted, renamed or moved.
@@ -867,13 +884,13 @@ A **Model** has a **Pivot** property in Properties. Changing it moves every chil
 
 Groups have no position of their own. Children keep their world positions, so moving an object into or out of a group never moves it in the world.
 
-Create groups with **INSERT** > **MODEL** / **FOLDER**, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
+Create groups with **Insert** > **Model** / **Folder**, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
 
 ## Working with the tree
 
 | Action | How |
 |---|---|
-| Expand / collapse | Click the small triangle |
+| Expand / collapse | Click the small triangle. Folded groups stay folded, also when you open the project again (remembered per scene in `slc_explorer.ini`). |
 | Select | Click a row (`Ctrl` = add, `Shift` = range) |
 | Rename | Double-click a row, press `F2`, or edit **Name** in Properties |
 | Edit a script | Double-click a Script row |
@@ -1032,7 +1049,7 @@ Modules can require other modules. Two modules that require each other give an e
 
 ## Switching scenes
 
-A project can have more scenes (`.slc` files in the project folder, made with **NEW** / **SAVE** in the editor). During a test:
+A project can have more scenes (`.slc` files in the project folder, made with **New** / **Save** in the editor). During a test:
 
 ```slc
 game:LoadScene("tunnels")                 -- tunnels.slc, the player at its player start
@@ -1071,7 +1088,7 @@ game.Player:Respawn()
         std::string t;
         t += R"SLCDOC(# Gameplay
 
-Press `F5` or **TEST** to test the scene in first person (`F6`, or the arrow next to TEST → **TEST HERE**, starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
+Press `F5` or **Test** to test the scene in first person (`F6`, or the arrow next to TEST → **Test here**, starts where the editor camera is; see [Testing](testing.md)). Press `Esc` to stop. All changes made during play (collected crystals, moved objects) are thrown away, and the scene returns exactly to how it was in the editor.
 
 ## Player controls
 
@@ -1159,7 +1176,7 @@ SLCEngine.exe --play level1.slc --fullscreen
 1. Download `SLCEngine.exe` (or the zip) from the [Releases](https://github.com/sulcov/slc-engine/releases) page.
 2. Put it in a folder you can write to, for example `C:\Games\SLC Engine` (not `C:\Program Files`, so it can update itself).
 3. Run it. Windows may show *"Windows protected your PC"* because the exe isn't code-signed. Click **More info → Run anyway**.
-4. The **launcher** opens. Click **+ NEW PROJECT**, give your game a name, pick **BASEPLATE** (empty) or **DEMO** (the sample level) and click **CREATE**.
+4. The **launcher** opens. Click **+ New project**, give your game a name, pick **Baseplate** (empty) or **Demo** (the sample level) and click **Create**.
 
 Each project is its own folder in `Documents\SLC Projects`, with its scenes (`.slc`) and imported assets (`assets/`). From then on the launcher shows the project as a card with a picture; double-click it to continue. The launcher also tells you when a new version of the engine is out and installs it with one click. See [Launcher, projects and updates](launcher.md).
 
@@ -1186,8 +1203,8 @@ Requirements: Windows 10 or 11, and a graphics card with OpenGL 3.3 (practically
 +------------------------------------------------------------------------+
 ```
 
-- **Top bar**: new / save / open scene, the scene file name, **+ INSERT**, import, transform tools, snapping, undo / redo, **TEST** (its arrow has **TEST HERE**) and the **AI** light.
-- **Inserting objects**: right-click a row in the Explorer and point at **INSERT**, or click **+ INSERT** in the top bar. See [Editor](editor.md#inserting-objects).
+- **Top bar**: new / save / open scene, the scene file name, **+ Insert**, import, transform tools, snapping, undo / redo, **Test** (its arrow has **Test here**) and the **AI** light.
+- **Inserting objects**: right-click a row in the Explorer and point at **Insert**, or click **+ Insert** in the top bar. See [Editor](editor.md#inserting-objects).
 - **Viewport** (middle): the 3D view of Workspace. When a script is open, tabs above it switch between the scene and the code.
 - **Output** (middle, bottom): what scripts print, and their errors.
 - **Explorer** (right, top): the tree of everything in the scene. See [Explorer](explorer.md).
@@ -1199,13 +1216,13 @@ Every panel can be **resized**: drag the border between two panels. See [Editor 
 ## Your first level in five minutes
 
 1. **Look around.** Hold the **right mouse button** and use `W` `A` `S` `D` to fly. `Q` / `E` move down / up. The mouse wheel zooms.
-2. **Add a floor.** Click **+ INSERT** and **CUBE**. In Properties set **Scale** to `20`, `1`, `20` and **Position Y** to `-0.5`. Tick **CHECKER** for a tiled look.
+2. **Add a floor.** Click **+ Insert** and **Cube**. In Properties set **Scale** to `20`, `1`, `20` and **Position Y** to `-0.5`. Tick **Checker** for a tiled look.
 3. **Add some platforms.** Add more cubes and drag the colored arrows to move them. Press `R` and drag to resize, `E` to rotate.
-4. **Add a goal.** Click **GOAL** and place it on the highest platform.
-5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **SUNSET** or **NIGHT**. Add lamps with **+ INSERT** > **POINT LIGHT**, and set their **Color** and **Brightness**.
-6. **Test.** Press `F5` or the green **TEST** button (`F6`, or the arrow next to it → **TEST HERE**, starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
-7. **Save.** Type a name in the **FILE** field and press `Ctrl+S`.
-8. **Script it.** Click **SCRIPT**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).
+4. **Add a goal.** Click **Goal** and place it on the highest platform.
+5. **Light it.** Select **Lighting** in the Explorer and switch the preset to **Sunset** or **Night**. Add lamps with **+ Insert** > **Point light**, and set their **Color** and **Brightness**.
+6. **Test.** Press `F5` or the green **Test** button (`F6`, or the arrow next to it → **Test here**, starts where the camera is). Walk with `WASD`, jump with `Space`. Press `Esc` to return to the editor. Everything you did while playing is undone, so the scene stays exactly as you built it.
+7. **Save.** Type a name in the **File** field and press `Ctrl+S`.
+8. **Script it.** Click **Script**, type `print("Hello!")` and press `F5`. The text appears in Output. Then read [Scripting with SLC](scripting.md).
 
 Next: [Editor](editor.md).
 )SLCDOC";
@@ -1315,7 +1332,7 @@ Edges are smoothed (anti-aliasing) and the result is tone mapped like film, so v
 
 ## Graphics quality
 
-**SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Bounce light, Sun rays, Contact shadows, Reflections or anti-aliasing, and sun shadows are a little less sharp. Turn it off on a slow or very old graphics card.
+**Settings > graphics > high quality** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Bounce light, Sun rays, Contact shadows, Reflections or anti-aliasing, and sun shadows are a little less sharp. Turn it off on a slow or very old graphics card.
 
 ## Tips for good-looking scenes
 
@@ -1348,7 +1365,7 @@ Every element can react to the mouse (MouseDown, MouseUp, MouseEnter, MouseLeave
 
 ## Building a GUI
 
-1. Right-click **GUI** in the Explorer > **INSERT** and choose **FRAME**, **LABEL**, **BUTTON**, **TEXT BOX** or **IMAGE** (or select **GUI** and use the buttons in Properties).
+1. Right-click **GUI** in the Explorer > **Insert** and choose **Frame**, **Label**, **Button**, **Text box** or **Image** (or select **GUI** and use the buttons in Properties).
 2. New elements go into **GUI**, or **inside the selected Frame**. Elements inside a Frame are placed relative to it and move with it.
 3. **Click an element in the view** to select it and **drag it** to move it (with SNAP on, in steps of 5 pixels). The selected element has a blue outline and a white dot at its anchor point.
 4. Set the text, colors and size in Properties.
@@ -1374,7 +1391,7 @@ The final value is *percentage of the parent + pixels*. So the layout adapts to 
 | A score in the top-right corner | POS % 100, 0 · POSITION -20, 20 · ANCHOR 1, 0 |
 | A health bar that is 75 % full | the bar inside a Frame, SIZE % 75, 100 |
 
-**ANCHOR** says which point of the element sits at its position: `0, 0` the top-left corner (default), `0.5, 0.5` the center, `1, 1` the bottom-right corner. The **PLACE** buttons (TL, T, TR, L, C, R, BL, B, BR) put an element in a corner, at an edge or in the middle of its parent in one click.
+**Anchor** says which point of the element sits at its position: `0, 0` the top-left corner (default), `0.5, 0.5` the center, `1, 1` the bottom-right corner. The **Place** buttons (TL, T, TR, L, C, R, BL, B, BR) put an element in a corner, at an edge or in the middle of its parent in one click.
 
 ## Properties
 
@@ -1594,7 +1611,7 @@ end
         std::string t;
         t += R"SLCDOC(# Launcher, projects and updates
 
-When you start `SLCEngine.exe`, the **launcher** opens first. It lists your games (projects), creates new ones, and keeps the engine up to date. When you open a project, the same window turns into the editor. Click **< HOME** in the editor's top bar to come back.
+When you start `SLCEngine.exe`, the **launcher** opens first. It lists your games (projects), creates new ones, and keeps the engine up to date. When you open a project, the same window turns into the editor. Click **< Home** in the editor's top bar to come back.
 
 ```
 +-------------+-----------------------------------------------------------+
@@ -1624,6 +1641,7 @@ Documents\SLC Projects\Crystal Run\
 ├── main.slc            the main scene (more .slc files are fine)
 ├── assets\             models and textures you imported
 ├── slc_editor.ini      the editor's panel sizes for this project
+├── slc_explorer.ini    which groups are folded in the Explorer, per scene
 └── thumbnail.bmp       the picture on the launcher card
 ```
 
@@ -1631,18 +1649,18 @@ New projects go to **Documents\SLC Projects** (on Linux: `~/Documents/SLC Projec
 
 ### Creating a project
 
-1. Click **+ NEW PROJECT**.
+1. Click **+ New project**.
 2. Type a **name**. The folder gets the same name. Characters Windows doesn't allow in folder names (`\ / : * ? " < > |`) become `_`, and a number is added if the folder already exists.
 3. Pick what to **start from**:
-   - **BASEPLATE**: an empty world with a large floor and a player start.
-   - **DEMO**: the sample level with crates, crystals, a lamp and the Welcome script.
-4. Click **CREATE** (or press `Enter`). The project opens in the editor.
+   - **Baseplate**: an empty world with a large floor and a player start.
+   - **Demo**: the sample level with crates, crystals, a lamp and the Welcome script.
+4. Click **Create** (or press `Enter`). The project opens in the editor.
 
 ### Opening a project
 
 - **Double-click** a card.
-- Or right-click it and choose **OPEN**.
-- **OPEN...** opens a project from anywhere on disk. Pick its `project.slcproj`, or any `.slc` scene. A folder that has scenes but no `project.slcproj` (for example from SLC Engine 0.5 or older) becomes a project automatically, and the scene you picked becomes its main scene.
+- Or right-click it and choose **Open**.
+- **Open...** opens a project from anywhere on disk. Pick its `project.slcproj`, or any `.slc` scene. A folder that has scenes but no `project.slcproj` (for example from SLC Engine 0.5 or older) becomes a project automatically, and the scene you picked becomes its main scene.
 - From the command line: `SLCEngine.exe --project "C:\Games\Crystal Run"` opens the project straight in the editor.
 
 When a project opens, its folder becomes the working folder: scenes, `assets/` and texture paths are all relative to it. Projects never share files, so two games can each have their own `assets/crate.png`.
@@ -1650,9 +1668,9 @@ When a project opens, its folder becomes the working folder: scenes, `assets/` a
 ### The card
 
 - The **picture** is taken from the editor view every time you save (`thumbnail.bmp`, 320×180, drawn like the game, without the grid or gizmos). Projects without one show their first letter.
-- **EDITED** is when the project was last opened or saved: `TODAY 17:30`, `YESTERDAY 09:12`, `3 DAYS AGO`, or a date.
-- **NEWER ENGINE** (orange) means the project was saved by a newer SLC Engine than the one you are running. Update the engine before editing it.
-- **FOLDER NOT FOUND** means the folder was moved or deleted. Remove the card with the right-click menu, or move the folder back.
+- **Edited** is when the project was last opened or saved: `TODAY 17:30`, `YESTERDAY 09:12`, `3 DAYS AGO`, or a date.
+- **Newer Engine** (orange) means the project was saved by a newer SLC Engine than the one you are running. Update the engine before editing it.
+- **Folder not found** means the folder was moved or deleted. Remove the card with the right-click menu, or move the folder back.
 
 The most recently used project is always first. Type in **Search** to filter the cards by name.
 
@@ -1666,7 +1684,7 @@ The most recently used project is always first. Type in **Search** to filter the
 
 ### Going back to the launcher
 
-**< HOME** in the editor's top bar returns to the launcher. If the scene has unsaved changes, the engine asks first:
+**< Home** in the editor's top bar returns to the launcher. If the scene has unsaved changes, the engine asks first:
 
 | Button | What happens |
 |---|---|
@@ -1678,25 +1696,25 @@ The same question appears when you close the window (the **X** button or `Alt+F4
 
 ## Claude
 
-**CLAUDE (AI)** in the sidebar connects the engine to the Claude desktop app with one click, so Claude can build in your projects. See [Building with Claude (MCP)](mcp.md).
+**Claude (AI)** in the sidebar connects the engine to the Claude desktop app with one click, so Claude can build in your projects. See [Building with Claude (MCP)](mcp.md).
 
 ## Updates
 
-The launcher checks GitHub for a newer release when it starts. The result is shown in the **UPDATES** box at the bottom of the sidebar:
+The launcher checks GitHub for a newer release when it starts. The result is shown in the **Updates** box at the bottom of the sidebar:
 
 | Status | Meaning |
 |---|---|
 | CHECKING... | Asking GitHub |
-| UP TO DATE | You have the newest version. **CHECK AGAIN** asks again. |
+| UP TO DATE | You have the newest version. **Check again** asks again. |
 | NEW: VERSION x.y.z | A newer version exists. A blue banner appears above the projects too. |
 | DOWNLOADING 42% | The new engine is being downloaded |
-| READY TO INSTALL | Click **RESTART NOW** |
-| COULDN'T CHECK | No internet, or GitHub didn't answer. The reason is shown; **TRY AGAIN** retries. |
+| READY TO INSTALL | Click **Restart now** |
+| COULDN'T CHECK | No internet, or GitHub didn't answer. The reason is shown; **Try again** retries. |
 
 ### How updating works
 
-1. **UPDATE NOW** downloads the new `SLCEngine.exe` from the newest [GitHub release](https://github.com/sulcov/slc-engine/releases) and saves it next to the running engine as `SLCEngine.new.exe`. The download is checked: it must have the exact size GitHub reports and be a Windows program.
-2. **RESTART NOW** renames the running engine to `SLCEngine.old.exe`, puts the new one in its place (keeping the exe's name), and starts it. The launcher closes.
+1. **Update now** downloads the new `SLCEngine.exe` from the newest [GitHub release](https://github.com/sulcov/slc-engine/releases) and saves it next to the running engine as `SLCEngine.new.exe`. The download is checked: it must have the exact size GitHub reports and be a Windows program.
+2. **Restart now** renames the running engine to `SLCEngine.old.exe`, puts the new one in its place (keeping the exe's name), and starts it. The launcher closes.
 3. On its first start, the new engine deletes `SLCEngine.old.exe`.
 
 If an old copy is still running (for example the engine that Claude started through MCP), it can't be deleted yet. The update then uses another name, such as `SLCEngine.old2.exe`, and every later start deletes the old copies that have closed.
@@ -1709,7 +1727,7 @@ Automatic updates work in the Windows version. On Linux, the launcher still show
 
 ### What's new
 
-The **WHAT'S NEW** page shows the release notes of the newest version (the same text as on the GitHub release page, which is also the matching part of [CHANGELOG.md](../CHANGELOG.md)). **RELEASE PAGE** opens it in your browser.
+The **What'S new** page shows the release notes of the newest version (the same text as on the GitHub release page, which is also the matching part of [CHANGELOG.md](../CHANGELOG.md)). **Release page** opens it in your browser.
 
 ## Where the launcher keeps its settings
 
@@ -1754,7 +1772,7 @@ opened 2026-12-14 09:12:44
 | `engine` | The engine version that last saved the project |
 | `created`, `opened` | Local time of creation and of the last open or save |
 
-You can switch the main scene by typing another name in the editor's **FILE** field and saving, then changing `mainScene` here.
+You can switch the main scene by typing another name in the editor's **File** field and saving, then changing `mainScene` here.
 
 ## Coming from 0.5 or older
 
@@ -1793,34 +1811,34 @@ A preset is a starting point. Choosing one **resets every Lighting value**. Afte
 
 ### Sun direction
 
-- **HEIGHT** (Sun section) is the elevation in degrees. 90 = noon, overhead. 10–20 = long evening shadows. Below 1 the sun no longer casts shadows.
-- **ANGLE** turns the sun around the horizon (0–360°). Use it to make shadows fall where they look best from your main camera angle.
+- **Height** (Sun section) is the elevation in degrees. 90 = noon, overhead. 10–20 = long evening shadows. Below 1 the sun no longer casts shadows.
+- **Angle** turns the sun around the horizon (0–360°). Use it to make shadows fall where they look best from your main camera angle.
 
 ### Fog
 
-Fog blends distant surfaces into the **FOG** color. Make it close to **HORIZON** so objects fade into the sky naturally. **DENSITY** sets how thick it is: 0.005 is a light haze, 0.05 is thick fog.
+Fog blends distant surfaces into the **Fog** color. Make it close to **Horizon** so objects fade into the sky naturally. **Density** sets how thick it is: 0.005 is a light haze, 0.05 is thick fog.
 
 ## Shadows
 
-- The sun casts shadows when **SHADOWS** is on in Lighting. Lights cast shadows when their **CASTS SHADOWS** is on.
-- Each Part or MeshPart can opt out with **CASTS SHADOW**. Crystals, the player start and lights don't cast shadows by default.
+- The sun casts shadows when **Shadows** is on in Lighting. Lights cast shadows when their **Casts shadows** is on.
+- Each Part or MeshPart can opt out with **Casts shadow**. Crystals, the player start and lights don't cast shadows by default.
 - Invisible parts never cast shadows.
-- **DARKNESS** (Shadows section) controls how dark sun shadows are. Ambient light always remains.
-- **SOFTNESS** goes from sharp edges (0) to very soft ones (1), like a sunny day versus a cloudy one.
-- **CONTACT** adds small sharp shadows where objects touch the ground or each other. They are calculated on the screen, so they only appear close to the camera.
+- **Darkness** (Shadows section) controls how dark sun shadows are. Ambient light always remains.
+- **Softness** goes from sharp edges (0) to very soft ones (1), like a sunny day versus a cloudy one.
+- **Contact** adds small sharp shadows where objects touch the ground or each other. They are calculated on the screen, so they only appear close to the camera.
 
 Sun shadows use 4 cascades: a sharp one close to the camera and bigger ones further away. Together they cover about 200 m in front of the camera and follow it as it moves.
 
 ## Lights
 
-Insert one with **INSERT** > **POINT LIGHT** or **SPOT LIGHT** (right-click in the Explorer, or **+ INSERT** in the top bar). Then set:
+Insert one with **Insert** > **Point light** or **Spot light** (right-click in the Explorer, or **+ Insert** in the top bar). Then set:
 
 | Property | Tip |
 |---|---|
 | Color | Warm orange for torches, cold blue for magic or screens |
 | Brightness | 1–3 is a lamp, 5–10 a strong light, 20+ a flash |
 | Range | The light fades smoothly to zero at this distance. Keep it as small as looks right. |
-| Type | **POINT** shines in all directions, like a bulb or a torch. **SPOT** is a cone, like a street lamp, a stage light or a car's headlight. |
+| Type | **Point** shines in all directions, like a bulb or a torch. **Spot** is a cone, like a street lamp, a stage light or a car's headlight. |
 | Angle | Spot lights: the width of the cone in degrees |
 | Rotation | Spot lights: a spot light points down. Rotate it to aim it. When it is selected, the editor shows its cone. |
 | Casts shadows | The light casts shadows from every object that casts shadows |
@@ -1830,18 +1848,18 @@ Light fades with distance and is stronger on surfaces that face it. The edge of 
 
 **Limits:**
 - the 16 lights closest to the camera are used. More can exist in the scene, but distant ones are skipped;
-- the 4 closest lights with **CASTS SHADOWS** have shadows at the same time. Turn it off for small lights that don't need them;
+- the 4 closest lights with **Casts shadows** have shadows at the same time. Turn it off for small lights that don't need them;
 - lights in GameStorage don't shine.
 
 ## Recipes
 
 **Spooky night**
-1. Lighting → Preset **NIGHT**.
+1. Lighting → Preset **Night**.
 2. Add a few Lights with a warm color (1.0, 0.6, 0.3), Brightness 3, Range 8.
 3. In play mode press `F` for the flashlight.
 
 **Golden hour**
-1. Preset **SUNSET**.
+1. Preset **Sunset**.
 2. Sun HEIGHT 12, then turn ANGLE until long shadows cross your level.
 3. Shadow DARKNESS 0.7 for softer shadows.
 
@@ -1871,16 +1889,16 @@ The MCP server runs on your computer, so you need the **Claude desktop app** (Wi
 ### Claude desktop app: one click
 
 1. Install the Claude app from [claude.ai/download](https://claude.ai/download) if you don't have it yet.
-2. Start SLC Engine and click **CLAUDE (AI)** in the launcher's sidebar.
-3. Click **CONNECT**. SLC Engine adds itself to Claude's settings file (`%APPDATA%\Claude\claude_desktop_config.json`) and keeps everything else in it. A backup of the old file is saved next to it as `.bak`.
+2. Start SLC Engine and click **Claude (AI)** in the launcher's sidebar.
+3. Click **Connect**. SLC Engine adds itself to Claude's settings file (`%APPDATA%\Claude\claude_desktop_config.json`) and keeps everything else in it. A backup of the old file is saved next to it as `.bak`.
 4. **Quit Claude completely** (also from the tray icon next to the clock) and start it again.
 5. In a new chat, Claude now has the SLC Engine tools. Ask it to build something.
 
-If you move `SLCEngine.exe` to another folder, click **CONNECT AGAIN**. Updates keep the same file, so they don't need it.
+If you move `SLCEngine.exe` to another folder, click **Connect again**. Updates keep the same file, so they don't need it.
 
 ### Claude Code
 
-Run the command shown on the CLAUDE page (the **COPY** button copies it):
+Run the command shown on the CLAUDE page (the **Copy** button copies it):
 
 ```
 claude mcp add slc-engine -- "C:\Games\SLC Engine\SLCEngine.exe" --mcp
@@ -1888,7 +1906,7 @@ claude mcp add slc-engine -- "C:\Games\SLC Engine\SLCEngine.exe" --mcp
 
 ### By hand
 
-Add this to `claude_desktop_config.json` (or any MCP client's configuration), with the real path of your exe. **COPY JSON** on the CLAUDE page copies it with the right path:
+Add this to `claude_desktop_config.json` (or any MCP client's configuration), with the real path of your exe. **Copy JSON** on the CLAUDE page copies it with the right path:
 
 ```json
 {
@@ -1913,7 +1931,7 @@ Add this to `claude_desktop_config.json` (or any MCP client's configuration), wi
   If Claude works on another project, the badge says which. The launcher shows *AI CONNECTED* (green) or *AI NOT CONNECTED* (red) under the CLAUDE (AI) button.
 - **Every change is saved at once.** If the project is open in the editor, the editor loads the change automatically. The status bar says *"UPDATED FROM DISK"*.
 - **Ctrl+Z in the editor** undoes a change Claude made. Claude can also undo its own last change.
-- **Your unsaved work is safe:** if you have unsaved changes when Claude changes the file, the editor doesn't load over them. It shows a warning instead. Save to keep yours, or click **OPEN** to load Claude's version.
+- **Your unsaved work is safe:** if you have unsaved changes when Claude changes the file, the editor doesn't load over them. It shows a warning instead. Save to keep yours, or click **Open** to load Claude's version.
 - Play-tests run invisibly in the background. They never take over your mouse, and nothing is heard.
 
 ## The tools
@@ -1957,7 +1975,7 @@ Play together: one player **hosts** a game straight from the editor, and the oth
 
 ## Try it: the Multiplayer Test
 
-In the launcher, click **+ NEW PROJECT** and pick **MULTIPLAYER** ("Play together"). You get a small arena with:
+In the launcher, click **+ New project** and pick **Multiplayer** ("Play together"). You get a small arena with:
 
 - six **gems** that are shared: whoever touches one first gets the point, on every screen;
 - a **scoreboard** at the top showing everyone's points;
@@ -1968,8 +1986,8 @@ It also works alone. Press TEST and the message tells you you're playing alone.
 
 ## Hosting
 
-1. Open the **TEST menu**: the small arrow next to **TEST**.
-2. Click **HOST GAME**.
+1. Open the **TEST menu**: the small arrow next to **Test**.
+2. Click **Host game**.
 
 The test starts as usual, and the top of the screen shows the game's **code**, for example `60001-05ENS`. Tell it to your friends. The Output also shows the code and the port.
 
@@ -1979,11 +1997,11 @@ Press `Esc` to end the game. Everyone who joined goes back to their editor.
 
 ## Joining
 
-1. Open the **TEST menu** and click **JOIN GAME**.
-2. Write **YOUR NAME** (it is remembered).
+1. Open the **TEST menu** and click **Join game**.
+2. Write **Your name** (it is remembered).
 3. Either:
-   - pick a game under **GAMES ON YOUR NETWORK** and click **JOIN**; or
-   - type the **GAME CODE** (or an address like `192.168.1.20` or `85.70.1.2:47801`) and click **JOIN**.
+   - pick a game under **Games on your network** and click **Join**; or
+   - type the **Game code** (or an address like `192.168.1.20` or `85.70.1.2:47801`) and click **Join**.
 
 The engine downloads the host's world and starts playing it. When you press `Esc`, or the host ends the game, your own scene comes back untouched. Nothing from someone else's game is offered to keep.
 
@@ -2148,7 +2166,7 @@ A 3D model imported from an `.obj` file. It has the same properties as a Part, e
 | `Mesh` | MESH | `mesh` | Path of the `.obj` file inside `assets/`. Read-only. The panel shows its triangle count. |
 | `Size` | SCALE | `scale` | A scale **multiplier**: 1 = the model's original size |
 | `Color` | COLOR | `color` | Multiplies the model's own material colors (white = unchanged) |
-| `Texture` | TEXTURE | `texture` | **FROM MODEL** uses the textures named in the model's `.mtl`. Choosing an image overrides them. |
+| `Texture` | TEXTURE | `texture` | **From Model** uses the textures named in the model's `.mtl`. Choosing an image overrides them. |
 
 MeshParts have no `Shape`, `Tiling` or `Checker`. They collide using their bounding box. If the `.obj` file is missing, a pink cube is shown instead.
 
@@ -2204,7 +2222,7 @@ A piece of SLC code. See [Scripting with SLC](scripting.md).
 | `Enabled` | ENABLED | `visible` | bool | true | Off = the script doesn't run |
 | `Source` | (code editor) | `line` | text | a hello-world example | The code. Edited in the code editor. |
 
-Properties also shows the number of lines, whether the code has a syntax error, and an **EDIT SCRIPT** button. A Script runs when you press Test, but only if it is inside Workspace or GUI.
+Properties also shows the number of lines, whether the code has a syntax error, and an **Edit script** button. A Script runs when you press Test, but only if it is inside Workspace or GUI.
 
 ---
 
@@ -2278,12 +2296,12 @@ Holds the GUI elements. Selecting it shows buttons to add elements. See [GUI](gu
         std::string t;
         t += R"SLCDOC(# Physics: Frozen and unfrozen parts
 
-Every Part and MeshPart has a **Frozen** setting (Properties → **PHYSICS** → **FROZEN**).
+Every Part and MeshPart has a **Frozen** setting (Properties → **Physics** → **Frozen**).
 
 - **Frozen** (the default) objects stay exactly where you put them. Floors, walls, buildings and platforms should be frozen.
 - **Unfrozen** objects are moved by physics in the game: they **fall** with gravity, **land** on other objects, **stack**, **slide** and slow down with friction, and the **player can push** them.
 
-Untick **FROZEN** on a crate, press `F5`, and walk into it.
+Untick **Frozen** on a crate, press `F5`, and walk into it.
 
 ## How it behaves
 
@@ -2539,14 +2557,14 @@ Contents:
 
 ### Creating a script
 
-- Right-click in the Explorer > **INSERT** > **SCRIPT** (or **+ INSERT** > **SCRIPT**). **MODULE SCRIPT** makes a script for `require`.
+- Right-click in the Explorer > **Insert** > **Script** (or **+ Insert** > **Script**). **Module script** makes a script for `require`.
 - The new script opens in the **code editor**, in a tab above the viewport.
 - Like any object, a Script has a name and a parent. You can put it inside a Model or Folder.
 
 ### When scripts run
 
 - Every **enabled** Script inside **Workspace** or **GUI** runs **once, from top to bottom, when you press Test**.
-- Scripts in GameStorage, or with **ENABLED** turned off in Properties, don't run.
+- Scripts in GameStorage, or with **Enabled** turned off in Properties, don't run.
 - What keeps a game alive after that first run are **events** (`part.Touched`, `game.Update`) and **timers** (`after`, `every`).
 - When you stop playing, everything goes back to how it was. Objects created, moved or destroyed by scripts are restored.
 
@@ -2554,8 +2572,8 @@ Contents:
 
 | Action | How |
 |---|---|
-| Open a script | Double-click it in the Explorer, **EDIT SCRIPT** in Properties, or right-click → **EDIT SCRIPT** |
-| Switch between the code and the 3D view | The **SCENE** and script tabs above the viewport |
+| Open a script | Double-click it in the Explorer, **Edit script** in Properties, or right-click → **Edit script** |
+| Switch between the code and the 3D view | The **Scene** and script tabs above the viewport |
 | Close the script | The **x** on its tab |
 | Select | Drag with the mouse, `Shift` + arrows, double-click a word, `Ctrl+A` |
 | Copy / cut / paste | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` |
@@ -2575,12 +2593,12 @@ While the code editor has the keyboard, editor shortcuts like `Delete` or `W` go
 
 ### The Output window
 
-Under the viewport, **OUTPUT** shows:
+Under the viewport, **Output** shows:
 
 - everything scripts `print()`,
 - errors, in red, as `ScriptName:line: message`.
 
-**Click an error** to open the script at that line. **CLEAR** empties the window. Click the **OUTPUT** title to fold it, and drag its top border to resize it. During play the last lines also appear for a few seconds in the bottom-left corner.
+**Click an error** to open the script at that line. **Clear** empties the window. Click the **Output** title to fold it, and drag its top border to resize it. During play the last lines also appear for a few seconds in the bottom-left corner.
 
 ---
 
@@ -3202,8 +3220,8 @@ SLC Engine lets you choose its colors. The launcher and the editor share the sam
 
 ## Where to find them
 
-- **Launcher:** **SETTINGS** in the sidebar.
-- **Editor:** the **SETTINGS** button in the top bar (**SET** on smaller screens). It opens a window; close it with **X** or `Esc`.
+- **Launcher:** **Settings** in the sidebar.
+- **Editor:** the **Settings** button in the top bar (**Set** on smaller screens). It opens a window; close it with **X** or `Esc`.
 
 Every change applies at once and is saved at once. There is no *Save* button.
 
@@ -3211,45 +3229,45 @@ Every change applies at once and is saved at once. There is no *Save* button.
 
 | Theme | Look |
 |---|---|
-| **SLC DARK** | The default: dark gray with a blue accent |
-| **LIGHT** | Light gray panels, dark text |
-| **MIDNIGHT** | Deep blue with violet |
-| **FOREST** | Dark green with lime |
-| **SUNSET** | Dark plum with orange |
-| **OCEAN** | Dark teal with cyan |
-| **CANDY** | Light pink with raspberry |
-| **TERMINAL** | Black with bright green |
-| **CONTRAST** | Pure black, white text and a yellow accent, for the best readability |
+| **SLC dark** | The default: dark gray with a blue accent |
+| **Light** | Light gray panels, dark text |
+| **Midnight** | Deep blue with violet |
+| **Forest** | Dark green with lime |
+| **Sunset** | Dark plum with orange |
+| **Ocean** | Dark teal with cyan |
+| **Candy** | Light pink with raspberry |
+| **Terminal** | Black with bright green |
+| **Contrast** | Pure black, white text and a yellow accent, for the best readability |
 
 Each theme is shown as a small preview. Click one to use it.
 
 ## Your own theme
 
-Click **CUSTOM** and the **THEME DESIGNER** opens below the themes.
+Click **Custom** and the **Theme designer** opens below the themes.
 
-1. **START FROM**: pick a ready-made theme with **<** and **>**, then **COPY IT**. Your custom theme now has its colors.
+1. **Start from**: pick a ready-made theme with **<** and **>**, then **Copy it**. Your custom theme now has its colors.
 2. Change any color with its three sliders: red, green and blue (0 to 255). The square next to the name shows the color.
 
 | Color | Used for |
 |---|---|
-| **BACKGROUND** | Panels |
-| **DARK** | Edges, bars, the code editor and the output |
-| **HEADERS** | Panel titles and sections |
-| **BUTTONS** | Buttons and fields |
-| **HOVER** | A button under the mouse |
-| **PRESSED** | A button held down |
-| **ACCENT** | The selection and highlights |
-| **TEXT** | Text |
-| **DIM TEXT** | Hints and labels |
-| **TEST** | The **TEST** button and *OK* messages |
-| **DANGER** | Errors and deleting |
+| **Background** | Panels |
+| **Dark** | Edges, bars, the code editor and the output |
+| **Headers** | Panel titles and sections |
+| **Buttons** | Buttons and fields |
+| **Hover** | A button under the mouse |
+| **Pressed** | A button held down |
+| **Accent** | The selection and highlights |
+| **Text** | Text |
+| **Dim text** | Hints and labels |
+| **Test** | The **Test** button and *OK* messages |
+| **Danger** | Errors and deleting |
 
 Tips:
-- Keep **TEXT** far from **BACKGROUND** so everything stays easy to read.
+- Keep **Text** far from **Background** so everything stays easy to read.
 - Text on colored buttons switches between white and black by itself, whichever reads better.
-- On a light theme (a light **BACKGROUND**), the code editor uses deeper syntax colors.
+- On a light theme (a light **Background**), the code editor uses deeper syntax colors.
 
-Your custom colors are kept even when you switch to another theme, so **CUSTOM** brings them back.
+Your custom colors are kept even when you switch to another theme, so **Custom** brings them back.
 
 ## Testing
 
@@ -3257,14 +3275,14 @@ Under the themes:
 
 | Setting | |
 |---|---|
-| **START TESTS IN FULLSCREEN** | Every TEST switches to fullscreen and back to the window when it ends. `F11` switches any time. |
-| **SHOW TEST HINTS** | The key hints at the bottom of a test (ESC = EDITOR...). They show for the first seconds anyway; off = only while `Tab` is held. |
+| **Start tests in fullscreen** | Every TEST switches to fullscreen and back to the window when it ends. `F11` switches any time. |
+| **Show test hints** | The key hints at the bottom of a test (ESC = EDITOR...). They show for the first seconds anyway; off = only while `Tab` is held. |
 
 ## Graphics
 
 | Setting | |
 |---|---|
-| **HIGH QUALITY (BLOOM, REFLECTIONS, SOFT CORNERS)** | The camera effects from [Graphics](graphics.md). Off = faster on slow graphics cards; materials still work. |
+| **High quality (bloom, reflections, soft corners)** | The camera effects from [Graphics](graphics.md). Off = faster on slow graphics cards; materials still work. |
 
 ## Where settings are saved
 
@@ -3284,7 +3302,7 @@ In `settings.json` in the engine's settings folder (`%APPDATA%\SLC Engine` on Wi
 }
 ```
 
-`theme` is the name of a ready-made theme or `CUSTOM`; `playerName` is your name in [Multiplayer](multiplayer.md). Colors are written as `#RRGGBB`. You can edit the file by hand; a color that can't be read keeps its old value. Deleting the file brings back **SLC DARK**.
+`theme` is the name of a ready-made theme or `CUSTOM`; `playerName` is your name in [Multiplayer](multiplayer.md). Colors are written as `#RRGGBB`. You can edit the file by hand; a color that can't be read keeps its old value. Deleting the file brings back **SLC dark**.
 
 Themes only change the editor and the launcher. Your games look the same whatever theme you use.
 )SLCDOC";
@@ -3298,9 +3316,9 @@ Games sound better with sound. SLC Engine plays **WAV**, **OGG** and **MP3** fil
 
 ## Adding a sound
 
-1. **Import the file.** Click **IMPORT** (`Ctrl+I`) or drag a `.wav`, `.ogg` or `.mp3` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
-2. **Or insert an empty Sound** with **INSERT** > **SOUND** and choose the file in Properties → **FILE** (the `<` `>` arrows go through every sound in `assets/`).
-3. Click **> PREVIEW** to hear it in the editor. Click **STOP** to stop it. You can also right-click the Sound in the Explorer → **PLAY SOUND**.
+1. **Import the file.** Click **Import** (`Ctrl+I`) or drag a `.wav`, `.ogg` or `.mp3` file into the editor window. It is copied into `assets/sounds/` and a **Sound** object is created for it.
+2. **Or insert an empty Sound** with **Insert** > **Sound** and choose the file in Properties → **File** (the `<` `>` arrows go through every sound in `assets/`).
+3. Click **> Preview** to hear it in the editor. Click **Stop** to stop it. You can also right-click the Sound in the Explorer → **Play sound**.
 
 If a Sound is selected when you import a file, the file goes into that Sound instead of a new one.
 
@@ -3313,7 +3331,7 @@ Where you put the Sound decides how it is heard:
 | In **Workspace**, a **Folder**, or **GUI** | **2D**: the same volume everywhere, in both ears. Good for music and interface sounds. |
 | Inside a **Part**, **MeshPart** or **Light** (also through a Model in between) | **3D**: it comes from that object. It is louder close by, gets quieter towards **Range**, and is silent beyond it. It is louder in the ear that faces it. |
 
-To make a 3D sound, select a part before you click **SOUND** or import the file, or drag the Sound onto the part in the Explorer. Properties tells you which one it is ("3D SOUND: IT COMES FROM Campfire...").
+To make a 3D sound, select a part before you click **Sound** or import the file, or drag the Sound onto the part in the Explorer. Properties tells you which one it is ("3D SOUND: IT COMES FROM Campfire...").
 
 Sounds in **GameStorage** don't play. A playing Sound that is moved out of Workspace / GUI stops.
 
@@ -3405,22 +3423,22 @@ Testing is where you find out whether your game works. SLC Engine has a few tool
 
 | Key | Button | What it does |
 |---|---|---|
-| `F5` | **TEST** | Plays the game from the player start |
-| `F6` | **TEST HERE** (the arrow next to TEST) | Plays the game with the player standing **where the editor camera is**, looking the same way |
-| | **HOST GAME** / **JOIN GAME** (the arrow next to TEST) | Play together with others: see [Multiplayer](multiplayer.md) |
+| `F5` | **Test** | Plays the game from the player start |
+| `F6` | **Test here** (the arrow next to TEST) | Plays the game with the player standing **where the editor camera is**, looking the same way |
+| | **Host game** / **Join game** (the arrow next to TEST) | Play together with others: see [Multiplayer](multiplayer.md) |
 | `F1` | | **Rewind**: pauses the game and lets you go back in time |
 | `F2` | | **Live code**: change scripts while the game keeps running |
 | `Esc` | | Back to the editor |
 | `F11` | | Fullscreen on / off (works in the editor too) |
 | `Tab` (hold) | | Shows the key hints at the bottom again |
 
-The key hints at the bottom (ESC = EDITOR, F1 = REWIND...) show for the first few seconds of a test and then fade out, so they don't cover your game's GUI. Hold `Tab` to see them again. In **SETTINGS** you can turn them off completely (**SHOW TEST HINTS**) and make every test start in fullscreen (**START TESTS IN FULLSCREEN**; the window comes back when the test ends). A game started with `--play` never shows them.
+The key hints at the bottom (ESC = EDITOR, F1 = REWIND...) show for the first few seconds of a test and then fade out, so they don't cover your game's GUI. Hold `Tab` to see them again. In **Settings** you can turn them off completely (**Show test hints**) and make every test start in fullscreen (**Start tests in fullscreen**; the window comes back when the test ends). A game started with `--play` never shows them.
 
 After a test, everything goes back to how it was in the editor, unless you **keep** what the test changed.
 
 ## Test here
 
-Fly the editor camera to the part of the level you are working on and press `F6` (or click the arrow next to **TEST** in the top bar and choose **TEST HERE**). The player starts on the first solid floor under the camera, facing where the camera faces. No more running through the whole level to check one jump.
+Fly the editor camera to the part of the level you are working on and press `F6` (or click the arrow next to **Test** in the top bar and choose **Test here**). The player starts on the first solid floor under the camera, facing where the camera faces. No more running through the whole level to check one jump.
 
 Scripts still start from the beginning, as in a normal test. `R` (restart) and falling off the map take the player back to the real player start.
 
@@ -3429,7 +3447,7 @@ Scripts still start from the beginning, as in a normal test. `R` (restart) and f
 During a test the engine records the world 30 times a second (the last 2 minutes). Press `F1` and the game **pauses**:
 
 - A **timeline** appears at the bottom. Drag it to any moment and the world shows exactly what it looked like then: where everything was, its color, what the GUI said.
-- **> REPLAY** plays it forward, **<< REPLAY** backwards, `Space` starts and stops, `Left` / `Right` step one frame.
+- **> Replay** plays it forward, **<< Replay** backwards, `Space` starts and stops, `Left` / `Right` step one frame.
 - The **player** is shown as a see-through blue figure, with a yellow line where they were looking.
 - Hold the **right mouse button** and use `W` `A` `S` `D` (`Q` / `E` down / up) to fly around and look from anywhere.
 - **Click an object** to select it. Its name and position at that moment are shown in the top-right corner.
@@ -3439,9 +3457,9 @@ When you're done:
 
 | Button | |
 |---|---|
-| **BACK TO NOW** / **> GO ON** (`F1`) | Back to the newest moment, and then the game goes on where it was paused |
-| **KEEP THIS MOMENT** | Ends the test and makes the world of that moment your editor scene |
-| **KEEP SELECTED** | Ends the test and keeps only the selected object (with everything inside it) as it was at that moment |
+| **Back to now** / **> Go on** (`F1`) | Back to the newest moment, and then the game goes on where it was paused |
+| **Keep this moment** | Ends the test and makes the world of that moment your editor scene |
+| **Keep selected** | Ends the test and keeps only the selected object (with everything inside it) as it was at that moment |
 | `Esc` | Ends the test (the usual "keep what the test changed" bar then appears, see below) |
 
 Keeping can be undone with `Ctrl+Z`.
@@ -3457,7 +3475,7 @@ Position, rotation, size, color, visibility and parent of every object, the GUI'
 Press `F2` during a test. A code editor opens on the right, and the game keeps running on the left.
 
 - The tabs at the top are the scripts in the game. Click one to edit it.
-- Change the code and press **APPLY** or `Ctrl+S`. The script's **new code runs at once**: everything the old version connected (events, timers) is stopped first, so nothing runs twice. Objects it already made stay.
+- Change the code and press **Apply** or `Ctrl+S`. The script's **new code runs at once**: everything the old version connected (events, timers) is stopped first, so nothing runs twice. Objects it already made stay.
 - If the code has a syntax error, nothing is applied and the error is shown.
 - **The changes stay** after the test: the script in the editor has the new code.
 - `F2` or `Esc` closes the code editor and gives the keyboard back to the game.
@@ -3472,8 +3490,8 @@ Moved some crates around in a test and like where they ended up? When the test e
 
 | Button | |
 |---|---|
-| **KEEP ALL** | The editor scene becomes the world as the test left it |
-| **KEEP SELECTED** | Only the objects selected in the editor take their state from the test |
+| **Keep all** | The editor scene becomes the world as the test left it |
+| **Keep selected** | Only the objects selected in the editor take their state from the test |
 | **X** | Forget it |
 
 The bar disappears after 20 seconds or when you start another test. `Ctrl+Z` undoes keeping.
@@ -3486,13 +3504,13 @@ Objects that only moved because of their **Spin**, **Bob** or **Collectible** be
         std::string t;
         t += R"SLCDOC(# VFX maker: effects
 
-An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, explosions, fountains, dust. You design it in the **VFX MAKER** in the Properties panel and see it live in the editor while you change it.
+An **Effect** shoots out particles: fire, smoke, sparks, magic, snow, rain, explosions, fountains, dust. You design it in the **VFX maker** in the Properties panel and see it live in the editor while you change it.
 
 ## Making an effect
 
-1. Choose **INSERT** > **EFFECT** (right-click in the Explorer, or **+ INSERT** in the top bar). With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
+1. Choose **Insert** > **Effect** (right-click in the Explorer, or **+ Insert** in the top bar). With a part selected, the effect goes **on top of the part** and moves with it in the game (good for a torch or a rocket). Otherwise it goes where the camera looks.
 2. Pick a **preset**: SPARKLE, FIRE, SMOKE, SPARKS, MAGIC, SNOW, RAIN, EXPLOSION, FOUNTAIN, DUST.
-3. Change anything you like. The editor shows the result right away. **> EMIT NOW** shoots a burst to try it.
+3. Change anything you like. The editor shows the result right away. **> Emit now** shoots a burst to try it.
 4. Press **Test**. Particles also fly in the game, of course.
 
 In the editor an effect is shown as a small cube (like a light), only in the editor.

@@ -73,7 +73,7 @@ A 3D model imported from an `.obj` file. It has the same properties as a Part, e
 | `Mesh` | MESH | `mesh` | Path of the `.obj` file inside `assets/`. Read-only. The panel shows its triangle count. |
 | `Size` | SCALE | `scale` | A scale **multiplier**: 1 = the model's original size |
 | `Color` | COLOR | `color` | Multiplies the model's own material colors (white = unchanged) |
-| `Texture` | TEXTURE | `texture` | **FROM MODEL** uses the textures named in the model's `.mtl`. Choosing an image overrides them. |
+| `Texture` | TEXTURE | `texture` | **From Model** uses the textures named in the model's `.mtl`. Choosing an image overrides them. |
 
 MeshParts have no `Shape`, `Tiling` or `Checker`. They collide using their bounding box. If the `.obj` file is missing, a pink cube is shown instead.
 
@@ -129,7 +129,7 @@ A piece of SLC code. See [Scripting with SLC](scripting.md).
 | `Enabled` | ENABLED | `visible` | bool | true | Off = the script doesn't run |
 | `Source` | (code editor) | `line` | text | a hello-world example | The code. Edited in the code editor. |
 
-Properties also shows the number of lines, whether the code has a syntax error, and an **EDIT SCRIPT** button. A Script runs when you press Test, but only if it is inside Workspace or GUI.
+Properties also shows the number of lines, whether the code has a syntax error, and an **Edit script** button. A Script runs when you press Test, but only if it is inside Workspace or GUI.
 
 ---
 

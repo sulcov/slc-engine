@@ -34,14 +34,14 @@ Contents:
 
 ### Creating a script
 
-- Right-click in the Explorer > **INSERT** > **SCRIPT** (or **+ INSERT** > **SCRIPT**). **MODULE SCRIPT** makes a script for `require`.
+- Right-click in the Explorer > **Insert** > **Script** (or **+ Insert** > **Script**). **Module script** makes a script for `require`.
 - The new script opens in the **code editor**, in a tab above the viewport.
 - Like any object, a Script has a name and a parent. You can put it inside a Model or Folder.
 
 ### When scripts run
 
 - Every **enabled** Script inside **Workspace** or **GUI** runs **once, from top to bottom, when you press Test**.
-- Scripts in GameStorage, or with **ENABLED** turned off in Properties, don't run.
+- Scripts in GameStorage, or with **Enabled** turned off in Properties, don't run.
 - What keeps a game alive after that first run are **events** (`part.Touched`, `game.Update`) and **timers** (`after`, `every`).
 - When you stop playing, everything goes back to how it was. Objects created, moved or destroyed by scripts are restored.
 
@@ -49,8 +49,8 @@ Contents:
 
 | Action | How |
 |---|---|
-| Open a script | Double-click it in the Explorer, **EDIT SCRIPT** in Properties, or right-click → **EDIT SCRIPT** |
-| Switch between the code and the 3D view | The **SCENE** and script tabs above the viewport |
+| Open a script | Double-click it in the Explorer, **Edit script** in Properties, or right-click → **Edit script** |
+| Switch between the code and the 3D view | The **Scene** and script tabs above the viewport |
 | Close the script | The **x** on its tab |
 | Select | Drag with the mouse, `Shift` + arrows, double-click a word, `Ctrl+A` |
 | Copy / cut / paste | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` |
@@ -70,12 +70,12 @@ While the code editor has the keyboard, editor shortcuts like `Delete` or `W` go
 
 ### The Output window
 
-Under the viewport, **OUTPUT** shows:
+Under the viewport, **Output** shows:
 
 - everything scripts `print()`,
 - errors, in red, as `ScriptName:line: message`.
 
-**Click an error** to open the script at that line. **CLEAR** empties the window. Click the **OUTPUT** title to fold it, and drag its top border to resize it. During play the last lines also appear for a few seconds in the bottom-left corner.
+**Click an error** to open the script at that line. **Clear** empties the window. Click the **Output** title to fold it, and drag its top border to resize it. During play the last lines also appear for a few seconds in the bottom-left corner.
 
 ---
 

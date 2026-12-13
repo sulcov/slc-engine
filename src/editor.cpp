@@ -1,4 +1,6 @@
 #include "editor.h"
+#include <iomanip>
+#include <sstream>
 #include "settingsui.h"
 #include "anim.h"
 #include "gltf.h"
@@ -51,6 +53,42 @@ void Editor::loadLayout() {
         else if (key == "outputHeight") outputUnits = v;
         else if (key == "outputOpen") outputOpen = v != 0;
     }
+}
+
+// the Explorer remembers which groups are folded, per scene: "scene id id id" lines
+void Editor::loadCollapsed() {
+    collapsed.clear();
+    std::ifstream f("slc_explorer.ini");
+    std::string line;
+    while (std::getline(f, line)) {
+        std::istringstream ls(line);
+        std::string name;
+        if (!(ls >> std::quoted(name)) || name != fileName) continue;
+        int id;
+        while (ls >> id) collapsed.insert(id);
+    }
+    collapsedSaved = collapsed;
+}
+
+void Editor::saveCollapsed() {
+    std::vector<std::string> keep;
+    {
+        std::ifstream f("slc_explorer.ini");
+        std::string line;
+        while (std::getline(f, line)) {
+            std::istringstream ls(line);
+            std::string name;
+            if ((ls >> std::quoted(name)) && name != fileName) keep.push_back(line);
+        }
+    }
+    std::ofstream f("slc_explorer.ini");
+    for (const std::string& l : keep) f << l << "\n";
+    if (!collapsed.empty()) {
+        f << std::quoted(fileName);
+        for (int id : collapsed) f << " " << id;
+        f << "\n";
+    }
+    collapsedSaved = collapsed;
 }
 
 void Editor::saveLayout() const {
@@ -117,6 +155,7 @@ void Editor::loadOrDefault() {
         savedState = scene.serialize();
     }
     committed = scene.serialize();
+    loadCollapsed();
     undoStack.clear();
     redoStack.clear();
     selection.clear();
@@ -157,6 +196,7 @@ bool Editor::loadScene() {
     scene = s;
     committed = savedState = scene.serialize();
     selection.clear();
+    loadCollapsed();
     rememberDiskTime();
     status("OPENED: " + fileName + ".slc");
     return true;
@@ -658,11 +698,13 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
 
     scene.refresh();
     layoutGui();
+    if (!playing) updateCamAnim(dt);
+    if (hasProject && !playing && collapsed != collapsedSaved) saveCollapsed();   // folded groups are remembered
     if (playing && rewinding) rewindUpdate(in, dt);
     else if (playing) playUpdate(in, dt);
     else if (!modal) {
         // the INSERT window and the color picker are on top: the view under them doesn't get the mouse
-        if (overPicker(in.mouseX, in.mouseY) || ui.overColorPicker(in.mouseX, in.mouseY)) {
+        if (overPicker(in.mouseX, in.mouseY) || ui.overColorPicker(in.mouseX, in.mouseY) || overViewCube(in.mouseX, in.mouseY)) {
             plat::Input under = in;
             for (int b = 0; b < plat::MOUSE_COUNT; ++b) under.mousePressed[b] = under.mouseReleased[b] = false;
             under.wheel = 0;
@@ -1669,6 +1711,7 @@ void Editor::drawUI(const plat::Input& in) {
         float bw = 9 * s + ui.textW(t.c_str()) + 8 * s;
         drawClaudeBadge(vx + vw - bw - 6 * s, vy + 6 * s, 11 * s, false);
     }
+    drawViewCube();
     if (keepOffer) drawKeepBanner();
     if (flying) {
         const char* f = "FLY: WASD  Q/E DOWN/UP  SHIFT FAST  WHEEL SPEED";
@@ -1749,6 +1792,105 @@ void drawIcon(UI& ui, const char* const* rows, int n, float cx, float cy, float 
     }
 }
 #define ICON(name) name, (int)(sizeof(name) / sizeof(name[0]))
+}  // namespace
+
+// ---------------------------------------------------------------- Explorer icons
+
+namespace {
+// 9 x 9 pixel icons. '#' = the main color, '+' = lighter, '-' = darker, 'w' = white, 'k' = black,
+// 'r' 'g' 'b' 'y' = fixed red, green, blue, yellow
+struct PixelIcon { const char* rows[9]; };
+const PixelIcon IC_WORKSPACE = {{"..#####..", ".#+#+#+#.", "#++#+#++#", "#########", "#++#+#++#", "#########", "#++#+#++#", ".#+#+#+#.", "..#####.."}};
+const PixelIcon IC_LIGHTING = {{"..#####..", ".#+++++#.", ".#++w++#.", ".#+++++#.", "..#+++#..", "...###...", "...---...", "...---...", "....-...."}};
+const PixelIcon IC_STORAGE = {{".........", "#########", "#+++++++#", "#########", ".#+++++#.", ".#++#++#.", ".#+++++#.", ".#+++++#.", ".#######."}};
+const PixelIcon IC_GUI = {{"#########", "#+++++++#", "#+w+++++#", "#+++++++#", "#+++++++#", "#########", "...#-#...", "..#####..", "........."}};
+const PixelIcon IC_MODEL = {{"..r......", ".rrr.....", "rrrrr.yyy", ".......yyy", "bbb...yyy", "bbb......", "bbb.ggg..", "....ggg..", "....ggg.."}};
+const PixelIcon IC_FOLDER = {{".........", "####.....", "#++#####.", "#+++++++#", "#########", "#+++++++#", "#+++++++#", "#+++++++#", "#########"}};
+const PixelIcon IC_CUBE = {{"..#######", ".#+++++##", "#######+#", "#-----#+#", "#-----#+#", "#-----#+#", "#-----#-.", "#######..", "........."}};
+const PixelIcon IC_SPHERE = {{"...###...", ".##+++##.", ".#+w++++#", "#++++++-#", "#+++++--#", "#++++---#", ".#+----#.", ".##---##.", "...###..."}};
+const PixelIcon IC_CYLINDER = {{".#######.", "#+++++++#", ".#######.", "#-------#", "#-------#", "#-------#", "#-------#", ".#######.", "........."}};
+const PixelIcon IC_PYRAMID = {{"....#....", "...#+#...", "...#+-#..", "..#++-#..", "..#++--#.", ".#+++--#.", ".#+++---#", "#########", "........."}};
+const PixelIcon IC_RAMP = {{".........", "#........", "##.......", "#+#......", "#++##....", "#+++##...", "#+++++##.", "#########", "........."}};
+const PixelIcon IC_SPAWN = {{"##.......", "#+##.....", "#+++##...", "#+++++#..", "#+++##...", "###......", "#........", "#........", "#####...."}};
+const PixelIcon IC_MESH = {{"....#....", "...#+#...", "..#+#+#..", ".#+#+#+#.", "#########", "#-#-#-#-#", ".#-#-#-#.", "..#####..", "........."}};
+const PixelIcon IC_LIGHT = {{"...###...", "..#+++#..", ".#++w++#.", ".#+++++#.", ".#+++++#.", "..#+++#..", "...---...", "...---...", "....-...."}};
+const PixelIcon IC_SPOT = {{"..#####..", "..#+++#..", "...#+#...", "...w.w...", "..w...w..", "..w...w..", ".w.....w.", ".w.....w.", "w.......w"}};
+const PixelIcon IC_SCRIPT = {{"######...", "#++++##..", "#+--+#+#.", "#++++####", "#+----++#", "#+++++++#", "#+---+++#", "#+++++++#", "#########"}};
+const PixelIcon IC_SOUND = {{"....#....", "...##..#.", "#####.#..", "#+++#.#.#", "#+++#.#.#", "#####.#..", "...##..#.", "....#....", "........."}};
+const PixelIcon IC_EFFECT = {{"....#....", "....+....", ".#..+..#.", "...+++...", "#+++w+++#", "...+++...", ".#..+..#.", "....+....", "....#...."}};
+const PixelIcon IC_ANIMATION = {{"#########", "#k#k#k#k#", "#########", "#+++#+++#", "#+w+#+++#", "#+++#+++#", "#########", "#k#k#k#k#", "#########"}};
+const PixelIcon IC_FRAME = {{"#########", "#+++++++#", "#+.....+#", "#+.....+#", "#+.....+#", "#+.....+#", "#+++++++#", "#########", "........."}};
+const PixelIcon IC_LABEL = {{"#########", "#########", "...###...", "...###...", "...###...", "...###...", "...###...", "...###...", "........."}};
+const PixelIcon IC_BUTTON = {{".........", ".#######.", "#+++++++#", "#+w---++#", "#+++++++#", "#-------#", ".#######.", ".........", "........."}};
+const PixelIcon IC_TEXTBOX = {{"#########", "#+++++++#", "#+#+++++#", "#+#+++++#", "#+#+++++#", "#+++++++#", "#########", ".........", "........."}};
+const PixelIcon IC_IMAGE = {{"#########", "#+++++w+#", "#+++++++#", "#++#++++#", "#+###+#+#", "#######+#", "#########", ".........", "........."}};
+
+void drawPixelIcon(UI& ui, const PixelIcon& ic, float x, float y, float cell, const vec3& main, bool dim) {
+    auto pick = [&](char ch) -> vec3 {
+        vec3 c;
+        switch (ch) {
+            case '#': c = main; break;
+            case '+': c = vec3(std::fmin(main.x * 1.3f + 0.12f, 1.0f), std::fmin(main.y * 1.3f + 0.12f, 1.0f), std::fmin(main.z * 1.3f + 0.12f, 1.0f)); break;
+            case '-': c = main * 0.6f; break;
+            case 'w': c = {0.96f, 0.97f, 1.0f}; break;
+            case 'k': c = {0.08f, 0.08f, 0.1f}; break;
+            case 'r': c = {0.92f, 0.32f, 0.28f}; break;
+            case 'g': c = {0.35f, 0.80f, 0.40f}; break;
+            case 'b': c = {0.30f, 0.58f, 0.98f}; break;
+            case 'y': c = {0.98f, 0.82f, 0.25f}; break;
+            default: c = main;
+        }
+        return dim ? c * 0.5f + theme::bg * 0.5f : c;
+    };
+    for (int j = 0; j < 9; ++j) {
+        const char* row = ic.rows[j];
+        int len = (int)std::strlen(row);
+        for (int i = 0; i < len;) {
+            char ch = row[i];
+            if (ch == '.') { ++i; continue; }
+            int k = i;
+            while (k < len && row[k] == ch) ++k;
+            ui.rect(x + i * cell, y + j * cell, (k - i) * cell, cell, pick(ch));
+            i = k;
+        }
+    }
+}
+
+// the icon and its color for an object (or a service: id < 0)
+const PixelIcon& iconFor(const Entity* e, int serviceId, vec3& col) {
+    if (!e) {
+        if (serviceId == WORKSPACE) { col = {0.30f, 0.60f, 0.95f}; return IC_WORKSPACE; }
+        if (serviceId == LIGHTING) { col = {0.95f, 0.80f, 0.25f}; return IC_LIGHTING; }
+        if (serviceId == GAMESTORAGE) { col = {0.65f, 0.45f, 0.90f}; return IC_STORAGE; }
+        col = {0.95f, 0.45f, 0.60f};
+        return IC_GUI;
+    }
+    switch (e->kind) {
+        case Kind::Model: col = {0.95f, 0.60f, 0.25f}; return IC_MODEL;
+        case Kind::Folder: col = {0.85f, 0.70f, 0.40f}; return IC_FOLDER;
+        case Kind::Light: col = {1.00f, 0.85f, 0.35f}; return e->spot ? IC_SPOT : IC_LIGHT;
+        case Kind::Effect: col = {1.00f, 0.50f, 0.85f}; return IC_EFFECT;
+        case Kind::MeshPart: col = {0.60f, 0.50f, 0.95f}; return IC_MESH;
+        case Kind::Script: col = e->module ? vec3(0.70f, 0.50f, 0.98f) : vec3(0.30f, 0.80f, 0.68f); return IC_SCRIPT;
+        case Kind::Sound: col = {0.40f, 0.80f, 0.95f}; return IC_SOUND;
+        case Kind::Animation: col = {0.98f, 0.62f, 0.25f}; return IC_ANIMATION;
+        case Kind::Frame: col = {0.80f, 0.82f, 0.88f}; return IC_FRAME;
+        case Kind::TextLabel: col = {0.85f, 0.87f, 0.92f}; return IC_LABEL;
+        case Kind::TextButton: col = {0.45f, 0.70f, 1.00f}; return IC_BUTTON;
+        case Kind::TextBox: col = {0.75f, 0.78f, 0.85f}; return IC_TEXTBOX;
+        case Kind::ImageLabel: col = {0.45f, 0.75f, 0.55f}; return IC_IMAGE;
+        default: break;
+    }
+    col = e->color;
+    switch (e->shape) {
+        case Shape::Sphere: return IC_SPHERE;
+        case Shape::Cylinder: return IC_CYLINDER;
+        case Shape::Pyramid: return IC_PYRAMID;
+        case Shape::Ramp: return IC_RAMP;
+        case Shape::Spawn: col = {0.35f, 0.85f, 0.45f}; return IC_SPAWN;
+        default: return IC_CUBE;
+    }
+}
 }  // namespace
 
 void Editor::freezeSelected() {
@@ -2097,46 +2239,22 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
         x += 7 * s;
 
         // icon
-        vec3 ic = theme::dim;
-        const char* letter = "";
         std::string name;
         bool dim = false;
-        if (isService(r.id)) {
-            name = serviceName(r.id);
-            if (r.id == WORKSPACE)   { ic = {0.30f, 0.60f, 0.95f}; letter = "W"; }
-            if (r.id == LIGHTING)    { ic = {0.95f, 0.80f, 0.25f}; letter = "L"; }
-            if (r.id == GAMESTORAGE) { ic = {0.65f, 0.45f, 0.90f}; letter = "S"; }
-            if (r.id == GUI_SERVICE) { ic = {0.95f, 0.45f, 0.60f}; letter = "G"; }
-        } else {
-            const Entity* e = scene.find(r.id);
+        const Entity* re = isService(r.id) ? nullptr : scene.find(r.id);
+        if (!re) name = serviceName(r.id);
+        else {
+            const Entity* e = re;
             name = e->name;
             dim = !e->live || (!e->visible && (e->hasTransform() || e->isGui()));
-            switch (e->kind) {
-                case Kind::Model:    ic = {0.95f, 0.60f, 0.25f}; letter = "M"; break;
-                case Kind::Folder:   ic = {0.80f, 0.68f, 0.45f}; letter = "F"; break;
-                case Kind::Light:    ic = {1.00f, 0.90f, 0.45f}; letter = "*"; break;
-                case Kind::Effect:   ic = {1.00f, 0.55f, 0.85f}; letter = "+"; break;
-                case Kind::MeshPart: ic = {0.55f, 0.45f, 0.95f}; letter = "3"; break;
-                case Kind::Script:   ic = {0.35f, 0.85f, 0.70f}; letter = ">"; break;
-                case Kind::Sound:    ic = {0.40f, 0.80f, 0.95f}; letter = "~"; break;
-                case Kind::Frame:    ic = {0.80f, 0.82f, 0.88f}; letter = "#"; break;
-                case Kind::TextLabel:  ic = {0.80f, 0.82f, 0.88f}; letter = "T"; break;
-                case Kind::TextButton: ic = {0.45f, 0.70f, 1.00f}; letter = "B"; break;
-                case Kind::ImageLabel: ic = {0.80f, 0.82f, 0.88f}; letter = "I"; break;
-                case Kind::Animation: ic = {0.98f, 0.62f, 0.25f}; letter = "A"; break;
-                case Kind::TextBox: ic = {0.95f, 0.95f, 0.97f}; letter = "_"; break;
-                default:
-                    ic = e->color;
-                    if (e->shape == Shape::Spawn) letter = "P";
-                    break;
-            }
-            if ((e->kind == Kind::Light || e->kind == Kind::Script || e->kind == Kind::Effect) && !e->visible) name += " (OFF)";
-            else if (!e->visible && (e->hasTransform() || e->isGui())) name += " (HIDDEN)";
-            if (e->kind == Kind::Sound && e->voice && !playing) name += "  (PLAYING)";
+            if ((e->kind == Kind::Light || e->kind == Kind::Script || e->kind == Kind::Effect) && !e->visible) name += " (off)";
+            else if (!e->visible && (e->hasTransform() || e->isGui())) name += " (hidden)";
+            if (e->kind == Kind::Sound && e->voice && !playing) name += "  (playing)";
         }
+        vec3 ic;
+        const PixelIcon& pic = iconFor(re, r.id, ic);
         float isz = 9 * s;
-        ui.rect(x, ry + (rowH - isz) * 0.5f, isz, isz, ic);
-        if (*letter) ui.labelCentered(x, ry + (rowH - isz) * 0.5f, isz, isz, letter, {0.08f, 0.08f, 0.1f});
+        drawPixelIcon(ui, pic, x, std::floor(ry + (rowH - isz) * 0.5f), s, ic, dim && !sel);
         x += isz + 4 * s;
         vec3 tc = sel ? theme::textOn(theme::accent * 0.75f) : (dim ? theme::dim : theme::text);
         ui.label(x, ry + (rowH - ui.textH()) * 0.5f, name.c_str(), tc);
@@ -4937,9 +5055,16 @@ void Editor::drawPicker(const plat::Input& in) {
             bool over = ui.mouseIn(x + s, std::fmax(ry, ly), w - 2 * s, std::fmin(ry + itemH, ly + lh) - std::fmax(ry, ly));
             if (over) ui.rect(x + s, ry, w - 5 * s, itemH, theme::accent * 0.8f);
             ui.record(id, x + s, ry, w - 5 * s, itemH);
-            float isz = 8 * s, ix = x + 6 * s, iy = ry + (itemH - isz) * 0.5f;
-            ui.rect(ix, iy, isz, isz, it.icon);
-            if (*it.letter) ui.labelCentered(ix, iy, isz, isz, it.letter, {0.08f, 0.08f, 0.1f});
+            float isz = 9 * s, ix = x + 6 * s, iy = std::floor(ry + (itemH - isz) * 0.5f);
+            Entity tmp;
+            tmp.kind = it.kind;
+            tmp.shape = it.shape;
+            tmp.color = it.icon;
+            tmp.spot = it.preset == 10;
+            tmp.module = it.preset == 11;
+            vec3 icol;
+            const PixelIcon& pic = iconFor(&tmp, 0, icol);
+            drawPixelIcon(ui, pic, ix, iy, s, icol, false);
             ui.label(ix + isz + 5 * s, ry + (itemH - ui.textH()) * 0.5f, UI::nice(it.label).c_str(), over ? theme::textOn(theme::accent * 0.8f) : theme::text);
             if (over && ui.in->mousePressed[plat::MOUSE_LEFT]) chosen = r.item;
         }
@@ -4970,4 +5095,124 @@ void Editor::drawPicker(const plat::Input& in) {
             if (it.preset == 11) { e.module = true; e.name = scene.uniqueName("Module"); }
         }
     }
+}
+
+// ================================================================ the view cube
+
+namespace {
+struct CubeFace { vec3 n, u, v; const char* name; };
+// u = right and v = up on the face, as you read its name when looking at it
+const CubeFace CUBE_FACES[6] = {
+    {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}, "Front"},
+    {{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, "Back"},
+    {{1, 0, 0}, {0, 0, -1}, {0, 1, 0}, "Right"},
+    {{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}, "Left"},
+    {{0, 1, 0}, {1, 0, 0}, {0, 0, -1}, "Top"},
+    {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}, "Bottom"},
+};
+float wrapAngle(float a) {
+    while (a > PI) a -= 2 * PI;
+    while (a < -PI) a += 2 * PI;
+    return a;
+}
+}  // namespace
+
+void Editor::lookFromSide(int face) {
+    // turn around the point in the middle of the view, at the same distance
+    vec3 o, d;
+    mouseRay(vx + vw * 0.5f, vy + vh * 0.5f, o, d);
+    float dist = 0;
+    int hit = scene.pick(o, d, false, &dist);
+    camDist = hit >= 0 && dist > 0.5f && dist < 200 ? dist : 15.0f;
+    camFocus = edCam.pos + edCam.forward() * camDist;
+    camFromYaw = edCam.yaw;
+    camFromPitch = edCam.pitch;
+    const float side[4] = {0, PI, -PI / 2, PI / 2};
+    if (face < 4) {
+        camToYaw = side[face];
+        camToPitch = 0;
+    } else {
+        camToYaw = std::round(edCam.yaw / (PI / 2)) * (PI / 2);   // keep facing the nearest side
+        camToPitch = face == 4 ? -1.55f : 1.55f;
+    }
+    camAnim = true;
+    camAnimT = 0;
+    status(std::string("View: ") + CUBE_FACES[face].name);
+}
+
+void Editor::updateCamAnim(float dt) {
+    if (!camAnim) return;
+    camAnimT = std::fmin(1.0f, camAnimT + dt / 0.35f);
+    float k = camAnimT * camAnimT * (3 - 2 * camAnimT);
+    edCam.yaw = camFromYaw + wrapAngle(camToYaw - camFromYaw) * k;
+    edCam.pitch = camFromPitch + (camToPitch - camFromPitch) * k;
+    edCam.pos = camFocus - edCam.forward() * camDist;
+    if (camAnimT >= 1) {
+        edCam.yaw = wrapAngle(camToYaw);
+        camAnim = false;
+    }
+}
+
+void Editor::drawViewCube() {
+    vcShown = !playing && !(showCode && code.isOpen()) && vw > 200 && vh > 160;
+    if (!vcShown) return;
+    float s = ui.s;
+    vcR = 21 * s;
+    vcX = vx + vw - vcR * 2.2f - 8 * s;
+    vcY = vy + vcR * 2.0f + 16 * s;
+    vec3 f = edCam.forward(), r = edCam.right(), u = cross(r, f);
+    auto proj = [&](const vec3& p) { return vec3(vcX + dot(p, r) * vcR, vcY - dot(p, u) * vcR, 0); };
+    float mx = ui.in->mouseX, my = ui.in->mouseY;
+
+    // the axes from the back bottom corner, drawn first so the cube covers them
+    vec3 origin = proj({-1, -1, -1});
+    const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
+    const char* axisName[3] = {"X", "Y", "Z"};
+    for (int a = 0; a < 3; ++a) {
+        vec3 end3{-1, -1, -1};
+        (&end3.x)[a] += 3.0f;
+        vec3 e = proj(end3);
+        float dx = e.x - origin.x, dy = e.y - origin.y, len = std::sqrt(dx * dx + dy * dy);
+        if (len > 1) {
+            renderer.setTransform2D(dx / len, dy / len, -dy / len, dx / len, origin.x, origin.y);
+            ui.rect(0, -0.5f * s, len, s, axisCol[a]);
+            renderer.setTransform2D(1, 0, 0, 1, 0, 0);
+        }
+        ui.label(e.x + (dx >= 0 ? 2 * s : -ui.textW(axisName[a]) - 2 * s), e.y - ui.textH() * 0.5f, axisName[a], axisCol[a]);
+    }
+
+    // the sides that face the camera
+    vcHover = -1;
+    const float L = 100;   // a side in its own units
+    for (int i = 0; i < 6; ++i) {
+        const CubeFace& fc = CUBE_FACES[i];
+        float facing = -dot(fc.n, f);
+        if (facing <= 0.02f) continue;
+        vec3 p0 = proj(fc.n - fc.u + fc.v);          // top left corner
+        vec3 pu = proj(fc.n + fc.u + fc.v) - p0;     // along the top edge
+        vec3 pv = proj(fc.n - fc.u - fc.v) - p0;     // down the left edge
+        // is the mouse on this side?
+        float det = pu.x * pv.y - pu.y * pv.x;
+        if (std::fabs(det) > 1e-3f) {
+            float qx = mx - p0.x, qy = my - p0.y;
+            float a = (qx * pv.y - qy * pv.x) / det, b = (pu.x * qy - pu.y * qx) / det;
+            if (a >= 0 && a <= 1 && b >= 0 && b <= 1) vcHover = i;
+        }
+        bool hov = vcHover == i;
+        renderer.setTransform2D(pu.x / L, pu.y / L, pv.x / L, pv.y / L, p0.x, p0.y);
+        vec3 base = hov ? theme::accent : vec3(0.80f, 0.84f, 0.90f) * (0.72f + 0.28f * facing);
+        ui.rect(4, 4, L - 8, L - 8, base, 0.92f);
+        ui.rect(0, 0, L, 4, base * 0.8f, 0.92f);
+        ui.rect(0, L - 4, L, 4, base * 0.8f, 0.92f);
+        ui.rect(0, 4, 4, L - 8, base * 0.8f, 0.92f);
+        ui.rect(L - 4, 4, 4, L - 8, base * 0.8f, 0.92f);
+        // the name, as big as fits
+        float tw = Renderer::textWidth(fc.name, 1.0f);
+        float ts = std::fmin((L - 18) / tw, 16.0f);
+        renderer.text2D((L - tw * ts) * 0.5f, (L - 7 * ts) * 0.5f, ts, fc.name, hov ? theme::textOn(theme::accent) : vec3(0.18f, 0.2f, 0.26f));
+        renderer.setTransform2D(1, 0, 0, 1, 0, 0);
+    }
+    ui.record("viewcube", vcX - vcR * 2, vcY - vcR * 2, vcR * 4, vcR * 4);
+    if (vcHover >= 0) ui.record(std::string("viewcube:") + CUBE_FACES[vcHover].name, mx - 1, my - 1, 2, 2);
+    if (vcHover >= 0 && ui.in->mousePressed[plat::MOUSE_LEFT] && !menu.open && !picker.open) lookFromSide(vcHover);
 }

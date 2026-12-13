@@ -49,7 +49,7 @@ The full documentation is in [`docs/`](docs/README.md):
 - **New projects** from a template: **Baseplate** (empty world) or **Demo** (the sample level).
 - **Open** any project or old scene folder from disk.
 - **Automatic updates**: checks GitHub Releases, downloads the new `SLCEngine.exe` and restarts into it with one click. **What's New** shows the release notes.
-- **< HOME** in the editor returns to the launcher, and the editor asks before throwing away unsaved changes.
+- **< Home** in the editor returns to the launcher, and the editor asks before throwing away unsaved changes.
 
 ### Editor
 - **Explorer** with the scene tree:
@@ -96,12 +96,12 @@ The full documentation is in [`docs/`](docs/README.md):
 - Day, sunset, night and fog presets, every value adjustable
 
 ### Building
-- **BUILD** makes a standalone game: its own `.exe` name, icon, author, version and description
+- **Build** makes a standalone game: its own `.exe` name, icon, author, version and description
 - Start scene, window size, fullscreen and whether Esc quits
 - A zip to send, and `--build` to build from the command line
 
 ### Testing
-- **TEST** (`F5`) and **TEST HERE** (`F6`: start where the editor camera is)
+- **Test** (`F5`) and **Test here** (`F6`: start where the editor camera is)
 - **Rewind** (`F1`): pause the test and go back in time on a timeline, look around, and keep any moment in the editor
 - **Live code** (`F2`): change scripts while the game runs; `Ctrl+S` runs the new code at once
 - **Keep changes**: after a test, keep what it changed with one click
@@ -137,7 +137,7 @@ All shortcuts are listed in the [Editor docs](docs/editor.md).
 
 ## Building your game
 
-**BUILD** in the editor makes a finished game: `Your Game.exe` with your icon, author and version, its data folder, and a zip to send. See [Building your game](docs/building.md).
+**Build** in the editor makes a finished game: `Your Game.exe` with your icon, author and version, its data folder, and a zip to send. See [Building your game](docs/building.md).
 
 ## Running a scene without the editor
 

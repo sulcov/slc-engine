@@ -18,6 +18,10 @@ GameStorage            <- kept out of the world
 └── Spare Crate
 ```
 
+## Icons
+
+Every row has an icon: a globe for **Workspace**, a bulb for **Lighting**, a box for **GameStorage**, a screen for **GUI**, colorful shapes for a **Model**, a folder for a **Folder**, the shape and color of a **Part** (cube, sphere, cylinder, pyramid, ramp, a flag for the player start), a bulb or a cone for a **Light**, a page for a **Script** (purple for a module script), a speaker for a **Sound**, a sparkle for an **Effect**, a film for an **Animation**, and a frame, a "T", a button, a text field or a picture for GUI elements. Hidden and switched-off objects have faded icons.
+
 ## Services
 
 Services are the four fixed top-level entries. They can't be deleted, renamed or moved.
@@ -46,13 +50,13 @@ A **Model** has a **Pivot** property in Properties. Changing it moves every chil
 
 Groups have no position of their own. Children keep their world positions, so moving an object into or out of a group never moves it in the world.
 
-Create groups with **INSERT** > **MODEL** / **FOLDER**, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
+Create groups with **Insert** > **Model** / **Folder**, or select objects and press `Ctrl+G` (Model) or `Ctrl+Alt+G` (Folder). `Ctrl+U` ungroups: the children move up to the group's parent and the empty group is deleted.
 
 ## Working with the tree
 
 | Action | How |
 |---|---|
-| Expand / collapse | Click the small triangle |
+| Expand / collapse | Click the small triangle. Folded groups stay folded, also when you open the project again (remembered per scene in `slc_explorer.ini`). |
 | Select | Click a row (`Ctrl` = add, `Shift` = range) |
 | Rename | Double-click a row, press `F2`, or edit **Name** in Properties |
 | Edit a script | Double-click a Script row |

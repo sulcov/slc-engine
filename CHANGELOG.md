@@ -6,7 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.18.0] - 2026-12-13
+
+A new editor look: an INSERT window, a color picker, a top bar with icons, new Explorer icons and a view cube. 🎨
+
 ### ✨ Added
+- **The view cube** in the corner of the 3D view, with the X, Y and Z axes. Click a side (Front, Back, Left, Right, Top, Bottom) and the camera turns smoothly to look at the scene from that side.
+- **New Explorer icons**: a globe for Workspace, a bulb for Lighting and lights, a box for GameStorage, a screen for GUI, a folder, colorful shapes for Models, the part's own shape and color for parts, a page for scripts (purple for module scripts), a speaker for sounds, and more. The INSERT window uses the same icons.
 - **The INSERT window**: right-click a row in the Explorer and point at **INSERT**, or click **+ INSERT** in the top bar. Every kind of object is there in categories (Parts, Gameplay, Light and effects, Organize, Scripts and animation, Sound, GUI), with a **search** field and **FREQUENTLY USED** at the top.
 - **SPOT LIGHT** and **MODULE SCRIPT** can be inserted directly.
 - **A color picker** for every color: a saturation and brightness square, a hue bar, a **Hex** field (`#1E90FF`) and quick colors. It replaces the R G B sliders.
@@ -17,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The right-click menu has one **INSERT** item that opens the window to the side, instead of a long list.
 - The editor's text is in normal case ("Move to Workspace" instead of "MOVE TO WORKSPACE"), and menus show their shortcuts on the right.
 - The top bar is taller; NEW, SAVE, OPEN, SETTINGS and the file name moved into the **File** menu.
+
+### 🐛 Fixed
+- Folded Models and Folders in the Explorer stay folded: the Explorer remembers them per scene (in `slc_explorer.ini`), also after closing and opening the project.
 
 ## [0.17.0] - 2026-12-13
 
@@ -438,7 +449,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/sulcov/slc-engine/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/sulcov/slc-engine/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/sulcov/slc-engine/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/sulcov/slc-engine/compare/v0.15.0...v0.15.1

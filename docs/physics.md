@@ -1,11 +1,11 @@
 # Physics: Frozen and unfrozen parts
 
-Every Part and MeshPart has a **Frozen** setting (Properties → **PHYSICS** → **FROZEN**).
+Every Part and MeshPart has a **Frozen** setting (Properties → **Physics** → **Frozen**).
 
 - **Frozen** (the default) objects stay exactly where you put them. Floors, walls, buildings and platforms should be frozen.
 - **Unfrozen** objects are moved by physics in the game: they **fall** with gravity, **land** on other objects, **stack**, **slide** and slow down with friction, and the **player can push** them.
 
-Untick **FROZEN** on a crate, press `F5`, and walk into it.
+Untick **Frozen** on a crate, press `F5`, and walk into it.
 
 ## How it behaves
 

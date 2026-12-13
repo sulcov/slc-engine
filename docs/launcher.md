@@ -1,6 +1,6 @@
 # Launcher, projects and updates
 
-When you start `SLCEngine.exe`, the **launcher** opens first. It lists your games (projects), creates new ones, and keeps the engine up to date. When you open a project, the same window turns into the editor. Click **< HOME** in the editor's top bar to come back.
+When you start `SLCEngine.exe`, the **launcher** opens first. It lists your games (projects), creates new ones, and keeps the engine up to date. When you open a project, the same window turns into the editor. Click **< Home** in the editor's top bar to come back.
 
 ```
 +-------------+-----------------------------------------------------------+
@@ -30,6 +30,7 @@ Documents\SLC Projects\Crystal Run\
 ├── main.slc            the main scene (more .slc files are fine)
 ├── assets\             models and textures you imported
 ├── slc_editor.ini      the editor's panel sizes for this project
+├── slc_explorer.ini    which groups are folded in the Explorer, per scene
 └── thumbnail.bmp       the picture on the launcher card
 ```
 
@@ -37,18 +38,18 @@ New projects go to **Documents\SLC Projects** (on Linux: `~/Documents/SLC Projec
 
 ### Creating a project
 
-1. Click **+ NEW PROJECT**.
+1. Click **+ New project**.
 2. Type a **name**. The folder gets the same name. Characters Windows doesn't allow in folder names (`\ / : * ? " < > |`) become `_`, and a number is added if the folder already exists.
 3. Pick what to **start from**:
-   - **BASEPLATE**: an empty world with a large floor and a player start.
-   - **DEMO**: the sample level with crates, crystals, a lamp and the Welcome script.
-4. Click **CREATE** (or press `Enter`). The project opens in the editor.
+   - **Baseplate**: an empty world with a large floor and a player start.
+   - **Demo**: the sample level with crates, crystals, a lamp and the Welcome script.
+4. Click **Create** (or press `Enter`). The project opens in the editor.
 
 ### Opening a project
 
 - **Double-click** a card.
-- Or right-click it and choose **OPEN**.
-- **OPEN...** opens a project from anywhere on disk. Pick its `project.slcproj`, or any `.slc` scene. A folder that has scenes but no `project.slcproj` (for example from SLC Engine 0.5 or older) becomes a project automatically, and the scene you picked becomes its main scene.
+- Or right-click it and choose **Open**.
+- **Open...** opens a project from anywhere on disk. Pick its `project.slcproj`, or any `.slc` scene. A folder that has scenes but no `project.slcproj` (for example from SLC Engine 0.5 or older) becomes a project automatically, and the scene you picked becomes its main scene.
 - From the command line: `SLCEngine.exe --project "C:\Games\Crystal Run"` opens the project straight in the editor.
 
 When a project opens, its folder becomes the working folder: scenes, `assets/` and texture paths are all relative to it. Projects never share files, so two games can each have their own `assets/crate.png`.
@@ -56,9 +57,9 @@ When a project opens, its folder becomes the working folder: scenes, `assets/` a
 ### The card
 
 - The **picture** is taken from the editor view every time you save (`thumbnail.bmp`, 320×180, drawn like the game, without the grid or gizmos). Projects without one show their first letter.
-- **EDITED** is when the project was last opened or saved: `TODAY 17:30`, `YESTERDAY 09:12`, `3 DAYS AGO`, or a date.
-- **NEWER ENGINE** (orange) means the project was saved by a newer SLC Engine than the one you are running. Update the engine before editing it.
-- **FOLDER NOT FOUND** means the folder was moved or deleted. Remove the card with the right-click menu, or move the folder back.
+- **Edited** is when the project was last opened or saved: `TODAY 17:30`, `YESTERDAY 09:12`, `3 DAYS AGO`, or a date.
+- **Newer Engine** (orange) means the project was saved by a newer SLC Engine than the one you are running. Update the engine before editing it.
+- **Folder not found** means the folder was moved or deleted. Remove the card with the right-click menu, or move the folder back.
 
 The most recently used project is always first. Type in **Search** to filter the cards by name.
 
@@ -72,7 +73,7 @@ The most recently used project is always first. Type in **Search** to filter the
 
 ### Going back to the launcher
 
-**< HOME** in the editor's top bar returns to the launcher. If the scene has unsaved changes, the engine asks first:
+**< Home** in the editor's top bar returns to the launcher. If the scene has unsaved changes, the engine asks first:
 
 | Button | What happens |
 |---|---|
@@ -84,25 +85,25 @@ The same question appears when you close the window (the **X** button or `Alt+F4
 
 ## Claude
 
-**CLAUDE (AI)** in the sidebar connects the engine to the Claude desktop app with one click, so Claude can build in your projects. See [Building with Claude (MCP)](mcp.md).
+**Claude (AI)** in the sidebar connects the engine to the Claude desktop app with one click, so Claude can build in your projects. See [Building with Claude (MCP)](mcp.md).
 
 ## Updates
 
-The launcher checks GitHub for a newer release when it starts. The result is shown in the **UPDATES** box at the bottom of the sidebar:
+The launcher checks GitHub for a newer release when it starts. The result is shown in the **Updates** box at the bottom of the sidebar:
 
 | Status | Meaning |
 |---|---|
 | CHECKING... | Asking GitHub |
-| UP TO DATE | You have the newest version. **CHECK AGAIN** asks again. |
+| UP TO DATE | You have the newest version. **Check again** asks again. |
 | NEW: VERSION x.y.z | A newer version exists. A blue banner appears above the projects too. |
 | DOWNLOADING 42% | The new engine is being downloaded |
-| READY TO INSTALL | Click **RESTART NOW** |
-| COULDN'T CHECK | No internet, or GitHub didn't answer. The reason is shown; **TRY AGAIN** retries. |
+| READY TO INSTALL | Click **Restart now** |
+| COULDN'T CHECK | No internet, or GitHub didn't answer. The reason is shown; **Try again** retries. |
 
 ### How updating works
 
-1. **UPDATE NOW** downloads the new `SLCEngine.exe` from the newest [GitHub release](https://github.com/sulcov/slc-engine/releases) and saves it next to the running engine as `SLCEngine.new.exe`. The download is checked: it must have the exact size GitHub reports and be a Windows program.
-2. **RESTART NOW** renames the running engine to `SLCEngine.old.exe`, puts the new one in its place (keeping the exe's name), and starts it. The launcher closes.
+1. **Update now** downloads the new `SLCEngine.exe` from the newest [GitHub release](https://github.com/sulcov/slc-engine/releases) and saves it next to the running engine as `SLCEngine.new.exe`. The download is checked: it must have the exact size GitHub reports and be a Windows program.
+2. **Restart now** renames the running engine to `SLCEngine.old.exe`, puts the new one in its place (keeping the exe's name), and starts it. The launcher closes.
 3. On its first start, the new engine deletes `SLCEngine.old.exe`.
 
 If an old copy is still running (for example the engine that Claude started through MCP), it can't be deleted yet. The update then uses another name, such as `SLCEngine.old2.exe`, and every later start deletes the old copies that have closed.
@@ -115,7 +116,7 @@ Automatic updates work in the Windows version. On Linux, the launcher still show
 
 ### What's new
 
-The **WHAT'S NEW** page shows the release notes of the newest version (the same text as on the GitHub release page, which is also the matching part of [CHANGELOG.md](../CHANGELOG.md)). **RELEASE PAGE** opens it in your browser.
+The **What'S new** page shows the release notes of the newest version (the same text as on the GitHub release page, which is also the matching part of [CHANGELOG.md](../CHANGELOG.md)). **Release page** opens it in your browser.
 
 ## Where the launcher keeps its settings
 
@@ -160,7 +161,7 @@ opened 2026-12-14 09:12:44
 | `engine` | The engine version that last saved the project |
 | `created`, `opened` | Local time of creation and of the last open or save |
 
-You can switch the main scene by typing another name in the editor's **FILE** field and saving, then changing `mainScene` here.
+You can switch the main scene by typing another name in the editor's **File** field and saving, then changing `mainScene` here.
 
 ## Coming from 0.5 or older
 

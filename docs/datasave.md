@@ -47,7 +47,7 @@ A built game keeps its saves in its own folder instead: see [Building your game]
 
 It is written about once a second while something changes, and when the game stops.
 
-**Playing in the editor uses the same save as the game**, so you can test that things are remembered. Select **Workspace** in the Explorer to see what is saved; **CLEAR SAVED DATA** starts from zero.
+**Playing in the editor uses the same save as the game**, so you can test that things are remembered. Select **Workspace** in the Explorer to see what is saved; **Clear saved data** starts from zero.
 
 Play-tests made by Claude through MCP use a temporary save and never touch the real one.
 
