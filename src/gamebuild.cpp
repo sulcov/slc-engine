@@ -124,6 +124,9 @@ std::wstring W(const std::string& s) {
     return w;
 }
 
+// the resource types, as wide strings (RT_ICON etc. are narrow without UNICODE)
+const LPCWSTR R_ICON = MAKEINTRESOURCEW(3), R_GROUP_ICON = MAKEINTRESOURCEW(14), R_VERSION = MAKEINTRESOURCEW(16);
+
 struct ResEntry { LPCWSTR type; std::wstring name; WORD id; bool byId; WORD lang; };
 
 BOOL CALLBACK onLang(HMODULE, LPCWSTR type, LPCWSTR name, WORD lang, LONG_PTR param) {
@@ -225,10 +228,10 @@ bool applyResources(const std::string& exe, const BuildSettings& s, const std::v
     std::vector<ResEntry> old;
     if (HMODULE m = LoadLibraryExW(we.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE)) {
         if (!icons.empty()) {
-            EnumResourceNamesW(m, RT_ICON, onName, (LONG_PTR)&old);
-            EnumResourceNamesW(m, RT_GROUP_ICON, onName, (LONG_PTR)&old);
+            EnumResourceNamesW(m, R_ICON, onName, (LONG_PTR)&old);
+            EnumResourceNamesW(m, R_GROUP_ICON, onName, (LONG_PTR)&old);
         }
-        EnumResourceNamesW(m, RT_VERSION, onName, (LONG_PTR)&old);
+        EnumResourceNamesW(m, R_VERSION, onName, (LONG_PTR)&old);
         FreeLibrary(m);
     }
     HANDLE h = BeginUpdateResourceW(we.c_str(), FALSE);
@@ -242,7 +245,7 @@ bool applyResources(const std::string& exe, const BuildSettings& s, const std::v
         put16(group, 1);
         put16(group, (uint32_t)icons.size());
         for (size_t i = 0; i < icons.size(); ++i) {
-            UpdateResourceW(h, RT_ICON, MAKEINTRESOURCEW(i + 1), lang, (void*)icons[i].data(), (DWORD)icons[i].size());
+            UpdateResourceW(h, R_ICON, MAKEINTRESOURCEW(i + 1), lang, (void*)icons[i].data(), (DWORD)icons[i].size());
             int sz = sizes[i];
             group.push_back(sz >= 256 ? 0 : (unsigned char)sz);
             group.push_back(sz >= 256 ? 0 : (unsigned char)sz);
@@ -253,10 +256,10 @@ bool applyResources(const std::string& exe, const BuildSettings& s, const std::v
             put32(group, (uint32_t)icons[i].size());
             put16(group, (uint32_t)(i + 1));
         }
-        UpdateResourceW(h, RT_GROUP_ICON, MAKEINTRESOURCEW(1), lang, group.data(), (DWORD)group.size());
+        UpdateResourceW(h, R_GROUP_ICON, MAKEINTRESOURCEW(1), lang, group.data(), (DWORD)group.size());
     }
     std::vector<unsigned char> ver = versionResource(s, U(P(exe).filename()));
-    UpdateResourceW(h, RT_VERSION, MAKEINTRESOURCEW(1), lang, ver.data(), (DWORD)ver.size());
+    UpdateResourceW(h, R_VERSION, MAKEINTRESOURCEW(1), lang, ver.data(), (DWORD)ver.size());
     if (!EndUpdateResourceW(h, FALSE)) { error = "Can't save the icon and details into the game's .exe"; return false; }
     return true;
 }
