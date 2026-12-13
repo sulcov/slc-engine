@@ -30,6 +30,33 @@ jobs:
       - name: Build
         run: cmake --build build --config Release
 
+      - name: Test building a game (icon and details in the .exe)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          New-Item -ItemType Directory -Force ci-game/assets | Out-Null
+          Set-Content ci-game/main.slc "workspace gravity 20"
+          $bmp = New-Object System.Drawing.Bitmap 64, 64
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.Clear([System.Drawing.Color]::FromArgb(255, 220, 30, 40))
+          $bmp.Save("$PWD/ci-game/assets/red.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          Set-Content ci-game/build.json '{"name":"CI Game","author":"CI Author","version":"3.2.1","icon":"assets/red.png","zip":true}'
+          $proj = (Resolve-Path ci-game).Path
+          $p = Start-Process build/Release/SLCEngine.exe -ArgumentList '--build', "`"$proj`"" -Wait -PassThru
+          Get-Content ci-game/build.log
+          if ($p.ExitCode -ne 0) { Write-Error "the build failed"; exit 1 }
+          $exe = (Resolve-Path "ci-game/Builds/CI Game/CI Game.exe").Path
+          $vi = (Get-Item $exe).VersionInfo
+          Write-Host "Company: $($vi.CompanyName) | Product: $($vi.ProductName) | Version: $($vi.ProductVersion) | Copyright: $($vi.LegalCopyright)"
+          if ($vi.CompanyName -ne 'CI Author' -or $vi.ProductName -ne 'CI Game' -or $vi.ProductVersion -ne '3.2.1') { Write-Error "the details are missing"; exit 1 }
+          $c = [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap().GetPixel(16, 16)
+          Write-Host "Game icon center: $c"
+          if ($c.R -lt 150 -or $c.G -gt 100) { Write-Error "the game's icon was not applied"; exit 1 }
+          $e = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path build/Release/SLCEngine.exe).Path).ToBitmap().GetPixel(16, 16)
+          Write-Host "Engine icon center: $e"
+          if ($e.B -lt 150) { Write-Error "the engine has no icon"; exit 1 }
+          if (!(Test-Path "ci-game/Builds/CI Game-3.2.1.zip")) { Write-Error "no zip"; exit 1 }
+
       - name: Package
         shell: pwsh
         run: |

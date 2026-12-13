@@ -2083,6 +2083,25 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--play") && i + 1 < argc) playFile = argv[++i];
         else if (!std::strcmp(argv[i], "--test") && i + 1 < argc) testDir = argv[++i];
         else if (!std::strcmp(argv[i], "--project") && i + 1 < argc) projectArg = argv[++i];
+        else if (!std::strcmp(argv[i], "--build") && i + 1 < argc) {
+            // build a game without opening the editor: SLCEngine.exe --build "C:/path/to/project"
+            std::error_code ec;
+            std::string folder = std::filesystem::absolute(std::filesystem::u8path(argv[++i]), ec).u8string();
+            BuildSettings bs;
+            bs.name = std::filesystem::u8path(folder).filename().u8string();
+            ProjectInfo pi;
+            if (project::read(folder, pi)) {
+                if (!pi.name.empty()) bs.name = pi.name;
+                if (!pi.mainScene.empty()) bs.startScene = pi.mainScene;
+            }
+            gamebuild::load(folder, bs);
+            BuildResult r = gamebuild::build(folder, bs);
+            std::string log = r.ok ? "Built " + bs.name + " " + bs.version + "\n" + r.exe + "\n" + r.zip + "\n" : "Build failed: " + r.error + "\n";
+            for (const std::string& n : r.notes) log += "Note: " + n + "\n";
+            std::fputs(log.c_str(), stdout);
+            std::ofstream(std::filesystem::u8path(folder) / "build.log", std::ios::binary) << log;
+            return r.ok ? 0 : 1;
+        }
     }
     Updater::cleanup();  // the old exe from an update
     if (!testDir.empty()) {
