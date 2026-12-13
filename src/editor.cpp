@@ -5157,9 +5157,9 @@ void Editor::drawViewCube() {
     vcShown = !playing && !(showCode && code.isOpen()) && vw > 200 && vh > 160;
     if (!vcShown) return;
     float s = ui.s;
-    vcR = 21 * s;
+    vcR = 10.5f * s;
     vcX = vx + vw - vcR * 2.2f - 8 * s;
-    vcY = vy + vcR * 2.0f + 16 * s;
+    vcY = vy + vcR * 2.2f + 16 * s;
     vec3 f = edCam.forward(), r = edCam.right(), u = cross(r, f);
     auto proj = [&](const vec3& p) { return vec3(vcX + dot(p, r) * vcR, vcY - dot(p, u) * vcR, 0); };
     float mx = ui.in->mouseX, my = ui.in->mouseY;
@@ -5209,7 +5209,8 @@ void Editor::drawViewCube() {
         // the name, as big as fits
         float tw = Renderer::textWidth(fc.name, 1.0f);
         float ts = std::fmin((L - 18) / tw, 16.0f);
-        renderer.text2D((L - tw * ts) * 0.5f, (L - 7 * ts) * 0.5f, ts, fc.name, hov ? theme::textOn(theme::accent) : vec3(0.18f, 0.2f, 0.26f));
+        if (facing > 0.5f || hov)   // a side seen at a steep angle is too thin to read
+            renderer.text2D((L - tw * ts) * 0.5f, (L - 7 * ts) * 0.5f, ts, fc.name, hov ? theme::textOn(theme::accent) : vec3(0.18f, 0.2f, 0.26f));
         renderer.setTransform2D(1, 0, 0, 1, 0, 0);
     }
     ui.record("viewcube", vcX - vcR * 2, vcY - vcR * 2, vcR * 4, vcR * 4);
