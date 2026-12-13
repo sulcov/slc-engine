@@ -4,7 +4,7 @@ This page is for people working on the engine itself.
 
 ## Overview
 
-SLC Engine is C++17 with OpenGL 3.3 Core. It doesn't use a windowing library, a GL loader, a UI library or a scripting library: those parts are written in the engine, including its own language, SLC. The only third-party code is [stb_image](https://github.com/nothings/stb) for decoding PNG, JPG, BMP and TGA images [stb_vorbis](https://github.com/nothings/stb) for OGG sounds, [stb_image_write](https://github.com/nothings/stb) for PNG screenshots and [dr_mp3](https://github.com/mackron/dr_libs) for MP3 sounds (all public domain).
+SLC Engine is C++17 with OpenGL 3.3 Core. It doesn't use a windowing library, a GL loader, a UI library or a scripting library: those parts are written in the engine, including its own language, SLC. The only third-party code is [stb_image](https://github.com/nothings/stb) for decoding PNG, JPG, BMP and TGA images [stb_vorbis](https://github.com/nothings/stb) for OGG sounds, [stb_image_write](https://github.com/nothings/stb) for PNG screenshots and [dr_mp3](https://github.com/mackron/dr_libs) for MP3 sounds (all public domain). The GUI fonts Inter, DejaVu Sans Mono and Anton are built in as small texture atlases (licenses in `third_party/fonts`).
 
 ```
 main.cpp ──► App ──► Launcher (projects, updates) ──► project, Updater

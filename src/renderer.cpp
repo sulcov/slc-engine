@@ -4,7 +4,7 @@
 #include <algorithm>
 #include "image.h"
 #include "fonts_embedded.h"
-#include "stb_image.h"
+#include "../third_party/stb/stb_image.h"
 #include <cmath>
 #include <vector>
 
