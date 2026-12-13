@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.21.0] - 2026-12-14
+
 Fixes and gaps found while building games with the MCP tools. 🔧
 
 ### ✨ Added
@@ -538,7 +542,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/sulcov/slc-engine/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/sulcov/slc-engine/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/sulcov/slc-engine/compare/v0.18.2...v0.19.0
 [0.18.2]: https://github.com/sulcov/slc-engine/compare/v0.18.1...v0.18.2
