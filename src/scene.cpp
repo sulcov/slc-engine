@@ -128,6 +128,7 @@ void applyPreset(Lighting& l, int preset) {
             l.temperature = 0.35f;
             l.bloom = 0.8f;
             l.saturation = 1.12f;
+            l.sunRays = 1.0f;
             l.setSunDir({-0.6f, 0.25f, -0.5f});
             l.sunColor = {1.0f, 0.62f, 0.35f};
             l.ambient = {0.34f, 0.28f, 0.36f};
@@ -141,6 +142,7 @@ void applyPreset(Lighting& l, int preset) {
             l.bloom = 0.9f;
             l.temperature = -0.35f;
             l.vignette = 0.4f;
+            l.sunRays = 0.0f;
             l.setSunDir({0.3f, 0.7f, -0.4f});
             l.sunColor = {0.10f, 0.12f, 0.20f};
             l.ambient = {0.06f, 0.07f, 0.11f};
@@ -153,6 +155,8 @@ void applyPreset(Lighting& l, int preset) {
         case 3: // fog
             l.contrast = 0.95f;
             l.saturation = 0.85f;
+            l.sunRays = 0.0f;
+            l.shadowSoftness = 0.8f;
             l.setSunDir({0.2f, 0.9f, 0.3f});
             l.sunColor = {0.45f, 0.47f, 0.50f};
             l.ambient = {0.50f, 0.52f, 0.55f};
@@ -205,6 +209,10 @@ Light makeLight(const Lighting& s) {
     l.sunDisc = s.sunDisc && s.sunPitch > -2.0f;
     l.shadows = s.shadows && s.sunPitch > 1.0f;
     l.shadowStrength = s.shadowStrength;
+    l.shadowSoftness = s.shadowSoftness;
+    l.sunRays = s.sunPitch > -2.0f ? s.sunRays : 0.0f;
+    l.bounceLight = s.bounceLight;
+    l.contactShadows = s.contactShadows;
     return l;
 }
 
@@ -222,6 +230,12 @@ void Entity::localBounds(vec3& mn, vec3& mx) const {
 mat4 Entity::model() const {
     return mat4::translate(pos) * mat4::rotateY(-rot.y * DEG) * mat4::rotateX(rot.x * DEG) *
            mat4::rotateZ(rot.z * DEG) * mat4::scale(scale);
+}
+
+vec3 Entity::spotDirection() const {
+    mat4 r = mat4::rotateY(-rot.y * DEG) * mat4::rotateX(rot.x * DEG) * mat4::rotateZ(rot.z * DEG);
+    vec3 d{-r.m[4], -r.m[5], -r.m[6]};   // the rotated -Y axis
+    return normalize(d);
 }
 
 AABB Entity::bounds() const {
@@ -841,10 +855,11 @@ std::string Scene::serialize() const {
     putVec(o, "lighting skyHorizon", l.skyHorizon);
     putVec(o, "lighting fogColor", l.fogColor);
     o << "lighting fogDensity " << l.fogDensity << "\n";
-    o << "lighting shadows " << (l.shadows ? 1 : 0) << " " << l.shadowStrength << "\n";
+    o << "lighting shadows " << (l.shadows ? 1 : 0) << " " << l.shadowStrength << " " << l.shadowSoftness << "\n";
     o << "lighting sunDisc " << (l.sunDisc ? 1 : 0) << "\n";
     o << "lighting picture " << l.exposure << " " << l.bloom << " " << l.ao << " " << (l.reflections ? 1 : 0) << " " << l.contrast
       << " " << l.saturation << " " << l.temperature << " " << l.vignette << "\n";
+    o << "lighting rays " << l.sunRays << " " << l.bounceLight << " " << l.contactShadows << "\n";
     for (const Entity& e : entities) {
         o << "entity\n";
         o << "id " << e.id << "\n";
@@ -953,6 +968,11 @@ std::string Scene::serialize() const {
         if (e.kind == Kind::Light) {
             o << "brightness " << e.brightness << "\n";
             o << "range " << e.range << "\n";
+            if (e.spot) {
+                o << "spot " << e.spotAngle << "\n";
+                putVec(o, "rot", e.rot);
+            }
+            if (!e.lightShadows) o << "lightshadows 0\n";
             o << "end\n";
             continue;
         }
@@ -1012,10 +1032,11 @@ bool Scene::deserialize(const std::string& text) {
             else if (k2 == "fogDensity") l.fogDensity = (float)std::atof(r2);
             else if (k2 == "shadows") {
                 int on = 1;
-                std::sscanf(r2, "%d %f", &on, &l.shadowStrength);
+                std::sscanf(r2, "%d %f %f", &on, &l.shadowStrength, &l.shadowSoftness);
                 l.shadows = on != 0;
             }
             else if (k2 == "sunDisc") l.sunDisc = std::atoi(r2) != 0;
+            else if (k2 == "rays") std::sscanf(r2, "%f %f %f", &l.sunRays, &l.bounceLight, &l.contactShadows);
             else if (k2 == "picture") {
                 int refl = 1;
                 std::sscanf(r2, "%f %f %f %d %f %f %f %f", &l.exposure, &l.bloom, &l.ao, &refl, &l.contrast, &l.saturation,
@@ -1056,6 +1077,8 @@ bool Scene::deserialize(const std::string& text) {
         else if (key == "shadow") cur.castShadow = std::atoi(r) != 0;
         else if (key == "brightness") cur.brightness = (float)std::atof(r);
         else if (key == "range") cur.range = (float)std::atof(r);
+        else if (key == "lightshadows") cur.lightShadows = std::atoi(r) != 0;
+        else if (key == "spot") { cur.spot = true; cur.spotAngle = (float)std::atof(r); }
         else if (key == "frozen") cur.frozen = std::atoi(r) != 0;
         else if (key == "colorend") cur.colorEnd = readVec(r);
         else if (key == "rate") cur.rate = (float)std::atof(r);
@@ -1174,7 +1197,17 @@ std::vector<PointLight> Scene::pointLights() const {
     std::vector<PointLight> out;
     for (const Entity& e : entities)
         if (e.live && e.kind == Kind::Light && e.visible && e.brightness > 0)
-            out.push_back({e.pos, e.color * e.brightness, e.range});
+        {
+            PointLight p;
+            p.pos = e.pos;
+            p.color = e.color * e.brightness;
+            p.range = e.range;
+            p.spot = e.spot;
+            p.angle = e.spotAngle;
+            p.dir = e.spotDirection();
+            p.shadows = e.lightShadows;
+            out.push_back(p);
+        }
     return out;
 }
 

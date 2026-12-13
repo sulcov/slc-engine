@@ -1,6 +1,8 @@
-# Graphics: materials and the camera picture
+# Graphics: materials, light and the camera picture
 
 SLC Engine draws with physically based lighting, so a surface looks right under any light. Light is calculated in HDR and goes through a chain of camera effects before it reaches the screen. All of it works without extra files.
+
+Sun shadows, lamp shadows and spot lights are described in [Lighting and shadows](lighting.md#shadows).
 
 ## Materials
 
@@ -61,12 +63,29 @@ The **Lighting** service has a CAMERA PICTURE section. It works like the setting
 | `Bloom` | BLOOM | 0.6 | Glow around bright things: the sun, neon, lamps, shiny highlights. 0 = off. |
 | `SoftCorners` | SOFT CORNERS | 0.8 | Soft shadow in corners and where objects touch (ambient occlusion). 0 = off. |
 | `Reflections` | REFLECTIONS | on | Shiny floors and metal reflect the scene around them, not just the sky |
+| `BounceLight` | BOUNCE LIGHT | 0.5 | Light that bounces off surfaces onto others: a red wall gives the floor next to it a red glow, a sunlit floor lights the room. 0 = off. |
+| `SunRays` | SUN RAYS | 0.5 | Beams of light when you look towards the sun past objects. 0 = off. |
 | `Contrast` | CONTRAST | 1.05 | 1 = unchanged |
 | `Saturation` | SATURATION | 1.05 | 0 = black and white, 1 = unchanged, 2 = very colorful |
 | `Warmth` | WARMTH | 0 | Below 0 is colder (bluer), above 0 is warmer (more orange) |
 | `Vignette` | VIGNETTE | 0.25 | Darker edges of the picture. 0 = off. |
 
-The presets set these too: Sunset is warm and has more bloom, Night is cold and brighter, Fog is softer and less colorful.
+The presets set these too: Sunset is warm and has more bloom and sun rays, Night is cold and brighter, Fog is softer and less colorful.
+
+### Rays on the screen instead of hardware ray tracing
+
+Bounce light, reflections, soft corners and contact shadows follow rays through what the camera sees. They look like ray tracing and work on any graphics card, but they only know what is on the screen: a reflection of something behind the camera fades out, and bounce light only comes from visible surfaces.
+
+```slc
+-- a street lamp
+local lamp = new("Light")
+lamp.Position = Vector(0, 5, 0)
+lamp.Type = "Spot"
+lamp.Angle = 70
+lamp.Color = Color(1, 0.8, 0.5)
+lamp.Brightness = 4
+lamp.Range = 12
+```
 
 ```slc
 -- a scary moment: cold, dark edges, less color
@@ -81,7 +100,7 @@ Edges are smoothed (anti-aliasing) and the result is tone mapped like film, so v
 
 ## Graphics quality
 
-**SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Reflections or anti-aliasing. Turn it off on a slow or very old graphics card.
+**SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Bounce light, Sun rays, Contact shadows, Reflections or anti-aliasing, and sun shadows are a little less sharp. Turn it off on a slow or very old graphics card.
 
 ## Tips for good-looking scenes
 
@@ -90,3 +109,6 @@ Edges are smoothed (anti-aliasing) and the result is tone mapped like film, so v
 - Use `Neon` for signs and lamps and keep Bloom around 0.6–1.
 - For night scenes, raise Exposure a little and add Lights rather than raising Ambient.
 - Small changes go a long way. Contrast and Saturation between 0.9 and 1.2 are usually enough.
+- For dramatic light, put a strong light behind objects: shadows of pillars, bars or trees stretch towards the camera.
+- A spot light with shadows above a table, a street or a stage is often all a night scene needs.
+- Sun rays show best with a low sun (SunHeight 5–20) and gaps between objects.

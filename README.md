@@ -88,8 +88,8 @@ The full documentation is in [`docs/`](docs/README.md):
 ### Graphics
 - **Physically based materials**: Plastic, Metal, Wood, Stone, Concrete, Brick, Glass, Fabric, Neon, Ice, Grass and Sand, with roughness, metalness and normal maps
 - **HDR camera picture**: bloom, soft corners (ambient occlusion), reflections, film tone mapping, color grading, vignette and anti-aliasing
-- **Sun shadows** (shadow mapping with soft edges)
-- **Point lights**: shown as small cubes in the editor, only their light in the game
+- **Sun shadows** in 4 cascades with adjustable softness, and **shadows from lamps**
+- **Point lights and spot lights**, sun rays, bounce light (screen-space GI) and contact shadows
 - **Textures** on any object, with box mapping and adjustable tiling for parts and UV mapping for models
 - Sky gradient, fog, glowing materials, flashlight
 - Day, sunset, night and fog presets, every value adjustable

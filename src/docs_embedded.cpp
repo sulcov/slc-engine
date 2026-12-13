@@ -12,7 +12,7 @@ const std::vector<Page>& pages() {
 
 Welcome to the SLC Engine docs. SLC Engine is a 3D game engine with a built-in editor. You build a world out of objects in the editor, then press **Test** to walk through it in first person.
 
-This documentation describes **version 0.15.1**.
+This documentation describes **version 0.16.0**.
 
 ## Contents
 
@@ -25,7 +25,7 @@ This documentation describes **version 0.15.1**.
 | [Editor](editor.md) | Viewport, camera, gizmos, selection, shortcuts |
 | [Explorer and the scene tree](explorer.md) | Services, parents and children, Models, Folders, GameStorage |
 | [Object reference](objects.md) | Every class and every property: Part, MeshPart, Light, Model, Folder, Workspace, Lighting, GameStorage |
-| [Lighting and shadows](lighting.md) | Sun, sky, fog, shadows and point lights |
+| [Lighting and shadows](lighting.md) | Sun, sky, fog, shadows, point lights and spot lights |
 | [Graphics](graphics.md) | Materials, roughness, metal, normal maps, bloom, reflections and the camera picture |
 | [Assets: models and textures](assets.md) | Importing `.obj` models and images, the `assets` folder |
 | [Testing: Test, Test here, rewind, live code](testing.md) | Testing your game, going back in time, changing scripts while it runs, keeping what a test changed |
@@ -198,7 +198,8 @@ platform_win32.cpp / platform_linux.cpp: window, input, files
 | `kmath.h` | `vec3`, `mat4` (column-major), perspective, ortho, look-at, inverse |
 | `image.*` | Image loading through stb_image (RGBA, bottom row first) |
 | `renderer.*` | Mesh upload and primitive meshes, the main PBR shader (Cook-Torrance GGX with sky lighting, sun, shadows, point lights, fog, textures, procedural materials, normal maps), shadow pass, sky, lines, 2D rectangles, fonts, texture cache |
-| `postfx.cpp` | HDR targets and the camera picture: `begin3D` draws into an RGBA16F target with a second output for normals and roughness; `endScene` runs SSAO, bloom (5-level down/up chain), screen-space reflections, exposure, ACES tone mapping, color grading, vignette and FXAA. FXAA writes the depth back, so lines and the gizmo drawn later are still depth-tested. When the post chain is off or unavailable the mesh shader tone maps directly (`uDirect`). |
+| `shadows.cpp` | Shadow pass: 4 sun cascades in a 2 x 2 depth atlas, lamp shadows in a 6 x 4 atlas (6 faces per point light, 1 per spot light, the 4 closest lights). `shadowMesh` only collects casters with bounding spheres; `endShadowPass` draws each one into every cascade and lamp face it can reach. The mesh shader builds the same lamp projections to read them. |
+| `postfx.cpp` | HDR targets and the camera picture: `begin3D` draws into an RGBA16F target with a second output for normals and roughness; `endScene` runs SSAO, bounce light (screen-space GI), bloom (5-level down/up chain), screen-space reflections, contact shadows, sun rays, exposure, ACES tone mapping, color grading, vignette and FXAA. FXAA writes the depth back, so lines and the gizmo drawn later are still depth-tested. When the post chain is off or unavailable the mesh shader tone maps directly (`uDirect`). |
 | `assets.*` | OBJ/MTL parser, model cache (CPU and GPU), import into `assets/`, texture listing |
 | `scene.*` | `Entity`, `Scene`, services, hierarchy, `Lighting` and presets, `.slc` serialization, collisions and picking |
 | `player.*` | First-person physics: axis-separated movement, step-up, ramps |
@@ -1109,9 +1110,11 @@ Next: [Editor](editor.md).
     }
     {
         std::string t;
-        t += R"SLCDOC(# Graphics: materials and the camera picture
+        t += R"SLCDOC(# Graphics: materials, light and the camera picture
 
 SLC Engine draws with physically based lighting, so a surface looks right under any light. Light is calculated in HDR and goes through a chain of camera effects before it reaches the screen. All of it works without extra files.
+
+Sun shadows, lamp shadows and spot lights are described in [Lighting and shadows](lighting.md#shadows).
 
 ## Materials
 
@@ -1172,12 +1175,29 @@ The **Lighting** service has a CAMERA PICTURE section. It works like the setting
 | `Bloom` | BLOOM | 0.6 | Glow around bright things: the sun, neon, lamps, shiny highlights. 0 = off. |
 | `SoftCorners` | SOFT CORNERS | 0.8 | Soft shadow in corners and where objects touch (ambient occlusion). 0 = off. |
 | `Reflections` | REFLECTIONS | on | Shiny floors and metal reflect the scene around them, not just the sky |
+| `BounceLight` | BOUNCE LIGHT | 0.5 | Light that bounces off surfaces onto others: a red wall gives the floor next to it a red glow, a sunlit floor lights the room. 0 = off. |
+| `SunRays` | SUN RAYS | 0.5 | Beams of light when you look towards the sun past objects. 0 = off. |
 | `Contrast` | CONTRAST | 1.05 | 1 = unchanged |
 | `Saturation` | SATURATION | 1.05 | 0 = black and white, 1 = unchanged, 2 = very colorful |
 | `Warmth` | WARMTH | 0 | Below 0 is colder (bluer), above 0 is warmer (more orange) |
 | `Vignette` | VIGNETTE | 0.25 | Darker edges of the picture. 0 = off. |
 
-The presets set these too: Sunset is warm and has more bloom, Night is cold and brighter, Fog is softer and less colorful.
+The presets set these too: Sunset is warm and has more bloom and sun rays, Night is cold and brighter, Fog is softer and less colorful.
+
+### Rays on the screen instead of hardware ray tracing
+
+Bounce light, reflections, soft corners and contact shadows follow rays through what the camera sees. They look like ray tracing and work on any graphics card, but they only know what is on the screen: a reflection of something behind the camera fades out, and bounce light only comes from visible surfaces.
+
+```slc
+-- a street lamp
+local lamp = new("Light")
+lamp.Position = Vector(0, 5, 0)
+lamp.Type = "Spot"
+lamp.Angle = 70
+lamp.Color = Color(1, 0.8, 0.5)
+lamp.Brightness = 4
+lamp.Range = 12
+```
 
 ```slc
 -- a scary moment: cold, dark edges, less color
@@ -1192,7 +1212,7 @@ Edges are smoothed (anti-aliasing) and the result is tone mapped like film, so v
 
 ## Graphics quality
 
-**SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Reflections or anti-aliasing. Turn it off on a slow or very old graphics card.
+**SETTINGS > GRAPHICS > HIGH QUALITY** turns the camera effects on or off for the whole engine. With it off, materials and lights still look the same, but there is no Bloom, Soft corners, Bounce light, Sun rays, Contact shadows, Reflections or anti-aliasing, and sun shadows are a little less sharp. Turn it off on a slow or very old graphics card.
 
 ## Tips for good-looking scenes
 
@@ -1201,6 +1221,9 @@ Edges are smoothed (anti-aliasing) and the result is tone mapped like film, so v
 - Use `Neon` for signs and lamps and keep Bloom around 0.6–1.
 - For night scenes, raise Exposure a little and add Lights rather than raising Ambient.
 - Small changes go a long way. Contrast and Saturation between 0.9 and 1.2 are usually enough.
+- For dramatic light, put a strong light behind objects: shadows of pillars, bars or trees stretch towards the camera.
+- A spot light with shadows above a table, a street or a stage is often all a night scene needs.
+- Sun rays show best with a low sun (SunHeight 5–20) and gaps between objects.
 )SLCDOC";
         list.push_back({"graphics", t});
     }
@@ -1676,13 +1699,16 @@ Fog blends distant surfaces into the **FOG** color. Make it close to **HORIZON**
 
 ## Shadows
 
-- Only the sun casts shadows, and only when **SHADOWS** is on in Lighting.
+- The sun casts shadows when **SHADOWS** is on in Lighting. Lights cast shadows when their **CASTS SHADOWS** is on.
 - Each Part or MeshPart can opt out with **CASTS SHADOW**. Crystals, the player start and lights don't cast shadows by default.
 - Invisible parts never cast shadows.
-- **DARKNESS** (Shadows section) controls how dark shadows are. Ambient light always remains.
-- Shadows cover about 80 m around the camera and follow it as it moves.
+- **DARKNESS** (Shadows section) controls how dark sun shadows are. Ambient light always remains.
+- **SOFTNESS** goes from sharp edges (0) to very soft ones (1), like a sunny day versus a cloudy one.
+- **CONTACT** adds small sharp shadows where objects touch the ground or each other. They are calculated on the screen, so they only appear close to the camera.
 
-## Point lights
+Sun shadows use 4 cascades: a sharp one close to the camera and bigger ones further away. Together they cover about 200 m in front of the camera and follow it as it moves.
+
+## Lights
 
 Insert one with **LIGHT** in the Insert panel or the context menu. Then set:
 
@@ -1691,11 +1717,18 @@ Insert one with **LIGHT** in the Insert panel or the context menu. Then set:
 | Color | Warm orange for torches, cold blue for magic or screens |
 | Brightness | 1–3 is a lamp, 5–10 a strong light, 20+ a flash |
 | Range | The light fades smoothly to zero at this distance. Keep it as small as looks right. |
+| Type | **POINT** shines in all directions, like a bulb or a torch. **SPOT** is a cone, like a street lamp, a stage light or a car's headlight. |
+| Angle | Spot lights: the width of the cone in degrees |
+| Rotation | Spot lights: a spot light points down. Rotate it to aim it. When it is selected, the editor shows its cone. |
+| Casts shadows | The light casts shadows from every object that casts shadows |
 | Enabled | Switch a light off without deleting it |
 
-Light fades with distance and is stronger on surfaces that face it.
+Light fades with distance and is stronger on surfaces that face it. The edge of a spot light's cone is soft.
 
-**Limits:** the 16 lights closest to the camera are used. More can exist in the scene, but distant ones are skipped. Lights in GameStorage don't shine.
+**Limits:**
+- the 16 lights closest to the camera are used. More can exist in the scene, but distant ones are skipped;
+- the 4 closest lights with **CASTS SHADOWS** have shadows at the same time. Turn it off for small lights that don't need them;
+- lights in GameStorage don't shine.
 
 ## Recipes
 
@@ -2022,7 +2055,7 @@ MeshParts also have **Frozen**, `Velocity` and `Mass`, like Parts.
 
 ## Light
 
-A point light that shines in all directions. In the editor it is a small cube in the light's color. In play mode only the light itself is visible.
+A point light that shines in all directions, or a spot light that shines in a cone. In the editor it is a small cube in the light's color. In play mode only the light itself is visible.
 
 | Property | Panel | File key | Type | Default | Description |
 |---|---|---|---|---|---|
@@ -2030,9 +2063,14 @@ A point light that shines in all directions. In the editor it is a small cube in
 | `Color` | COLOR | `color` | color | warm white | Light color |
 | `Brightness` | BRIGHTNESS | `brightness` | number 0–50 | 2 | Intensity multiplier |
 | `Range` | RANGE | `range` | number 0.5–200 | 14 | Distance in meters at which the light fades to zero |
+| `Type` | TYPE | `spot` | enum | `Point` | `Point` or `Spot` (a cone) |
+| `Angle` | ANGLE | `spot` | number 1–170 | 60 | Spot lights: width of the cone in degrees |
+| `Rotation` | ROTATION | `rot` | vector (°) | 0, 0, 0 | Spot lights: turns the cone, which points down when not rotated |
+| `Direction` | – | – | vector | – | Scripts only, read-only: where a spot light points |
+| `Shadows` | CASTS SHADOWS | `lightshadows` | bool | true | The light casts shadows (the 4 closest lights with it on) |
 | `Enabled` | ENABLED | `visible` | bool | true | Off = no light (shown dimmed in the Explorer as "(OFF)") |
 
-The 16 lights nearest to the camera are used at a time. Lights don't cast shadows; only the sun does. When a light is selected, three circles show its range.
+The 16 lights nearest to the camera are used at a time. When a point light is selected, three circles show its range; a selected spot light shows its cone. See [Lighting and shadows](lighting.md#lights).
 
 ---
 
@@ -2100,6 +2138,10 @@ In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY
 | `Saturation` | SATURATION | `lighting picture` (6th) | 1.05 | |
 | `Warmth` | WARMTH | `lighting picture` (7th) | 0 | Color temperature, −1 to 1 |
 | `Vignette` | VIGNETTE | `lighting picture` (8th) | 0.25 | Darker picture edges |
+| `ShadowSoftness` | SOFTNESS | `lighting shadows` (3rd value) | 0.25 | 0 = sharp shadow edges, 1 = very soft |
+| `ContactShadows` | CONTACT | `lighting rays` (3rd value) | 0.6 | Small shadows where things touch |
+| `SunRays` | SUN RAYS | `lighting rays` (1st value) | 0.5 | Light shafts towards the sun |
+| `BounceLight` | BOUNCE LIGHT | `lighting rays` (2nd value) | 0.5 | Light bouncing off surfaces |
 
 See [Lighting and shadows](lighting.md) for the presets and [Graphics](graphics.md#the-camera-picture) for the camera picture.
 
@@ -2798,6 +2840,11 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Color` | color |
 | `Brightness` | number |
 | `Range` | number |
+| `Type` | `"Point"` or `"Spot"` |
+| `Angle` | number (spot: cone width in degrees) |
+| `Rotation` | vector (spot: turns the cone) |
+| `Direction` | vector, read-only (where a spot light points) |
+| `Shadows` | boolean |
 | `Enabled` | boolean |
 
 ### Sound
@@ -2858,7 +2905,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 
 ### Lighting
 
-`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`, and the camera picture: `Exposure`, `Bloom`, `SoftCorners`, `Reflections`, `Contrast`, `Saturation`, `Warmth`, `Vignette` (see [Graphics](graphics.md#the-camera-picture)).
+`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`, and the camera picture: `Exposure`, `Bloom`, `SoftCorners`, `Reflections`, `Contrast`, `Saturation`, `Warmth`, `Vignette`, `BounceLight`, `SunRays` (see [Graphics](graphics.md#the-camera-picture)), and `ShadowSoftness`, `ContactShadows`.
 
 ```slc
 game.Lighting.Preset = "Night"
@@ -3033,13 +3080,13 @@ Common messages:
 
 - **Lists** are written `[1, 2, 3]` and **maps** `{a = 1}`. Lists start at position 1.
 - There is no `wait()`: use `after(seconds, function() ... end)` or `every(...)`.
-- Using a variable that was never set is an **error** (it catches typos), not a silent `nil`.
+)SLCDOC";
+        t += R"SLCDOC(- Using a variable that was never set is an **error** (it catches typos), not a silent `nil`.
 - A function returns **one value**. Return a list or a map for more.
 - `continue`, `+=`, `-=`, `*=`, `/=` exist.
 - Not equal is `!=` (`~=` works too).
 - `list:push(v)` adds to a list.
-)SLCDOC";
-        t += R"SLCDOC(- Vectors and colors are made with `Vector(x, y, z)`, `Color(r, g, b)` and `rgb(r, g, b)`; objects with `new("Part")`.
+- Vectors and colors are made with `Vector(x, y, z)`, `Color(r, g, b)` and `rgb(r, g, b)`; objects with `new("Part")`.
 )SLCDOC";
         list.push_back({"scripting", t});
     }

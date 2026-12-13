@@ -18,7 +18,6 @@ layout(location = 3) in vec2 aUV;
 uniform mat4 uModel;
 uniform mat4 uNormalMat;
 uniform mat4 uViewProj;
-uniform mat4 uLightVP;
 uniform vec3 uObjScale;
 out vec3 vWorld;
 out vec3 vNormal;
@@ -26,7 +25,6 @@ out vec3 vColor;
 out vec2 vUV;
 out vec3 vObjPos;
 out vec3 vObjNormal;
-out vec4 vShadow;
 void main() {
     vec4 w = uModel * vec4(aPos, 1.0);
     vWorld = w.xyz;
@@ -35,7 +33,6 @@ void main() {
     vUV = aUV;
     vObjPos = aPos * uObjScale;
     vObjNormal = aNormal;
-    vShadow = uLightVP * w;
     gl_Position = uViewProj * w;
 }
 )";
@@ -48,7 +45,6 @@ in vec3 vColor;
 in vec2 vUV;
 in vec3 vObjPos;
 in vec3 vObjNormal;
-in vec4 vShadow;
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -64,12 +60,22 @@ uniform float uFlashOn;
 uniform vec3 uFlashDir;
 uniform float uShadowOn;
 uniform float uShadowStrength;
-uniform float uShadowTexel;
-uniform sampler2DShadow uShadowMap;
+uniform float uShadowTexel;          // 1 / size of one cascade
+uniform sampler2DShadow uShadowMap;  // 2 x 2 cascades
+uniform mat4 uCascadeVP[4];
+uniform vec4 uCascadeRadius;
+uniform float uShadowSoft;           // blur radius in meters
 uniform int uPointCount;
 uniform vec3 uPointPos[MAX_POINTS];
 uniform vec3 uPointColor[MAX_POINTS];
 uniform float uPointRange[MAX_POINTS];
+uniform vec3 uPointDir[MAX_POINTS];
+uniform vec2 uPointSpot[MAX_POINTS];  // cos of the outer and inner edge; x < -1.5 = all directions
+uniform int uPointShadow[MAX_POINTS]; // shadow slot or -1
+uniform sampler2DShadow uLampMap;     // 6 faces x 4 lamps
+uniform vec4 uLampInfo[4];            // position, range
+uniform vec3 uLampDir[4];             // spot direction
+uniform float uLampK[4];              // spot: 1 / tan(half the field of view); 0 = point light
 uniform sampler2D uTex;
 uniform int uTexMode;
 uniform float uTexScale;
@@ -128,16 +134,89 @@ mat3 cotangentFrame(vec3 N, vec3 p, vec2 uv) {
     return mat3(T * invmax, B * invmax, N);
 }
 
+const vec2 POISSON[12] = vec2[](
+    vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457), vec2(-0.203, 0.621),
+    vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
+    vec2(0.507, 0.064), vec2(0.896, 0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
+
+float ign() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
+
+// one cascade of the sun's shadow: 1 = lit. inside = how far from the cascade's edge (0 = at the edge)
+float cascadeShadow(int i, vec3 n, out float inside) {
+    float r = uCascadeRadius[i];
+    float texelW = 2.0 * r * uShadowTexel;
+    float NdotL = clamp(dot(n, uSunDir), 0.0, 1.0);
+    vec3 wp = vWorld + n * texelW * (1.0 + 1.5 * (1.0 - NdotL));   // normal offset: no shadow acne
+    vec4 q = uCascadeVP[i] * vec4(wp, 1.0);
+    vec3 p = q.xyz * 0.5 + 0.5;
+    float kr = max(uShadowSoft / (2.0 * r), 1.2 * uShadowTexel);
+    vec2 e = abs(p.xy - 0.5) * 2.0;
+    inside = 1.0 - max(e.x, e.y) - kr * 2.0;
+    if (inside <= 0.0 || p.z >= 1.0) return 1.0;
+    vec2 tile = vec2(float(i - (i / 2) * 2), float(i / 2));
+    float a = ign() * 6.2831853;
+    mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
+    float sum = 0.0;
+    float hb = uShadowTexel * 0.5;
+    for (int k = 0; k < 12; ++k) {
+        vec2 uv = clamp(p.xy + rot * POISSON[k] * kr, vec2(hb), vec2(1.0 - hb));
+        sum += texture(uShadowMap, vec3((tile + uv) * 0.5, p.z - 0.0002));
+    }
+    return sum / 12.0;
+}
+
 float sunShadow(vec3 n) {
     if (uShadowOn < 0.5) return 1.0;
-    vec3 p = vShadow.xyz / vShadow.w * 0.5 + 0.5;
-    if (p.x <= 0.0 || p.x >= 1.0 || p.y <= 0.0 || p.y >= 1.0 || p.z >= 1.0) return 1.0;
-    float bias = max(0.0022 * (1.0 - dot(n, uSunDir)), 0.0006);
+    for (int i = 0; i < 4; ++i) {
+        float inside;
+        float s = cascadeShadow(i, n, inside);
+        if (inside <= 0.0) continue;
+        // blend into the next cascade near the edge, so there is no visible line
+        if (inside < 0.12) {
+            if (i == 3) return mix(1.0, s, inside / 0.12);
+            float inside2;
+            float s2 = cascadeShadow(i + 1, n, inside2);
+            if (inside2 > 0.0) return mix(s2, s, inside / 0.12);
+        }
+        return s;
+    }
+    return 1.0;
+}
+
+// a lamp's shadow: d = from the lamp to this point. 1 = lit
+float lampShadow(int slot, vec3 d, vec3 n) {
+    vec4 info = uLampInfo[slot];
+    float dist = length(d);
+    vec3 A; float k;
+    if (uLampK[slot] > 0.0) { A = uLampDir[slot]; k = uLampK[slot]; }
+    else {
+        vec3 a = abs(d);
+        k = 1.0;
+        if (a.x >= a.y && a.x >= a.z) A = vec3(sign(d.x), 0.0, 0.0);
+        else if (a.y >= a.z) A = vec3(0.0, sign(d.y), 0.0);
+        else A = vec3(0.0, 0.0, sign(d.z));
+    }
+    int face = 0;
+    if (uLampK[slot] <= 0.0) face = A.x > 0.5 ? 0 : A.x < -0.5 ? 1 : A.y > 0.5 ? 2 : A.y < -0.5 ? 3 : A.z > 0.5 ? 4 : 5;
+    vec3 U0 = abs(A.y) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 R = normalize(cross(U0, A));
+    vec3 U = cross(A, R);
+    vec3 off = d + n * (0.03 + dist * 0.015);
+    float z = dot(off, A);
+    if (z <= 0.05) return 1.0;
+    float nearZ = 0.05, farZ = info.w;
+    vec2 ndc = vec2(dot(off, R), dot(off, U)) * k / z;
+    if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) return 1.0;
+    float zn = ((farZ + nearZ) / (farZ - nearZ) - 2.0 * farZ * nearZ / ((farZ - nearZ) * z)) * 0.5 + 0.5;
+    vec2 uv = ndc * 0.5 + 0.5;
+    float t = 1.0 / float(512);
     float sum = 0.0;
-    for (int x = -1; x <= 1; ++x)
-        for (int y = -1; y <= 1; ++y)
-            sum += texture(uShadowMap, vec3(p.xy + vec2(x, y) * uShadowTexel, p.z - bias));
-    return sum / 9.0;
+    for (int k2 = 0; k2 < 5; ++k2) {
+        vec2 o = k2 == 0 ? vec2(0.0) : POISSON[k2 * 2] * 1.6 * t;
+        vec2 u = clamp(uv + o, vec2(t), vec2(1.0 - t));
+        sum += texture(uLampMap, vec3((vec2(float(face), float(slot)) + u) / vec2(6.0, 4.0), zn - 0.00005));
+    }
+    return sum / 5.0;
 }
 
 // the texture coordinates used for box mapping: the face that points most along the normal
@@ -304,10 +383,20 @@ void main() {
         float r = max(uPointRange[i], 0.01);
         if (dist >= r) continue;
         vec3 L = d / max(dist, 0.0001);
+        float cone = 1.0;
+        if (uPointSpot[i].x > -1.5) {
+            cone = smoothstep(uPointSpot[i].x, uPointSpot[i].y, dot(-L, uPointDir[i]));
+            if (cone <= 0.0) continue;
+        }
+        if (uPointShadow[i] >= 0 && dot(n, L) > -0.1) {
+            cone *= lampShadow(uPointShadow[i], -d, n);
+            if (cone <= 0.0) continue;
+        }
         float fall = clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0);
-        float att = fall * fall / (1.0 + dist * dist * 0.15);
+        float att = fall * fall / (1.0 + dist * dist * 0.15) * cone;
         vec3 rad = lin(uPointColor[i]) * att * PI;
-        Lo += brdf(N, V, L, rad, diffuseColor, F0, rough) + diffuseColor * rad * 0.04;   // a little wrap light
+        float wrap = smoothstep(-0.1, 0.3, dot(n, L));   // a little wrap light, not on the far side
+        Lo += brdf(N, V, L, rad, diffuseColor, F0, rough) + diffuseColor * rad * 0.04 * wrap;
     }
 
     // the flashlight
@@ -504,6 +593,13 @@ Mesh meshUpload(const std::vector<Vertex>& verts, const std::vector<unsigned>& i
     glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, u));
     glBindVertexArray(0);
     m.indexCount = (GLsizei)idx.size();
+    if (!verts.empty()) {
+        m.bmin = m.bmax = verts[0].pos;
+        for (const Vertex& v : verts) {
+            m.bmin = {std::min(m.bmin.x, v.pos.x), std::min(m.bmin.y, v.pos.y), std::min(m.bmin.z, v.pos.z)};
+            m.bmax = {std::max(m.bmax.x, v.pos.x), std::max(m.bmax.y, v.pos.y), std::max(m.bmax.z, v.pos.z)};
+        }
+    }
     return m;
 }
 
@@ -670,7 +766,16 @@ bool Renderer::init() {
     uFlashDir   = glGetUniformLocation(meshProg, "uFlashDir");
     uShadowOn   = glGetUniformLocation(meshProg, "uShadowOn");
     uShadowMap  = glGetUniformLocation(meshProg, "uShadowMap");
-    uLightVP    = glGetUniformLocation(meshProg, "uLightVP");
+    uCascadeVP  = glGetUniformLocation(meshProg, "uCascadeVP");
+    uCascadeRadius = glGetUniformLocation(meshProg, "uCascadeRadius");
+    uShadowSoft = glGetUniformLocation(meshProg, "uShadowSoft");
+    uLampMap    = glGetUniformLocation(meshProg, "uLampMap");
+    uLampInfo   = glGetUniformLocation(meshProg, "uLampInfo");
+    uLampDir    = glGetUniformLocation(meshProg, "uLampDir");
+    uLampK      = glGetUniformLocation(meshProg, "uLampK");
+    uPointDir   = glGetUniformLocation(meshProg, "uPointDir");
+    uPointSpot  = glGetUniformLocation(meshProg, "uPointSpot");
+    uPointShadow = glGetUniformLocation(meshProg, "uPointShadow");
     uShadowStrength = glGetUniformLocation(meshProg, "uShadowStrength");
     uShadowTexel = glGetUniformLocation(meshProg, "uShadowTexel");
     uPointCount = glGetUniformLocation(meshProg, "uPointCount");
@@ -703,26 +808,8 @@ bool Renderer::init() {
     glUniform1i(uNormalTex, 2);
     initPost();
 
-    // shadow map: a depth texture rendered from the sun
-    glGenTextures(1, &shadowTex);
-    glBindTexture(GL_TEXTURE_2D, shadowTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadowSize, shadowSize, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-    glGenFramebuffers(1, &shadowFbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTex, 0);
-    glDrawBuffer(GL_NONE);
-    glReadBuffer(GL_NONE);
-    bool fboOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
-    if (!fboOk) std::fprintf(stderr, "Shadow framebuffer is not supported, shadows disabled\n");
-    shadowReady = fboOk;
-    glBindTexture(GL_TEXTURE_2D, 0);
+    glUniform1i(uLampMap, 3);
+    initShadows();
 
     uSkyInvVP   = glGetUniformLocation(skyProg, "uInvVP");
     uSkyCam     = glGetUniformLocation(skyProg, "uCam");
@@ -798,6 +885,8 @@ void Renderer::shutdown() {
     releaseTextures();
     if (shadowTex) glDeleteTextures(1, &shadowTex);
     if (shadowFbo) glDeleteFramebuffers(1, &shadowFbo);
+    if (lampTex) glDeleteTextures(1, &lampTex);
+    if (lampFbo) glDeleteFramebuffers(1, &lampFbo);
     if (emptyVao) glDeleteVertexArrays(1, &emptyVao);
     if (lineVao) glDeleteVertexArrays(1, &lineVao);
     if (lineVbo) glDeleteBuffers(1, &lineVbo);
@@ -809,45 +898,6 @@ void Renderer::clear(int winW, int winH, const vec3& c) {
     glViewport(0, 0, winW, winH);
     glClearColor(c.x, c.y, c.z, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-}
-
-void Renderer::beginShadowPass(const Camera& c, const Light& l) {
-    // the shadow area follows the camera: a box around the point in front of it
-    vec3 f = c.forward();
-    vec3 center = c.pos + vec3(f.x, 0, f.z) * 18.0f;
-    const float radius = 42.0f;
-    vec3 up = std::fabs(l.sunDir.y) > 0.98f ? vec3(0, 0, 1) : vec3(0, 1, 0);
-    mat4 view = mat4::lookAt(center + l.sunDir * 120.0f, center, up);
-    // snap to whole shadow-map texels so the shadows don't shimmer when the camera moves
-    float texel = radius * 2.0f / shadowSize;
-    vec3 lc = view.transformPoint(center);
-    view.m[12] -= lc.x - std::floor(lc.x / texel) * texel;
-    view.m[13] -= lc.y - std::floor(lc.y / texel) * texel;
-    mat4 proj = mat4::ortho(-radius, radius, -radius, radius, 1.0f, 260.0f);
-    lightVP = proj * view;
-
-    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
-    glViewport(0, 0, shadowSize, shadowSize);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(2.0f, 4.0f);
-    glUseProgram(shadowProg);
-    glUniformMatrix4fv(uShadowVP, 1, GL_FALSE, lightVP.m);
-}
-
-void Renderer::shadowMesh(const Mesh& mesh, const mat4& model) {
-    if (!mesh.vao) return;
-    glUniformMatrix4fv(uShadowModel, 1, GL_FALSE, model.m);
-    glBindVertexArray(mesh.vao);
-    glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
-}
-
-void Renderer::endShadowPass() {
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
 }
 
 GLuint Renderer::texture(const std::string& path) {
@@ -982,36 +1032,73 @@ void Renderer::begin3D(int x, int y, int w, int h, int winH, const Camera& c, co
     glUniform1f(uFlashOn, l.flashlight ? 1.0f : 0.0f);
     glUniform3f(uFlashDir, f.x, f.y, f.z);
 
-    bool sh = l.shadows && shadowReady;
+    // sun shadows and lamp shadows (from the shadow pass of this frame)
+    bool sh = sunShadowsOn && shadowPassDone;
     glUniform1f(uShadowOn, sh ? 1.0f : 0.0f);
     glUniform1f(uShadowStrength, l.shadowStrength);
-    glUniform1f(uShadowTexel, 1.0f / shadowSize);
-    glUniformMatrix4fv(uLightVP, 1, GL_FALSE, lightVP.m);
+    glUniform1f(uShadowTexel, shadowTile > 0 ? 1.0f / shadowTile : 0.0f);
+    float cm[CASCADES * 16];
+    for (int i = 0; i < CASCADES; ++i) std::memcpy(cm + i * 16, cascadeVP[i].m, sizeof(float) * 16);
+    glUniformMatrix4fv(uCascadeVP, CASCADES, GL_FALSE, cm);
+    glUniform4f(uCascadeRadius, cascadeRadius[0], cascadeRadius[1], cascadeRadius[2], cascadeRadius[3]);
+    glUniform1f(uShadowSoft, 0.02f + clampf(l.shadowSoftness, 0, 1) * 0.35f);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, sh ? shadowTex : 0);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, lampReady ? lampTex : 0);
     glActiveTexture(GL_TEXTURE0);
+    bool lamps = shadowPassDone && lampReady && lampCount > 0 && lampSlotOf.size() == l.points.size();
+    float li[LAMP_SHADOWS * 4] = {}, ld[LAMP_SHADOWS * 3] = {}, lk[LAMP_SHADOWS] = {};
+    for (int i = 0; lamps && i < lampCount; ++i) {
+        const LampSlot& s = lampSlots[i];
+        li[i * 4] = s.pos.x; li[i * 4 + 1] = s.pos.y; li[i * 4 + 2] = s.pos.z; li[i * 4 + 3] = s.range;
+        ld[i * 3] = s.dir.x; ld[i * 3 + 1] = s.dir.y; ld[i * 3 + 2] = s.dir.z;
+        lk[i] = s.spot ? s.k : 0.0f;
+    }
+    glUniform4fv(uLampInfo, LAMP_SHADOWS, li);
+    glUniform3fv(uLampDir, LAMP_SHADOWS, ld);
+    glUniform1fv(uLampK, LAMP_SHADOWS, lk);
 
-    // point lights: the closest ones to the camera
-    std::vector<PointLight> pts = l.points;
-    if ((int)pts.size() > MAX_POINT_LIGHTS) {
-        std::partial_sort(pts.begin(), pts.begin() + MAX_POINT_LIGHTS, pts.end(),
-                          [&](const PointLight& a, const PointLight& b) {
-                              return length(a.pos - c.pos) - a.range < length(b.pos - c.pos) - b.range;
-                          });
-        pts.resize(MAX_POINT_LIGHTS);
+    // point lights and spot lights: the closest ones to the camera
+    std::vector<int> order(l.points.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = (int)i;
+    if ((int)order.size() > MAX_POINT_LIGHTS) {
+        std::partial_sort(order.begin(), order.begin() + MAX_POINT_LIGHTS, order.end(), [&](int a, int b) {
+            const PointLight &pa = l.points[a], &pb = l.points[b];
+            return length(pa.pos - c.pos) - pa.range < length(pb.pos - c.pos) - pb.range;
+        });
+        order.resize(MAX_POINT_LIGHTS);
     }
-    float pos[MAX_POINT_LIGHTS * 3], col[MAX_POINT_LIGHTS * 3], rng[MAX_POINT_LIGHTS];
-    for (size_t i = 0; i < pts.size(); ++i) {
-        pos[i * 3] = pts[i].pos.x; pos[i * 3 + 1] = pts[i].pos.y; pos[i * 3 + 2] = pts[i].pos.z;
-        col[i * 3] = pts[i].color.x; col[i * 3 + 1] = pts[i].color.y; col[i * 3 + 2] = pts[i].color.z;
-        rng[i] = pts[i].range;
+    float pos[MAX_POINT_LIGHTS * 3], col[MAX_POINT_LIGHTS * 3], rng[MAX_POINT_LIGHTS], dir[MAX_POINT_LIGHTS * 3], spot[MAX_POINT_LIGHTS * 2];
+    int shs[MAX_POINT_LIGHTS];
+    for (size_t j = 0; j < order.size(); ++j) {
+        const PointLight& pl = l.points[order[j]];
+        pos[j * 3] = pl.pos.x; pos[j * 3 + 1] = pl.pos.y; pos[j * 3 + 2] = pl.pos.z;
+        col[j * 3] = pl.color.x; col[j * 3 + 1] = pl.color.y; col[j * 3 + 2] = pl.color.z;
+        rng[j] = pl.range;
+        vec3 d = normalize(pl.dir);
+        dir[j * 3] = d.x; dir[j * 3 + 1] = d.y; dir[j * 3 + 2] = d.z;
+        if (pl.spot) {
+            float half = clampf(pl.angle, 1, 170) * 0.5f * (3.14159265f / 180.0f);
+            spot[j * 2] = std::cos(half);
+            spot[j * 2 + 1] = std::cos(half * 0.8f);
+        } else {
+            spot[j * 2] = -2.0f;
+            spot[j * 2 + 1] = -2.0f;
+        }
+        shs[j] = lamps ? lampSlotOf[order[j]] : -1;
     }
-    glUniform1i(uPointCount, (GLint)pts.size());
-    if (!pts.empty()) {
-        glUniform3fv(uPointPos, (GLsizei)pts.size(), pos);
-        glUniform3fv(uPointColor, (GLsizei)pts.size(), col);
-        glUniform1fv(uPointRange, (GLsizei)pts.size(), rng);
+    glUniform1i(uPointCount, (GLint)order.size());
+    if (!order.empty()) {
+        GLsizei n = (GLsizei)order.size();
+        glUniform3fv(uPointPos, n, pos);
+        glUniform3fv(uPointColor, n, col);
+        glUniform1fv(uPointRange, n, rng);
+        glUniform3fv(uPointDir, n, dir);
+        glUniform2fv(uPointSpot, n, spot);
+        glUniform1iv(uPointShadow, n, shs);
     }
+    shadowPassDone = false;   // the next frame needs its own shadow pass
 }
 
 void Renderer::drawSky() {

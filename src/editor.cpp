@@ -1400,13 +1400,11 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
         }
     }
 
-    // sun shadows
-    if (light.shadows) {
-        renderer.beginShadowPass(cam, light);
-        for (const DrawItem& it : items)
-            if (it.shadow) renderer.shadowMesh(*it.mesh, it.model);
-        renderer.endShadowPass();
-    }
+    // shadows of the sun and the lamps
+    renderer.beginShadowPass(cam, light);
+    for (const DrawItem& it : items)
+        if (it.shadow) renderer.shadowMesh(*it.mesh, it.model);
+    renderer.endShadowPass();
 
     renderer.begin3D(vx, vy, vw, vh, winH, cam, light);
     viewProj = renderer.viewProjection();
@@ -1479,7 +1477,24 @@ void Editor::drawSelection() {
             for (int i = 0; i < 8; ++i)
                 c[i] = m.transformPoint({(i & 1) ? mx.x : mn.x, (i & 2) ? mx.y : mn.y, (i & 4) ? mx.z : mn.z});
             boxLines(lines, c, orange);
-            if (e->kind == Kind::Light) {
+            if (e->kind == Kind::Light && e->spot) {
+                // a spot light: its cone
+                vec3 col = e->color * 0.8f + vec3(0.2f, 0.2f, 0.2f);
+                vec3 d = e->spotDirection();
+                vec3 u0 = std::fabs(d.y) > 0.9f ? vec3(1, 0, 0) : vec3(0, 1, 0);
+                vec3 r = normalize(cross(u0, d)), u = cross(d, r);
+                float half = e->spotAngle * 0.5f * DEG;
+                float len = e->range * std::cos(half), rad = e->range * std::sin(half);
+                vec3 tip = e->pos + d * len;
+                lines.push_back({e->pos, col});
+                lines.push_back({tip, col});
+                for (int i = 0; i < 48; ++i) {
+                    auto pt = [&](int k) { float t = k / 48.0f * 2 * PI; return tip + (r * std::cos(t) + u * std::sin(t)) * rad; };
+                    lines.push_back({pt(i), col});
+                    lines.push_back({pt(i + 1), col});
+                    if (i % 12 == 0) { lines.push_back({e->pos, col}); lines.push_back({pt(i), col}); }
+                }
+            } else if (e->kind == Kind::Light) {
                 // the light's range
                 vec3 col = e->color * 0.8f + vec3(0.2f, 0.2f, 0.2f);
                 for (int a = 0; a < 3; ++a)
@@ -2761,9 +2776,26 @@ void Editor::drawEntityProperties(Entity& e0, float x, float& y, float iw) {
         rowLabel("RANGE");
         if (ui.dragFloat("range", fx, y, fw, rh, e.range, 0.05f, 1)) e.range = clampf(e.range, 0.5f, 200);
         y += rh + p;
+        rowLabel("TYPE");
+        if (ui.button("ltype", fx, y, fw, rh, e.spot ? "SPOT" : "POINT")) {
+            bool to = !e.spot;
+            for (int sid : selection)
+                if (Entity* o = scene.find(sid)) if (o->kind == Kind::Light) o->spot = to;
+        }
+        y += rh + p;
+        if (e.spot) {
+            rowLabel("ANGLE");
+            if (ui.dragFloat("sangle", fx, y, fw, rh, e.spotAngle, 0.3f, 0)) e.spotAngle = clampf(e.spotAngle, 1, 170);
+            y += rh + p;
+            vecRow("ROTATION", "rot", e0.rot, 0.3f, 1, -1e9f);
+        }
+        ui.checkbox("lshadow", x, y, iw, "CASTS SHADOWS", e.lightShadows);
+        y += rh + p;
         ui.checkbox("vis", x, y, iw, "ENABLED", e.visible);
         y += rh + 2 * p;
-        y += wrapText(ui, x, y, iw, "A POINT LIGHT. THE CUBE IS ONLY SHOWN IN THE EDITOR - IN THE GAME YOU SEE JUST ITS LIGHT.", theme::dim) + p;
+        y += wrapText(ui, x, y, iw, e.spot ? "A SPOT LIGHT: A CONE OF LIGHT. IT POINTS DOWN - TURN IT WITH ROTATION. THE CUBE IS ONLY SHOWN IN THE EDITOR."
+                                         : "A POINT LIGHT: IT SHINES IN ALL DIRECTIONS. THE CUBE IS ONLY SHOWN IN THE EDITOR - IN THE GAME YOU SEE JUST ITS LIGHT.", theme::dim) + p;
+        y += wrapText(ui, x, y, iw, "THE 4 CLOSEST LIGHTS WITH CASTS SHADOWS ON HAVE SHADOWS.", theme::dim) + p;
         float bw = (iw - p) / 2;
         if (ui.button("dup", x, y, bw, rh, "DUPLICATE")) duplicateSelected();
         if (ui.button("del", x + bw + p, y, bw, rh, "DELETE", false, &theme::danger)) deleteSelected();
@@ -2903,7 +2935,7 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     float s = ui.s;
     float p = ui.pad();
     float rh = ui.rowH();
-    float labelW = ui.textW("DARKNESS") + 5 * s;
+    float labelW = ui.textW("BOUNCE LIGHT") + 5 * s;
     float fx = x + labelW, fw = iw - labelW;
     Lighting& l = scene.lighting;
     const vec3 axisCol[3] = {theme::axisX, theme::axisY, theme::axisZ};
@@ -2951,10 +2983,14 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     ui.checkbox("disc", x + iw / 2, y, iw / 2, "SUN DISC", l.sunDisc);
     y += rh + p;
     num("DARKNESS", "shs", l.shadowStrength, 0.005f, 2, 0, 1);
+    num("SOFTNESS", "shsoft", l.shadowSoftness, 0.005f, 2, 0, 1);
+    num("CONTACT", "shcon", l.contactShadows, 0.005f, 2, 0, 1);
     sectionRow(ui, x, y, iw, "CAMERA PICTURE");
     num("EXPOSURE", "pexp", l.exposure, 0.005f, 2, 0.05f, 8);
     num("BLOOM", "pbloom", l.bloom, 0.005f, 2, 0, 3);
     num("SOFT CORNERS", "pao", l.ao, 0.005f, 2, 0, 1);
+    num("BOUNCE LIGHT", "pgi", l.bounceLight, 0.005f, 2, 0, 2);
+    num("SUN RAYS", "prays", l.sunRays, 0.005f, 2, 0, 2);
     num("CONTRAST", "pcon", l.contrast, 0.003f, 2, 0.5f, 1.8f);
     num("SATURATION", "psat", l.saturation, 0.003f, 2, 0, 2);
     num("WARMTH", "ptemp", l.temperature, 0.005f, 2, -1, 1);
@@ -2962,7 +2998,7 @@ void Editor::drawLightingProperties(float x, float& y, float iw) {
     ui.checkbox("prefl", x, y, iw, "REFLECTIONS (SMOOTH SURFACES)", l.reflections);
     y += rh + p;
     if (!Renderer::highQuality)
-        y += wrapText(ui, x, y, iw, "GRAPHICS ARE SET TO LOW IN SETTINGS: BLOOM, SOFT CORNERS AND REFLECTIONS ARE OFF.", theme::danger) + p;
+        y += wrapText(ui, x, y, iw, "GRAPHICS ARE SET TO LOW IN SETTINGS: BLOOM, SOFT CORNERS, BOUNCE LIGHT, SUN RAYS, CONTACT SHADOWS AND REFLECTIONS ARE OFF.", theme::danger) + p;
     y += p;
     y += wrapText(ui, x, y, iw, "A PRESET RESETS ALL VALUES. THEN TUNE THEM HERE - THE VIEW UPDATES LIVE.", theme::dim);
 }

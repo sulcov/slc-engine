@@ -95,6 +95,9 @@ struct Entity {
     // lights
     float       brightness = 2.0f;
     float       range = 14.0f;
+    bool        spot = false;         // a spot light (a cone) instead of a point light
+    float       spotAngle = 60.0f;    // width of the cone in degrees
+    bool        lightShadows = true;  // the light casts shadows (the 4 closest lights with it on)
 
     // scripts
     std::string source;               // SLC code
@@ -173,6 +176,7 @@ struct Entity {
     bool isMarker() const { return kind == Kind::Light || kind == Kind::Effect; }   // small cubes, editor only
     void localBounds(vec3& mn, vec3& mx) const;  // object space
     mat4 model() const;
+    vec3 spotDirection() const;   // where a spot light points (down when not rotated)
     AABB bounds() const;   // axis-aligned world bounds, also for rotated objects
 };
 
@@ -190,6 +194,10 @@ struct Lighting {
     float fogDensity = 0.012f;
     bool  shadows = true;
     float shadowStrength = 0.85f;
+    float shadowSoftness = 0.25f;
+    float sunRays = 0.5f;
+    float bounceLight = 0.5f;
+    float contactShadows = 0.6f;
     bool  sunDisc = true;
     // the camera's picture (post-processing)
     float exposure = 1.0f;

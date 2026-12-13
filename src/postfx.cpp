@@ -83,6 +83,65 @@ void main() {
 }
 )";
 
+// light that bounces off nearby surfaces: rays in view space, the color where they hit the screen
+static const char* GI_FS = R"(
+in vec2 vUV;
+uniform sampler2D uDepth;
+uniform sampler2D uNormal;
+uniform sampler2D uColor;
+out vec4 fragColor;
+void main() {
+    vec4 nb = texture(uNormal, vUV);
+    if (dot(nb.xyz, nb.xyz) < 0.01) { fragColor = vec4(0.0); return; }
+    vec3 P = viewPos(uDepth, vUV);
+    vec3 N = normalize(mat3(uView) * (nb.xyz * 2.0 - 1.0));
+    float ang = hash12(gl_FragCoord.xy) * 6.2831853;
+    vec3 rnd = vec3(cos(ang), sin(ang), 0.0);
+    vec3 T = normalize(rnd - N * dot(rnd, N));
+    vec3 B = cross(N, T);
+    float radius = 2.2 * clamp(-P.z * 0.06 + 0.5, 0.5, 3.0);
+    vec3 sum = vec3(0.0);
+    const int COUNT = 12;
+    for (int i = 0; i < COUNT; ++i) {
+        float fi = float(i);
+        float a = (fi + hash12(gl_FragCoord.xy + fi)) / float(COUNT) * 6.2831853 * 2.618;
+        float r = sqrt((fi + 0.5) / float(COUNT));
+        vec3 dir = normalize(T * cos(a) * r + B * sin(a) * r + N * sqrt(max(1.0 - r * r, 0.05)));
+        vec3 sp = P + dir * radius * (0.25 + 0.75 * hash12(gl_FragCoord.yx + fi * 7.0));
+        vec4 c = uProj * vec4(sp, 1.0);
+        if (c.w <= 0.0) continue;
+        vec2 suv = c.xy / c.w * 0.5 + 0.5;
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+        vec4 qn = texture(uNormal, suv);
+        if (dot(qn.xyz, qn.xyz) < 0.01) continue;             // the sky is already in the ambient light
+        vec3 Q = viewPos(uDepth, suv);
+        vec3 D = Q - P;
+        float dist = length(D);
+        if (dist < 0.05 || dist > radius * 1.5) continue;
+        D /= dist;
+        vec3 NQ = normalize(mat3(uView) * (qn.xyz * 2.0 - 1.0));
+        float w = max(dot(N, D), 0.0) * max(dot(NQ, -D), 0.0) / (1.0 + dist * dist * 0.5);
+        vec3 col = texture(uColor, suv).rgb;
+        if (any(isnan(col))) col = vec3(0.0);
+        sum += min(col, vec3(8.0)) * w;
+    }
+    fragColor = vec4(sum / float(COUNT) * 2.0, 1.0);
+}
+)";
+
+static const char* BLUR_RGB_FS = R"(
+in vec2 vUV;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+out vec4 fragColor;
+void main() {
+    vec3 s = vec3(0.0);
+    for (int x = -2; x < 2; ++x)
+        for (int y = -2; y < 2; ++y) s += texture(uSrc, vUV + (vec2(x, y) + 0.5) * uTexel * 1.5).rgb;
+    fragColor = vec4(s / 16.0, 1.0);
+}
+)";
+
 static const char* BLOOM_PRE_FS = R"(
 in vec2 vUV;
 uniform sampler2D uSrc;
@@ -145,6 +204,14 @@ uniform float uTemperature;
 uniform float uVignette;
 uniform int uSSR;
 uniform int uHasBloom;
+uniform sampler2D uGI;
+uniform float uGIAmt;
+uniform float uContact;        // contact shadows (0 = off)
+uniform vec3 uSunView;         // direction to the sun in view space
+uniform vec2 uSunUV;           // the sun on screen
+uniform float uRays;           // sun rays (0 = off)
+uniform vec3 uSunCol;
+uniform float uAspect;
 out vec4 fragColor;
 
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -194,16 +261,72 @@ vec3 reflection(vec3 c, vec4 nb) {
     return mix(c, hc, amount);
 }
 
+// small shadows where things touch: a short ray towards the sun through the depth buffer
+float contactShadow(vec3 P, vec3 N) {
+    float facing = clamp(dot(N, uSunView) * 4.0, 0.0, 1.0);
+    if (facing <= 0.0) return 1.0;
+    float len = 0.12 + -P.z * 0.008;
+    vec3 pos = P + N * 0.01;
+    float j = hash12(gl_FragCoord.xy);
+    const int STEPS = 12;
+    for (int i = 0; i < STEPS; ++i) {
+        vec3 s = pos + uSunView * len * (float(i) + j) / float(STEPS);
+        vec4 cp = uProj * vec4(s, 1.0);
+        vec2 suv = cp.xy / cp.w * 0.5 + 0.5;
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) break;
+        float d = viewPos(uDepth, suv).z - s.z;
+        if (d > 0.005 && d < 0.25) {
+            vec2 e = abs(suv * 2.0 - 1.0);
+            return 1.0 - facing * (1.0 - smoothstep(0.8, 1.0, max(e.x, e.y)));
+        }
+    }
+    return 1.0;
+}
+
+// light shafts: walk towards the sun on screen and count how much sky is visible on the way
+vec3 sunRays() {
+    vec2 delta = uSunUV - vUV;
+    float dist = length(delta * vec2(uAspect, 1.0));
+    float fall = 1.0 - smoothstep(0.0, 1.1, dist);
+    if (fall <= 0.0) return vec3(0.0);
+    const int STEPS = 32;
+    vec2 stepUV = delta / float(STEPS);
+    vec2 uv = vUV + stepUV * hash12(gl_FragCoord.xy);
+    float sum = 0.0, w = 1.0, total = 0.0;
+    for (int i = 0; i < STEPS; ++i) {
+        uv += stepUV;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+        vec4 n = texture(uNormal, uv);
+        sum += (dot(n.xyz, n.xyz) < 0.01 ? 1.0 : 0.0) * w;
+        total += w;
+        w *= 0.97;
+    }
+    if (total <= 0.0) return vec3(0.0);
+    return uSunCol * (sum / total) * fall * fall;
+}
+
 void main() {
     vec3 c = texture(uColor, vUV).rgb;
     if (any(isnan(c))) c = vec3(0.0);
     vec4 nb = texture(uNormal, vUV);
     bool sky = dot(nb.xyz, nb.xyz) < 0.01;
     if (!sky) {
+        if (uGIAmt > 0.0) {
+            // the bounced light takes the color of this surface (roughly: its hue)
+            vec3 hue = clamp(c / max(max(c.r, max(c.g, c.b)), 1e-3), 0.0, 1.0);
+            c += texture(uGI, vUV).rgb * uGIAmt * (0.15 + 0.6 * hue);
+        }
+        if (uContact > 0.0) {
+            vec3 P = viewPos(uDepth, vUV);
+            vec3 N = normalize(mat3(uView) * (nb.xyz * 2.0 - 1.0));
+            float near = 1.0 - smoothstep(12.0, 25.0, -P.z);   // only close up: far away it is just noise
+            if (near > 0.0) c *= mix(1.0, contactShadow(P, N), uContact * 0.75 * near);
+        }
         c *= mix(1.0, texture(uAO, vUV).r, uAOAmt);
         if (uSSR == 1) c = reflection(c, nb);
     }
     if (uHasBloom == 1) c += texture(uBloom, vUV).rgb * uBloomAmt;
+    if (uRays > 0.0) c += sunRays() * uRays;
     c = aces(c * uExposure);
     // white balance: warm (+) or cold (-)
     c *= vec3(1.0 + uTemperature * 0.12, 1.0 + uTemperature * 0.02, 1.0 - uTemperature * 0.12);
@@ -288,7 +411,9 @@ bool Renderer::initPost() {
     upProg = postProgram(UP_FS);
     compositeProg = postProgram(COMPOSITE_FS);
     fxaaProg = postProgram(FXAA_FS);
-    postReady = ssaoProg && blurProg && bloomPreProg && downProg && upProg && compositeProg && fxaaProg;
+    giProg = postProgram(GI_FS);
+    giBlurProg = postProgram(BLUR_RGB_FS);
+    postReady = ssaoProg && blurProg && bloomPreProg && downProg && upProg && compositeProg && fxaaProg && giProg && giBlurProg;
     if (!postReady) std::fprintf(stderr, "Post-processing is not available on this graphics card\n");
     return postReady;
 }
@@ -320,9 +445,9 @@ static GLuint makeFbo(GLuint color, GLuint color2, GLuint depth) {
 }
 
 void Renderer::freePostTargets() {
-    GLuint texs[] = {hdrColor, hdrNormal, hdrDepth, aoTex, aoBlurTex, ldrTex};
+    GLuint texs[] = {hdrColor, hdrNormal, hdrDepth, aoTex, aoBlurTex, ldrTex, giTex, giBlurTex};
     for (GLuint t : texs) if (t) glDeleteTextures(1, &t);
-    GLuint fbos[] = {hdrFbo, aoFbo, aoBlurFbo, ldrFbo};
+    GLuint fbos[] = {hdrFbo, aoFbo, aoBlurFbo, ldrFbo, giFbo, giBlurFbo};
     for (GLuint f : fbos) if (f) glDeleteFramebuffers(1, &f);
     for (int i = 0; i < BLOOM_LEVELS; ++i) {
         if (bloomTex[i]) glDeleteTextures(1, &bloomTex[i]);
@@ -331,6 +456,7 @@ void Renderer::freePostTargets() {
     }
     hdrColor = hdrNormal = hdrDepth = aoTex = aoBlurTex = ldrTex = 0;
     hdrFbo = aoFbo = aoBlurFbo = ldrFbo = 0;
+    giTex = giBlurTex = giFbo = giBlurFbo = 0;
     postW = postH = 0;
 }
 
@@ -349,6 +475,10 @@ bool Renderer::ensurePostTargets(int w, int h) {
     aoFbo = makeFbo(aoTex, 0, 0);
     aoBlurTex = makeTex(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, aw, ah, true);
     aoBlurFbo = makeFbo(aoBlurTex, 0, 0);
+    giTex = makeTex(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, aw, ah, true);
+    giFbo = makeFbo(giTex, 0, 0);
+    giBlurTex = makeTex(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, aw, ah, true);
+    giBlurFbo = makeFbo(giBlurTex, 0, 0);
     int bw = w, bh = h;
     for (int i = 0; i < BLOOM_LEVELS; ++i) {
         bw = std::max(1, bw / 2);
@@ -411,6 +541,19 @@ void Renderer::endScene() {
         uni2f(blurProg, "uTexel", 2.0f / postW, 2.0f / postH);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
+    // bounced light (half size, then blurred)
+    bool gi = light.bounceLight > 0.01f;
+    if (gi) {
+        pass(giFbo, std::max(1, postW / 2), std::max(1, postH / 2), giProg);
+        bindTex(0, hdrDepth); uni1i(giProg, "uDepth", 0);
+        bindTex(1, hdrNormal); uni1i(giProg, "uNormal", 1);
+        bindTex(2, hdrColor); uni1i(giProg, "uColor", 2);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        pass(giBlurFbo, std::max(1, postW / 2), std::max(1, postH / 2), giBlurProg);
+        bindTex(0, giTex); uni1i(giBlurProg, "uSrc", 0);
+        uni2f(giBlurProg, "uTexel", 2.0f / postW, 2.0f / postH);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
     // bloom: the bright parts, made smaller and smaller, then added back up
     bool bloom = light.bloom > 0.01f;
     if (bloom) {
@@ -451,6 +594,35 @@ void Renderer::endScene() {
     uni1f(compositeProg, "uVignette", light.vignette);
     uni1i(compositeProg, "uSSR", light.reflections ? 1 : 0);
     uni1i(compositeProg, "uHasBloom", bloom ? 1 : 0);
+    bindTex(5, gi ? giBlurTex : 0); uni1i(compositeProg, "uGI", 5);
+    uni1f(compositeProg, "uGIAmt", gi ? light.bounceLight : 0.0f);
+    {
+        // the sun in view space and on screen
+        bool sunUp = light.sunDir.y > -0.05f;
+        vec3 sv = normalize(vec3(view.m[0] * light.sunDir.x + view.m[4] * light.sunDir.y + view.m[8] * light.sunDir.z,
+                                 view.m[1] * light.sunDir.x + view.m[5] * light.sunDir.y + view.m[9] * light.sunDir.z,
+                                 view.m[2] * light.sunDir.x + view.m[6] * light.sunDir.y + view.m[10] * light.sunDir.z));
+        glUniform3f(glGetUniformLocation(compositeProg, "uSunView"), sv.x, sv.y, sv.z);
+        uni1f(compositeProg, "uContact", light.shadows && sunUp ? light.contactShadows : 0.0f);
+        // the sun far away in front of the camera: where is it on screen?
+        float clip[4] = {0, 0, 0, 0};
+        float in4[4] = {sv.x * 1000.0f, sv.y * 1000.0f, sv.z * 1000.0f, 1.0f};
+        for (int r = 0; r < 4; ++r)
+            for (int k = 0; k < 4; ++k) clip[r] += proj.m[k * 4 + r] * in4[k];
+        float rays = 0.0f;
+        float su = 0.5f, sv2 = 0.5f;
+        if (sunUp && clip[3] > 0.0f && light.sunRays > 0.01f) {
+            su = clip[0] / clip[3] * 0.5f + 0.5f;
+            sv2 = clip[1] / clip[3] * 0.5f + 0.5f;
+            float off = std::max(std::fabs(su - 0.5f), std::fabs(sv2 - 0.5f));
+            rays = light.sunRays * 0.35f * (1.0f - clampf((off - 0.5f) / 0.8f, 0, 1));
+        }
+        uni2f(compositeProg, "uSunUV", su, sv2);
+        uni1f(compositeProg, "uRays", rays);
+        vec3 sc = light.sunColor;
+        glUniform3f(glGetUniformLocation(compositeProg, "uSunCol"), std::pow(sc.x, 2.2f), std::pow(sc.y, 2.2f), std::pow(sc.z, 2.2f));
+        uni1f(compositeProg, "uAspect", (float)postW / (float)std::max(1, postH));
+    }
     glDrawArrays(GL_TRIANGLES, 0, 3);
     // anti-aliasing, into the window (with the depth, for what is drawn on top)
     glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
@@ -465,7 +637,7 @@ void Renderer::endScene() {
     uni1i(fxaaProg, "uAA", light.antiAliasing ? 1 : 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDepthFunc(GL_LEQUAL);
-    for (int u = 4; u >= 0; --u) bindTex(u, 0);
+    for (int u = 5; u >= 0; --u) bindTex(u, 0);
     // what comes next (lines, the gizmo) is drawn straight into the window
     glEnable(GL_CULL_FACE);
     glUseProgram(meshProg);

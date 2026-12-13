@@ -83,7 +83,7 @@ MeshParts also have **Frozen**, `Velocity` and `Mass`, like Parts.
 
 ## Light
 
-A point light that shines in all directions. In the editor it is a small cube in the light's color. In play mode only the light itself is visible.
+A point light that shines in all directions, or a spot light that shines in a cone. In the editor it is a small cube in the light's color. In play mode only the light itself is visible.
 
 | Property | Panel | File key | Type | Default | Description |
 |---|---|---|---|---|---|
@@ -91,9 +91,14 @@ A point light that shines in all directions. In the editor it is a small cube in
 | `Color` | COLOR | `color` | color | warm white | Light color |
 | `Brightness` | BRIGHTNESS | `brightness` | number 0–50 | 2 | Intensity multiplier |
 | `Range` | RANGE | `range` | number 0.5–200 | 14 | Distance in meters at which the light fades to zero |
+| `Type` | TYPE | `spot` | enum | `Point` | `Point` or `Spot` (a cone) |
+| `Angle` | ANGLE | `spot` | number 1–170 | 60 | Spot lights: width of the cone in degrees |
+| `Rotation` | ROTATION | `rot` | vector (°) | 0, 0, 0 | Spot lights: turns the cone, which points down when not rotated |
+| `Direction` | – | – | vector | – | Scripts only, read-only: where a spot light points |
+| `Shadows` | CASTS SHADOWS | `lightshadows` | bool | true | The light casts shadows (the 4 closest lights with it on) |
 | `Enabled` | ENABLED | `visible` | bool | true | Off = no light (shown dimmed in the Explorer as "(OFF)") |
 
-The 16 lights nearest to the camera are used at a time. Lights don't cast shadows; only the sun does. When a light is selected, three circles show its range.
+The 16 lights nearest to the camera are used at a time. When a point light is selected, three circles show its range; a selected spot light shows its cone. See [Lighting and shadows](lighting.md#lights).
 
 ---
 
@@ -161,6 +166,10 @@ In Properties the values are grouped into the sections PRESET, SUN, AMBIENT, SKY
 | `Saturation` | SATURATION | `lighting picture` (6th) | 1.05 | |
 | `Warmth` | WARMTH | `lighting picture` (7th) | 0 | Color temperature, −1 to 1 |
 | `Vignette` | VIGNETTE | `lighting picture` (8th) | 0.25 | Darker picture edges |
+| `ShadowSoftness` | SOFTNESS | `lighting shadows` (3rd value) | 0.25 | 0 = sharp shadow edges, 1 = very soft |
+| `ContactShadows` | CONTACT | `lighting rays` (3rd value) | 0.6 | Small shadows where things touch |
+| `SunRays` | SUN RAYS | `lighting rays` (1st value) | 0.5 | Light shafts towards the sun |
+| `BounceLight` | BOUNCE LIGHT | `lighting rays` (2nd value) | 0.5 | Light bouncing off surfaces |
 
 See [Lighting and shadows](lighting.md) for the presets and [Graphics](graphics.md#the-camera-picture) for the camera picture.
 

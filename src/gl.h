@@ -108,6 +108,8 @@ typedef ptrdiff_t     GLsizeiptr;
     X(void,            glUniform1i,              (GLint, GLint)) \
     X(void,            glUniform3fv,             (GLint, GLsizei, const GLfloat*)) \
     X(void,            glUniform1fv,             (GLint, GLsizei, const GLfloat*)) \
+    X(void,            glUniform1iv,             (GLint, GLsizei, const GLint*)) \
+    X(void,            glUniform4fv,             (GLint, GLsizei, const GLfloat*)) \
     X(void,            glGenFramebuffers,        (GLsizei, GLuint*)) \
     X(void,            glDeleteFramebuffers,     (GLsizei, const GLuint*)) \
     X(void,            glBindFramebuffer,        (GLenum, GLuint)) \

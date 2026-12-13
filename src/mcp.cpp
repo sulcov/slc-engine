@@ -353,7 +353,7 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
         if (id == WORKSPACE) return {"Gravity"};
         if (id == LIGHTING)
             return {"Preset", "SunHeight", "SunAngle", "SunPower", "SunColor", "Ambient", "SkyTop", "SkyHorizon",
-                    "FogColor", "FogDensity", "Shadows", "ShadowDarkness", "SunDisc", "Exposure", "Bloom", "SoftCorners", "Reflections", "Contrast", "Saturation", "Warmth", "Vignette"};
+                    "FogColor", "FogDensity", "Shadows", "ShadowDarkness", "SunDisc", "Exposure", "Bloom", "SoftCorners", "Reflections", "Contrast", "Saturation", "Warmth", "Vignette", "ShadowSoftness", "ContactShadows", "SunRays", "BounceLight"};
         return {};
     }
     std::vector<std::string> p = {"Name", "ClassName", "Parent"};
@@ -367,7 +367,7 @@ static std::vector<std::string> propNames(const Entity* e, int id) {
             add({"Mesh", "Position", "Rotation", "Size", "Color", "Material", "Roughness", "Metalness", "NormalMap", "Texture", "Solid", "Visible", "Glow", "CastsShadow",
                  "Behavior", "Frozen"});
             break;
-        case Kind::Light: add({"Position", "Color", "Brightness", "Range", "Enabled"}); break;
+        case Kind::Light: add({"Position", "Rotation", "Color", "Brightness", "Range", "Type", "Angle", "Shadows", "Enabled"}); break;
         case Kind::Script: add({"Enabled", "Module"}); break;
         case Kind::Sound: add({"SoundFile", "Volume", "Pitch", "Looped", "Autoplay", "Range", "TimeLength"}); break;
         case Kind::Model: add({"Pivot"}); break;

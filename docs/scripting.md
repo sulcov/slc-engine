@@ -437,6 +437,11 @@ enemy.Parent = game.GameStorage    -- gone from the world, but not destroyed
 | `Color` | color |
 | `Brightness` | number |
 | `Range` | number |
+| `Type` | `"Point"` or `"Spot"` |
+| `Angle` | number (spot: cone width in degrees) |
+| `Rotation` | vector (spot: turns the cone) |
+| `Direction` | vector, read-only (where a spot light points) |
+| `Shadows` | boolean |
 | `Enabled` | boolean |
 
 ### Sound
@@ -497,7 +502,7 @@ gui.Menu.Play.Clicked:Connect(function() gui.Menu.Visible = false end)
 
 ### Lighting
 
-`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`, and the camera picture: `Exposure`, `Bloom`, `SoftCorners`, `Reflections`, `Contrast`, `Saturation`, `Warmth`, `Vignette` (see [Graphics](graphics.md#the-camera-picture)).
+`Preset` (`"Day"`, `"Sunset"`, `"Night"`, `"Fog"`; setting it resets the other values), `SunHeight`, `SunAngle`, `SunPower`, `SunColor`, `Ambient`, `SkyTop`, `SkyHorizon`, `FogColor`, `FogDensity`, `Shadows`, `ShadowDarkness`, `SunDisc`, and the camera picture: `Exposure`, `Bloom`, `SoftCorners`, `Reflections`, `Contrast`, `Saturation`, `Warmth`, `Vignette`, `BounceLight`, `SunRays` (see [Graphics](graphics.md#the-camera-picture)), and `ShadowSoftness`, `ContactShadows`.
 
 ```slc
 game.Lighting.Preset = "Night"

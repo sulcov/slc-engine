@@ -317,6 +317,7 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         lamp.range = 9;
         Entity& cs = sc.add(Kind::Script, Shape::Cube);
         cs.source = "Camera.Mode = \"Fixed\"\nCamera.Position = Vector(0, 3.2, 6.5)\nCamera:LookAt(Vector(0, 1.2, -5))\nCamera.FieldOfView = 62\n";
+        const std::string camSrc = cs.source;
         ed.markSaved();
         auto shoot = [&](const char* name, int preset) {
             applyPreset(sc.lighting, preset);
@@ -332,6 +333,76 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
         Renderer::highQuality = false;
         shoot("g4_day_low", 0);
         Renderer::highQuality = true;
+        {
+            // night lights: a spot light from above and a lamp between pillars, both with shadows
+            sc.makeBaseplate();
+            for (Entity& e : sc.entities) if (e.name == "Baseplate") { applyMaterial(e, 4); e.checker = 0; e.color = {0.5f, 0.5f, 0.5f}; }
+            for (int i = 0; i < 4; ++i)
+                part(Shape::Cube, {-3.0f + i * 2.0f, 1.5f, -6}, {0.5f, 3, 0.5f}, {0.7f, 0.68f, 0.64f}, 3);   // pillars
+            part(Shape::Sphere, {-3.2f, 0.6f, -2.5f}, {1.2f, 1.2f, 1.2f}, {0.85f, 0.2f, 0.2f}, 0);
+            part(Shape::Cube, {-1.4f, 0.5f, -2.8f}, {1, 1, 1}, {0.55f, 0.36f, 0.2f}, 2);
+            part(Shape::Cube, {0, 2.5f, -8}, {12, 5, 0.4f}, {0.62f, 0.30f, 0.22f}, 5);
+            Entity& pl = sc.add(Kind::Light, Shape::Cube);
+            pl.pos = {0, 1.2f, -6.8f};
+            pl.color = {1.0f, 0.6f, 0.3f};
+            pl.brightness = 3;
+            pl.range = 10;
+            Entity& cs2 = sc.add(Kind::Script, Shape::Cube);
+            cs2.source = camSrc;
+            Entity& sp = sc.add(Kind::Light, Shape::Cube);
+            sp.name = "Spot";
+            sp.pos = {-2.5f, 4.5f, -0.5f};
+            sp.spot = true;
+            sp.spotAngle = 50;
+            sp.rot = {25, 0, 0};
+            sp.color = {0.75f, 0.85f, 1.0f};
+            sp.brightness = 3;
+            sp.range = 12;
+            shoot("g7_spot_night", 2);
+            Scene c;
+            c.deserialize(sc.serialize());
+            const Entity* back = nullptr;
+            for (const Entity& e : c.entities) if (e.name == "Spot") back = &e;
+            t.check(back && back->spot && std::fabs(back->spotAngle - 50) < 0.01f && std::fabs(back->rot.x - 25) < 0.01f,
+                    "spot lights are saved with their angle and direction");
+            t.check(std::fabs(sp.spotDirection().y + std::cos(25 * 3.14159265f / 180)) < 0.01f, "a spot light points down, tilted by its rotation");
+            std::vector<std::string> outp, errs;
+            bool ok = ed.runCommand("local l = new(\"Light\")\nl.Type = \"Spot\"\nl.Angle = 30\nl.Shadows = false\nl.Rotation = Vector(0, 0, 90)\n"
+                                    "print(l.Type .. \" \" .. l.Angle)\nprint(l.Direction.X)\n"
+                                    "game.Lighting.SunRays = 1.2\ngame.Lighting.BounceLight = 0.8\ngame.Lighting.ContactShadows = 0.4\ngame.Lighting.ShadowSoftness = 0.7",
+                                    &outp, &errs);
+            bool typed = false, dirOk = false;
+            for (const std::string& o : outp) {
+                if (o.find("Spot 30") != std::string::npos) typed = true;
+                if (o == "1" || o == "-1" || o.find("0.99") != std::string::npos || o.find("1") == 0 || o.find("-1") == 0) dirOk = true;
+            }
+            t.check(ok && typed && dirOk, "scripts make spot lights: Type, Angle, Rotation, Direction");
+            t.check(std::fabs(sc.lighting.sunRays - 1.2f) < 0.001f && std::fabs(sc.lighting.bounceLight - 0.8f) < 0.001f &&
+                    std::fabs(sc.lighting.contactShadows - 0.4f) < 0.001f && std::fabs(sc.lighting.shadowSoftness - 0.7f) < 0.001f,
+                    "scripts set SunRays, BounceLight, ContactShadows and ShadowSoftness");
+            Scene c2;
+            c2.deserialize(sc.serialize());
+            t.check(std::fabs(c2.lighting.sunRays - 1.2f) < 0.001f && std::fabs(c2.lighting.shadowSoftness - 0.7f) < 0.001f &&
+                    std::fabs(c2.lighting.contactShadows - 0.4f) < 0.001f, "the new lighting values are saved");
+        }
+        {
+            // sun rays: low sun behind a row of pillars and a tree-like shape, the camera looking into it
+            sc.makeBaseplate();
+            for (Entity& e : sc.entities) if (e.name == "Baseplate") { applyMaterial(e, 10); e.checker = 0; e.color = {0.42f, 0.62f, 0.32f}; }
+            for (int i = 0; i < 9; ++i)
+                part(Shape::Cube, {-8.0f + i * 2.0f, 3.0f, -10}, {0.6f, 6, 0.6f}, {0.7f, 0.68f, 0.64f}, 3);
+            part(Shape::Cube, {0, 6.3f, -10}, {18, 0.6f, 0.8f}, {0.7f, 0.68f, 0.64f}, 3);
+            part(Shape::Sphere, {-2, 0.8f, -3}, {1.6f, 1.6f, 1.6f}, {0.9f, 0.9f, 0.92f}, 1).roughness = 0.1f;
+            Entity& cs3 = sc.add(Kind::Script, Shape::Cube);
+            cs3.source = "Camera.Mode = \"Fixed\"\nCamera.Position = Vector(0, 1.7, 6)\nCamera:LookAt(Vector(0, 3.2, -20))\nCamera.FieldOfView = 70\n";
+            applyPreset(sc.lighting, 1);
+            sc.lighting.setSunDir({0.05f, 0.22f, -1.0f});
+            t.key(plat::KEY_F5);
+            t.frame(4);
+            t.shot("g8_sun_rays");
+            t.key(plat::KEY_ESC);
+            t.frame(2);
+        }
         sc.makeDefault();
         ed.markSaved();
         t.key(plat::KEY_F5);

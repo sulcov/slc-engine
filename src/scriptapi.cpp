@@ -493,6 +493,10 @@ Value ScriptRuntime::lightingProp(const std::string& n, bool& found) {
     if (n == "Saturation") return Value::number(l.saturation);
     if (n == "Warmth") return Value::number(l.temperature);
     if (n == "Vignette") return Value::number(l.vignette);
+    if (n == "ShadowSoftness") return Value::number(l.shadowSoftness);
+    if (n == "ContactShadows") return Value::number(l.contactShadows);
+    if (n == "SunRays") return Value::number(l.sunRays);
+    if (n == "BounceLight") return Value::number(l.bounceLight);
     found = false;
     return Value();
 }
@@ -525,6 +529,10 @@ bool ScriptRuntime::setLightingProp(Interp& in, const std::string& n, const Valu
     else if (n == "Saturation") l.saturation = (float)num(in, v, n, line);
     else if (n == "Warmth") l.temperature = (float)num(in, v, n, line);
     else if (n == "Vignette") l.vignette = std::max(0.0f, std::min(1.0f, (float)num(in, v, n, line)));
+    else if (n == "ShadowSoftness") l.shadowSoftness = clampf((float)num(in, v, n, line), 0, 1);
+    else if (n == "ContactShadows") l.contactShadows = clampf((float)num(in, v, n, line), 0, 1);
+    else if (n == "SunRays") l.sunRays = clampf((float)num(in, v, n, line), 0, 2);
+    else if (n == "BounceLight") l.bounceLight = clampf((float)num(in, v, n, line), 0, 2);
     else return false;
     return true;
 }
@@ -753,6 +761,11 @@ Value ScriptRuntime::getProp(Interp& in, int id, const std::string& n, int line)
         if (n == "Brightness") return Value::number(e.brightness);
         if (n == "Range") return Value::number(e.range);
         if (n == "Enabled") return Value::boolean(e.visible);
+        if (n == "Rotation") return Value::vector(e.rot);
+        if (n == "Type") return Value::string(e.spot ? "Spot" : "Point");
+        if (n == "Angle") return Value::number(e.spotAngle);
+        if (n == "Shadows") return Value::boolean(e.lightShadows);
+        if (n == "Direction") return Value::vector(e.spotDirection());
     }
     if (e.kind == Kind::Script) {
         if (n == "Enabled") return Value::boolean(e.visible);
@@ -899,6 +912,16 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
         if (n == "Brightness") { e.brightness = (float)num(in, v, n, line); return; }
         if (n == "Range") { e.range = (float)num(in, v, n, line); return; }
         if (n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
+        if (n == "Type") {
+            std::string s = text(in, v, n, line);
+            if (s == "Point") e.spot = false;
+            else if (s == "Spot") e.spot = true;
+            else in.error("Type must be \"Point\" or \"Spot\"", line);
+            return;
+        }
+        if (n == "Rotation") { e.rot = vector(in, v, n, line); return; }
+        if (n == "Angle") { e.spotAngle = clampf((float)num(in, v, n, line), 1, 170); return; }
+        if (n == "Shadows") { e.lightShadows = boolean(in, v, n, line); return; }
     }
     if (e.kind == Kind::Script && n == "Enabled") { e.visible = boolean(in, v, n, line); return; }
     if (e.kind == Kind::Script && n == "Module") { e.module = boolean(in, v, n, line); return; }

@@ -8,6 +8,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.16.0] - 2026-12-13
+
+Light and shadow: soft cascaded sun shadows, lamps and spot lights with shadows, sun rays and bounced light. 🌅
+
+### ✨ Added
+- **Spot lights**: a light's **TYPE** can be POINT or **SPOT**, a cone with an adjustable **ANGLE**. Rotate it to aim it; the editor shows its cone.
+- **Shadows from lights**: every light has **CASTS SHADOWS**, and the 4 closest ones have real shadows. Point lights cast them in all directions.
+- **Sun rays**: beams of light when you look towards the sun past objects (`SunRays`).
+- **Bounce light**: light bounces off surfaces onto others, so a red wall tints the floor next to it (`BounceLight`).
+- **Contact shadows**: small sharp shadows where objects touch (`ContactShadows`).
+- **Shadow softness**: from sharp to cloudy-day soft (`ShadowSoftness`).
+- Scripts: `Light.Type`, `Angle`, `Rotation`, `Direction` and `Shadows`.
+- The Graphics page explains which effects work like ray tracing.
+
+### 🔄 Changed
+- **Sun shadows** are much sharper close to the camera and now reach about 200 m. They use 4 cascades that blend into each other, with soft, noise-free edges.
+- Shadows no longer have "acne" stripes on surfaces facing away from the sun.
+- The Sunset preset has sun rays; the Fog preset has soft shadows.
+
 ## [0.15.1] - 2026-12-13
 
 ### 🐛 Fixed
@@ -391,7 +410,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/sulcov/slc-engine/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/sulcov/slc-engine/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/sulcov/slc-engine/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/sulcov/slc-engine/compare/v0.14.0...v0.14.1

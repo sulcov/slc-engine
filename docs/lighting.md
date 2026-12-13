@@ -36,13 +36,16 @@ Fog blends distant surfaces into the **FOG** color. Make it close to **HORIZON**
 
 ## Shadows
 
-- Only the sun casts shadows, and only when **SHADOWS** is on in Lighting.
+- The sun casts shadows when **SHADOWS** is on in Lighting. Lights cast shadows when their **CASTS SHADOWS** is on.
 - Each Part or MeshPart can opt out with **CASTS SHADOW**. Crystals, the player start and lights don't cast shadows by default.
 - Invisible parts never cast shadows.
-- **DARKNESS** (Shadows section) controls how dark shadows are. Ambient light always remains.
-- Shadows cover about 80 m around the camera and follow it as it moves.
+- **DARKNESS** (Shadows section) controls how dark sun shadows are. Ambient light always remains.
+- **SOFTNESS** goes from sharp edges (0) to very soft ones (1), like a sunny day versus a cloudy one.
+- **CONTACT** adds small sharp shadows where objects touch the ground or each other. They are calculated on the screen, so they only appear close to the camera.
 
-## Point lights
+Sun shadows use 4 cascades: a sharp one close to the camera and bigger ones further away. Together they cover about 200 m in front of the camera and follow it as it moves.
+
+## Lights
 
 Insert one with **LIGHT** in the Insert panel or the context menu. Then set:
 
@@ -51,11 +54,18 @@ Insert one with **LIGHT** in the Insert panel or the context menu. Then set:
 | Color | Warm orange for torches, cold blue for magic or screens |
 | Brightness | 1–3 is a lamp, 5–10 a strong light, 20+ a flash |
 | Range | The light fades smoothly to zero at this distance. Keep it as small as looks right. |
+| Type | **POINT** shines in all directions, like a bulb or a torch. **SPOT** is a cone, like a street lamp, a stage light or a car's headlight. |
+| Angle | Spot lights: the width of the cone in degrees |
+| Rotation | Spot lights: a spot light points down. Rotate it to aim it. When it is selected, the editor shows its cone. |
+| Casts shadows | The light casts shadows from every object that casts shadows |
 | Enabled | Switch a light off without deleting it |
 
-Light fades with distance and is stronger on surfaces that face it.
+Light fades with distance and is stronger on surfaces that face it. The edge of a spot light's cone is soft.
 
-**Limits:** the 16 lights closest to the camera are used. More can exist in the scene, but distant ones are skipped. Lights in GameStorage don't shine.
+**Limits:**
+- the 16 lights closest to the camera are used. More can exist in the scene, but distant ones are skipped;
+- the 4 closest lights with **CASTS SHADOWS** have shadows at the same time. Turn it off for small lights that don't need them;
+- lights in GameStorage don't shine.
 
 ## Recipes
 
