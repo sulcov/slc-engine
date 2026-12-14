@@ -11,6 +11,7 @@
 #include "renderer.h"
 #include <string>
 #include <vector>
+#include <unordered_map>
 
 // services: fixed ids of the top-level containers
 constexpr int NO_PARENT   = 0;    // not in the tree (only while playing, e.g. a fresh Clone() in a script)
@@ -256,6 +257,9 @@ class Scene {
     mutable std::vector<int> idx_;            // id -> position in entities (-1 = none)
     mutable size_t idxSize_ = (size_t)-1;     // entities.size() when idx_ was built
     void rebuildIndex() const;
+    mutable std::unordered_map<int, std::vector<int>> children_;
+    mutable size_t childCount_ = 0;
+    void indexChildren() const;
 public:
     std::vector<Entity> entities;
     Lighting lighting;
@@ -264,12 +268,12 @@ public:
     int nextId = 1;
 
     // creating
-    Entity& add(Kind kind, Shape shape = Shape::Cube, int parent = WORKSPACE);
+    Entity& add(Kind kind, Shape shape = Shape::Cube, int parent = WORKSPACE, bool autoName = true);
     int     duplicate(int id, int parent);   // copies the whole subtree; returns the new root id
     // a quick checksum of everything that is saved: when it doesn't change, the saved text doesn't either
     unsigned long long fingerprint() const;
     int     indexOf(int id) const;          // O(1): a lookup table from id to position, rebuilt when the list changes
-    void    invalidateIndex() const { idxSize_ = (size_t)-1; }
+    void    invalidateIndex() const { idxSize_ = (size_t)-1; childCount_ = 0; children_.clear(); }
     Entity* find(int id);
     const Entity* find(int id) const;
     void    removeTree(int id);              // removes the object and everything inside it
@@ -283,7 +287,9 @@ public:
     int     addCar(const vec3& at, float yawDeg = 0, int parent = WORKSPACE, const vec3& color = {0.75f, 0.1f, 0.1f});
 
     // hierarchy
-    std::vector<int> children(int parent) const;     // in order
+    // Scene order. Use children() for a snapshot if the loop can mutate the hierarchy.
+    const std::vector<int>& childIds(int parent) const;
+    std::vector<int> children(int parent) const { return childIds(parent); }
     void  descendants(int id, std::vector<int>& out) const;
     bool  isAncestor(int ancestor, int id) const;    // is `ancestor` above `id`?
     bool  canParent(int id, int newParent) const;

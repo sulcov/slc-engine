@@ -698,6 +698,11 @@ Interp::Flow Interp::exec(const Node& n, const std::shared_ptr<Env>& env, Value&
     step(n.line);
     switch (n.type) {
         case N::Local: {
+            if (n.names.size() == 1 && n.kids.size() == 1) {
+                Value v = eval(*n.kids[0], env);
+                env->vars[n.names[0]] = std::move(v);
+                return Flow::Normal;
+            }
             std::vector<Value> vals;
             for (const NodeP& e : n.kids) vals.push_back(eval(*e, env));
             for (size_t i = 0; i < n.names.size(); ++i) env->vars[n.names[i]] = i < vals.size() ? vals[i] : Value();
@@ -716,6 +721,10 @@ Interp::Flow Interp::exec(const Node& n, const std::shared_ptr<Env>& env, Value&
         }
         case N::Assign: {
             size_t targets = (size_t)n.num;
+            if (targets == 1 && n.kids.size() == 2) {
+                assign(*n.kids[0], eval(*n.kids[1], env), env);
+                return Flow::Normal;
+            }
             std::vector<Value> vals;
             for (size_t i = targets; i < n.kids.size(); ++i) vals.push_back(eval(*n.kids[i], env));
             for (size_t i = 0; i < targets; ++i) assign(*n.kids[i], i < vals.size() ? vals[i] : Value(), env);
@@ -906,6 +915,7 @@ Value Interp::eval(const Node& n, const std::shared_ptr<Env>& env) {
         case N::Call: {
             Value f = eval(*n.kids[0], env);
             std::vector<Value> args;
+            args.reserve(n.kids.size() - 1);
             for (size_t i = 1; i < n.kids.size(); ++i) args.push_back(eval(*n.kids[i], env));
             if (f.t != Type::Function && f.t != Type::Native) {
                 std::string what = n.kids[0]->type == N::Var ? "'" + n.kids[0]->str + "'" : "this";
@@ -916,6 +926,7 @@ Value Interp::eval(const Node& n, const std::shared_ptr<Env>& env) {
         case N::Method: {
             Value obj = eval(*n.kids[0], env);
             std::vector<Value> args;
+            args.reserve(n.kids.size() - 1);
             for (size_t i = 1; i < n.kids.size(); ++i) args.push_back(eval(*n.kids[i], env));
             return callMethod(obj, n.str, args, n.line);
         }

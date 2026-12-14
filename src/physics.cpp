@@ -402,15 +402,29 @@ struct RBody {
     std::vector<int> shapes; // indices of its world shapes this step
 };
 
+// Source of a static collision shape, stored in the same order as the grid indices.
+struct StaticPart {
+    int id, material;
+    Kind kind;
+    Shape shape;
+    vec3 pos, rot, scale;
+    explicit StaticPart(const Entity& e) : id(e.id), material(e.material), kind(e.kind),
+        shape(e.shape), pos(e.pos), rot(e.rot), scale(e.scale) {}
+    bool matches(const Entity& e) const {
+        auto same = [](vec3 a, vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+        // Mesh bounds can also change when the associated asset is replaced.
+        return kind != Kind::MeshPart && id == e.id && kind == e.kind && shape == e.shape &&
+               material == e.material && same(pos, e.pos) && same(rot, e.rot) && same(scale, e.scale);
+    }
+};
+
 struct World {
     std::map<int, RBody> bodies;
     std::map<int, vec3> impulses;
     std::vector<WShape> shapes;      // the static ones first (kept while the static world doesn't change), then the bodies'
     const Scene* scene = nullptr;
-    // the static world: built again only when something in it changed
-    unsigned long long staticSig = 0;
+    std::vector<StaticPart> staticParts;
     size_t staticCount = 0;
-    bool staticOk = false;
     // a grid over the static shapes, so a body only looks at what is near it
     std::unordered_map<long long, std::vector<int>> cells;
     std::vector<int> bigStatics;     // shapes too big for the grid (the ground)
@@ -426,22 +440,27 @@ static long long cellKey(int x, int y, int z) {
     return ((long long)(x & 0x1FFFFF) << 42) | ((long long)(y & 0x1FFFFF) << 21) | (long long)(z & 0x1FFFFF);
 }
 
-static void buildGrid() {
-    g.cells.clear();
-    g.bigStatics.clear();
-    for (size_t i = 0; i < g.staticCount; ++i) {
-        const AABB& b = g.shapes[i].box;
-        int x0 = (int)std::floor(b.min.x / CELL), x1 = (int)std::floor(b.max.x / CELL);
-        int y0 = (int)std::floor(b.min.y / CELL), y1 = (int)std::floor(b.max.y / CELL);
-        int z0 = (int)std::floor(b.min.z / CELL), z1 = (int)std::floor(b.max.z / CELL);
-        long long n = (long long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
-        if (n > 64) { g.bigStatics.push_back((int)i); continue; }
-        for (int x = x0; x <= x1; ++x)
-            for (int y = y0; y <= y1; ++y)
-                for (int z = z0; z <= z1; ++z) g.cells[cellKey(x, y, z)].push_back((int)i);
-    }
-    g.stamp.assign(g.staticCount, 0);
-    g.stampId = 0;
+// Maintain ascending shape indices so contact order matches a full grid rebuild.
+static void gridShape(int i, bool add) {
+    auto update = [=](std::vector<int>& ids) {
+        auto at = std::lower_bound(ids.begin(), ids.end(), i);
+        if (add) ids.insert(at, i);
+        else if (at != ids.end() && *at == i) ids.erase(at);
+    };
+    const AABB& b = g.shapes[i].box;
+    int x0 = (int)std::floor(b.min.x / CELL), x1 = (int)std::floor(b.max.x / CELL);
+    int y0 = (int)std::floor(b.min.y / CELL), y1 = (int)std::floor(b.max.y / CELL);
+    int z0 = (int)std::floor(b.min.z / CELL), z1 = (int)std::floor(b.max.z / CELL);
+    long long n = (long long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+    if (n > 64) { update(g.bigStatics); return; }
+    for (int x = x0; x <= x1; ++x)
+        for (int y = y0; y <= y1; ++y)
+            for (int z = z0; z <= z1; ++z) {
+                auto key = cellKey(x, y, z);
+                auto& ids = g.cells[key];
+                update(ids);
+                if (ids.empty()) g.cells.erase(key);
+            }
 }
 
 // every static shape whose cell touches the box (each once)
@@ -474,7 +493,11 @@ void reset() {
     g.bodies.clear();
     g.impulses.clear();
     g.shapes.clear();
-    g.staticOk = false;
+    g.staticParts.clear();
+    g.cells.clear();
+    g.bigStatics.clear();
+    g.stamp.clear();
+    g.stampId = 0;
     g.staticCount = 0;
     g.pendingInput.clear();
 }
@@ -540,11 +563,11 @@ static bool isWheelName(const std::string& n) {
 }
 
 static void collectDescendants(const Scene& s, int id, std::vector<const Entity*>& out) {
-    for (const Entity& e : s.entities)
-        if (e.parent == id) {
-            out.push_back(&e);
-            if (e.isGroup()) collectDescendants(s, e.id, out);
-        }
+    for (int child : s.childIds(id)) {
+        const Entity& e = *s.find(child);
+        out.push_back(&e);
+        if (e.isGroup()) collectDescendants(s, child, out);
+    }
 }
 
 static int signatureOf(const Scene& s, const Entity& root) {
@@ -1123,8 +1146,9 @@ void step(Scene& s, float dt, const Body& player) {
         RBody& b = it->second;
         // moved or changed by a script or the editor: start from where it is now
         bool moved = length(e->pos - b.lastPos) > 1e-4f || (e->kind != Kind::Model && length(e->rot - b.lastRot) > 1e-3f);
+        const int signature = signatureOf(s, *e);
         bool teleported = false;
-        if (e->kind == Kind::Model && b.watchId && b.signature == signatureOf(s, *e)) {
+        if (e->kind == Kind::Model && b.watchId && b.signature == signature) {
             // a script moved or turned the parts (PivotTo, Rotation, or each part): the body follows them, keeping its shape
             const Entity* wm = s.find(b.watchId);
             const Member* mm = nullptr;
@@ -1163,7 +1187,7 @@ void step(Scene& s, float dt, const Body& player) {
                 }
             }
         }
-        if (b.signature != signatureOf(s, *e) || (moved && e->kind != Kind::Model)) {
+        if (b.signature != signature || (moved && e->kind != Kind::Model)) {
             vec3 v = b.v, w = b.w;
             bool veh = b.vehicle;
             std::vector<Wheel> wheels = b.wheels;
@@ -1189,32 +1213,29 @@ void step(Scene& s, float dt, const Body& player) {
             if (e.kind == Kind::Part && e.shape == Shape::Spawn) return false;
             return rootOf(s, e) == 0;
         };
-        unsigned long long sig = 1469598103934665603ULL;
-        auto mix = [&](unsigned long long v) { sig ^= v + 0x9e3779b97f4a7c15ULL + (sig << 6) + (sig >> 2); };
-        auto fbits = [](float f) { unsigned u; std::memcpy(&u, &f, 4); return (unsigned long long)u; };
+        g.shapes.resize(g.staticCount); // discard last step's dynamic shapes
+        size_t count = 0;
         for (const Entity& e : s.entities) {
             if (!isStatic(e)) continue;
-            mix((unsigned long long)e.id);
-            mix(fbits(e.pos.x) | fbits(e.pos.y) << 32); mix(fbits(e.pos.z) | fbits(e.rot.x) << 32);
-            mix(fbits(e.rot.y) | fbits(e.rot.z) << 32); mix(fbits(e.scale.x) | fbits(e.scale.y) << 32);
-            mix(fbits(e.scale.z) | (unsigned long long)e.shape << 32 | (unsigned long long)e.material << 40 | (unsigned long long)e.kind << 48);
-        }
-        if (!g.staticOk || sig != g.staticSig || g.shapes.size() < g.staticCount) {
-            g.shapes.clear();
-            for (const Entity& e : s.entities) {
-                if (!isStatic(e)) continue;
-                WShape w;
-                w.body = -1;
-                placeShape(w, e, fromEuler(e.rot), e.pos);
-                g.shapes.push_back(std::move(w));
+            const size_t i = count++;
+            if (i < g.staticCount) {
+                if (g.staticParts[i].matches(e)) continue;
+                gridShape((int)i, false);
+                g.staticParts[i] = StaticPart(e);
+            } else {
+                g.staticParts.emplace_back(e);
+                g.shapes.emplace_back();
             }
-            g.staticCount = g.shapes.size();
-            g.staticSig = sig;
-            g.staticOk = true;
-            buildGrid();
-        } else {
-            g.shapes.resize(g.staticCount);
+            placeShape(g.shapes[i], e, fromEuler(e.rot), e.pos);
+            gridShape((int)i, true);
         }
+        for (size_t i = count; i < g.staticCount; ++i) {
+            gridShape((int)i, false);
+            g.staticParts.pop_back();
+        }
+        g.staticCount = count;
+        g.shapes.resize(count);
+        g.stamp.resize(count, 0);
     }
     for (size_t bi = 0; bi < order.size(); ++bi) {
         RBody& b = *order[bi];
@@ -1326,7 +1347,10 @@ void step(Scene& s, float dt, const Body& player) {
         }
     }
     // a sleeping body with nothing under it falls
-    for (RBody* b : order) if (b->asleep && !b->touched) b->asleep = false;
+    for (RBody* b : order) if (b->asleep && !b->touched) {
+        b->asleep = false;
+        b->sleepTime = 0; // gravity resumes next step; do not immediately sleep again
+    }
 
     // --- solve
     // sleeping bodies hold still like the ground for the ones that touch them

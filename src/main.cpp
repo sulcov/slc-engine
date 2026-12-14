@@ -21,6 +21,7 @@
 #include "vfx.h"
 #include "datasave.h"
 #include "mcpstatus.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -258,6 +259,34 @@ static void writeTestAssets(const std::string& dir) {
 static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
     std::setvbuf(stdout, nullptr, _IOLBF, 1024);
     Tester t{ed, dir, w, h, {}, 0, 0, 0, nullptr};
+    {
+        Scene sc;
+        int group = sc.add(Kind::Model).id;
+        int leaf = sc.add(Kind::Part, Shape::Cube, group).id;
+        t.check(sc.children(group) == std::vector<int>{leaf}, "index includes new child");
+        sc.setParent(leaf, GAMESTORAGE);
+        t.check(sc.children(group).empty() && !sc.find(leaf)->live, "index follows last child into storage");
+        sc.setParent(leaf, group);
+        int copy = sc.duplicate(group, WORKSPACE);
+        sc.removeTree(group);
+        t.check(sc.children(WORKSPACE) == std::vector<int>{copy} && sc.children(copy).size() == 1 &&
+                !sc.find(leaf), "removing a subtree preserves the other indexed children");
+        Timeline tl;
+        int label = sc.add(Kind::TextLabel, Shape::Cube, GUI_SERVICE).id;
+        tl.record(sc, {}, 0, 0, 0, 0.1f);
+        sc.find(label)->text = "changed";
+        sc.find(copy)->pos.x = 2;
+        tl.record(sc, {}, 0, 0, 0, 0.1f);
+        sc.removeTree(copy);
+        sc.find(label)->text.clear();
+        tl.record(sc, {}, 0, 0, 0, 0.1f);
+        Scene out;
+        tl.rebuild(1, sc, out);
+        t.check(tl.frame(0).objs.empty() && out.find(copy) && out.find(copy)->pos.x == 2 &&
+                out.find(label)->text == "changed", "rewind restores changed objects in scene order");
+        tl.rebuild(2, sc, out);
+        t.check(!out.find(copy) && out.find(label)->text.empty(), "rewind handles deletion and restored text");
+    }
     auto rect = [&](const std::string& id, UI::Rect& r) {
         bool ok = ed.uiState().rectOf(id, r);
         if (!ok) std::printf("  (no widget %s)\n", id.c_str());
@@ -302,6 +331,26 @@ static int runTest(Editor& ed, App& app, const std::string& dir, int w, int h) {
             for (int i = 0; i < (int)(seconds / H); ++i) physics::step(sc, H, none);
         };
         auto upOf = [&](const Entity& e) { float m[9]; physics::eulerToMatrix(e.rot, m); return vec3(m[3], m[4], m[5]); };
+        {
+            // Move a static platform into a different grid cell, then remove it.
+            Scene sc;
+            int floor = sc.add(Kind::Part).id;
+            sc.find(floor)->scale = {6, 1, 6};
+            sc.find(floor)->pos = {-32, -0.5f, 0};
+            Entity& box = sc.add(Kind::Part);
+            box.pos = {32, 3, 0};
+            box.frozen = false;
+            int id = box.id;
+            physics::reset();
+            run(sc, 0.1f);
+            sc.find(floor)->pos.x = 32;
+            run(sc, 3);
+            t.check(std::fabs(sc.find(id)->pos.y - 0.5f) < 0.05f, "a moved platform enters its new grid cell");
+            sc.removeTree(floor);
+            run(sc, 1);
+            t.check(sc.find(id)->pos.y < -1, "removing the platform clears cached contacts");
+            physics::reset();
+        }
         {
             // Euler angles survive the trip through a rotation matrix
             bool ok = true;
@@ -2523,17 +2572,24 @@ static int runBench(Editor& ed, const std::string& file, int w, int h) {
     std::printf("bench: %zu objects, %dx%d\n", ed.scene.entities.size(), w, h);
     plat::Input in{};
     auto run = [&](const char* what, int frames) {
-        double t0 = plat::timeSeconds();
+        std::vector<double> samples;
+        samples.reserve(frames);
+        double t0 = plat::timeSeconds(), prev = t0;
         for (int i = 0; i < frames; ++i) {
             plat::Input dummy;
             plat::pollEvents(dummy);
             if (ed.playing) in.down[plat::KEY_W] = (i / 60) % 2 == 0;
             ed.frame(in, 1.0f / 60.0f, w, h);
             plat::swapBuffers();
+            double next = plat::timeSeconds();
+            samples.push_back(1000 * (next - prev));
+            prev = next;
             std::memset(in.pressed, 0, sizeof(in.pressed));
         }
         glFinish();
         double ms = (plat::timeSeconds() - t0) * 1000.0 / frames;
+        std::sort(samples.begin(), samples.end());
+        std::printf("median %.2f p95 %.2f max %.2f ", samples[frames / 2], samples[frames * 95 / 100], samples.back());
         std::printf("  %-8s %7.2f ms/frame (%5.1f fps) |", what, ms, 1000.0 / ms);
         for (int s = 1; s < prof::COUNT; ++s) if (prof::average(s) > 0.005) std::printf(" %s %.2f", prof::name(s), prof::average(s));
         std::printf(" | draws %d\n", prof::drawCalls());
@@ -2551,6 +2607,7 @@ static int runBench(Editor& ed, const std::string& file, int w, int h) {
     ed.startPlay();
     run("play", 60);
     run("play", 120);
+    for (const auto& l : ed.outputLines()) if (l.error) std::fprintf(stderr, "Script error: %s\n", l.text.c_str());
     if (const char* shot = std::getenv("SLC_BENCH_SHOT")) {
         // a picture of the game, to check how it looks (with the F3 numbers)
         plat::Input dummy;

@@ -412,7 +412,7 @@ public:
     std::string sceneText() const;     // the scene as saved (objects at rest while animating)
     const std::string& currentText(bool fresh = false) const;   // sceneText(), remembered until the scene changes
     mutable std::string textCache, backupCache;
-    mutable unsigned long long textCacheFp = 0, backupCacheFp = 0;
+    mutable unsigned long long textCacheFp = 0;
     mutable bool textCacheOk = false, backupCacheOk = false;
     mutable unsigned long long fpValue = 0, fpFrame = ~0ULL;
     unsigned long long frameNo = 0;

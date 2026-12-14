@@ -231,8 +231,18 @@ void Entity::localBounds(vec3& mn, vec3& mx) const {
 }
 
 mat4 Entity::model() const {
-    return mat4::translate(pos) * mat4::rotateY(-rot.y * DEG) * mat4::rotateX(rot.x * DEG) *
-           mat4::rotateZ(rot.z * DEG) * mat4::scale(scale);
+    // T * Ry * Rx * Rz * S. Most scenery needs only yaw and translation.
+    mat4 m = mat4::identity();
+    if (rot.y != 0) m = mat4::rotateY(-rot.y * DEG);
+    if (rot.x != 0) m = m * mat4::rotateX(rot.x * DEG);
+    if (rot.z != 0) m = m * mat4::rotateZ(rot.z * DEG);
+    for (int i = 0; i < 3; ++i) {
+        m.m[i] *= scale.x;
+        m.m[4+i] *= scale.y;
+        m.m[8+i] *= scale.z;
+    }
+    m.m[12] = pos.x; m.m[13] = pos.y; m.m[14] = pos.z;
+    return m;
 }
 
 vec3 Entity::spotDirection() const {
@@ -246,6 +256,14 @@ AABB Entity::bounds() const {
     localBounds(lmin, lmax);
     if (rot.x == 0 && rot.y == 0 && rot.z == 0) return {pos + lmin * scale, pos + lmax * scale};
     mat4 m = model();
+    if (kind != Kind::MeshPart) {
+        // Unit primitives are centred. Project their three half axes onto each world axis.
+        auto half = [&](int i) {
+            return 0.5f * (std::fabs(m.m[i]) + std::fabs(m.m[4+i]) + std::fabs(m.m[8+i]));
+        };
+        vec3 h{half(0), half(1), half(2)};
+        return {pos - h, pos + h};
+    }
     AABB b{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
     for (int i = 0; i < 8; ++i) {
         vec3 c{(i & 1) ? lmax.x : lmin.x, (i & 2) ? lmax.y : lmin.y, (i & 4) ? lmax.z : lmin.z};
@@ -330,7 +348,7 @@ void applyEffectPreset(Entity& e, int p) {
     }
 }
 
-Entity& Scene::add(Kind kind, Shape shape, int parent) {
+Entity& Scene::add(Kind kind, Shape shape, int parent, bool autoName) {
     Entity e;
     e.id = nextId++;
     e.kind = kind;
@@ -437,7 +455,7 @@ Entity& Scene::add(Kind kind, Shape shape, int parent) {
     }
     // "CUBE" -> "Cube"
     for (size_t i = 1; i < base.size(); ++i) base[i] = (char)std::tolower((unsigned char)base[i]);
-    e.name = uniqueName(base);
+    if (autoName) e.name = uniqueName(base);
     int root = rootService(e.parent);
     e.live = root == WORKSPACE || root == GUI_SERVICE;
     entities.push_back(e);
@@ -461,8 +479,9 @@ int Scene::duplicate(int id, int parent) {
     int newId = e.id;
     std::vector<int> kids = children(id);
     entities.push_back(e);
+    int root = rootService(parent);
+    entities.back().live = root == WORKSPACE || root == GUI_SERVICE;
     for (int k : kids) duplicate(k, newId);
-    refresh();
     return newId;
 }
 
@@ -512,10 +531,26 @@ const Entity* Scene::find(int id) const {
 void Scene::removeTree(int id) {
     std::vector<int> ids{id};
     descendants(id, ids);
-    for (int d : ids) {
-        int i = indexOf(d);
-        if (i >= 0) { entities.erase(entities.begin() + i); invalidateIndex(); }
+    // Compact once even when deleting a model with many children.
+    if (ids.size() == 1) {
+        int i = indexOf(id);
+        if (i < 0) return;
+        entities.erase(entities.begin() + i);
+    } else {
+        std::vector<bool> removed(entities.size());
+        for (int d : ids) {
+            int i = indexOf(d);
+            if (i >= 0) removed[i] = true;
+        }
+        size_t dst = 0;
+        for (size_t i = 0; i < entities.size(); ++i) {
+            if (removed[i]) continue;
+            if (dst != i) entities[dst] = std::move(entities[i]);
+            ++dst;
+        }
+        entities.resize(dst);
     }
+    invalidateIndex();
 }
 
 void Scene::clear() {
@@ -528,19 +563,27 @@ void Scene::clear() {
     nextId = 1;
 }
 
-std::vector<int> Scene::children(int parent) const {
-    std::vector<int> out;
-    for (const Entity& e : entities)
-        if (e.parent == parent) out.push_back(e.id);
-    return out;
+// Appending objects extends the index. Erases and reordering invalidate it.
+void Scene::indexChildren() const {
+    if (childCount_ > entities.size()) { children_.clear(); childCount_ = 0; }
+    while (childCount_ < entities.size()) {
+        const auto& e = entities[childCount_++];
+        children_[e.parent].push_back(e.id);
+    }
+}
+
+const std::vector<int>& Scene::childIds(int parent) const {
+    if (childCount_ != entities.size()) indexChildren();
+    static const std::vector<int> empty;
+    auto it = children_.find(parent);
+    return it == children_.end() ? empty : it->second;
 }
 
 void Scene::descendants(int id, std::vector<int>& out) const {
-    for (const Entity& e : entities)
-        if (e.parent == id) {
-            out.push_back(e.id);
-            descendants(e.id, out);
-        }
+    for (int child : childIds(id)) {
+        out.push_back(child);
+        descendants(child, out);
+    }
 }
 
 bool Scene::isAncestor(int ancestor, int id) const {
@@ -575,6 +618,16 @@ bool Scene::canParent(int id, int newParent) const {
 bool Scene::setParent(int id, int newParent) {
     if (!canParent(id, newParent)) return false;
     int i = indexOf(id);
+    // Scripts usually parent a freshly appended leaf. It is already last.
+    if ((size_t)i + 1 == entities.size() && childIds(id).empty()) {
+        Entity& leaf = entities.back();
+        children_.at(leaf.parent).pop_back();
+        children_[newParent].push_back(id);
+        leaf.parent = newParent;
+        int root = rootService(newParent);
+        leaf.live = root == WORKSPACE || root == GUI_SERVICE;
+        return true;
+    }
     Entity e = entities[i];
     e.parent = newParent;
     entities.erase(entities.begin() + i);
