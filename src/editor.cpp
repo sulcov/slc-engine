@@ -2,6 +2,7 @@
 #include "profiler.h"
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <iomanip>
 #include <sstream>
 #include "settingsui.h"
@@ -480,8 +481,8 @@ const std::string& Editor::currentText(bool fresh) const {
 
 bool Editor::dirty() const {
     if (playing) {
-        unsigned long long fp = playBackup.fingerprint();
-        if (!backupCacheOk || fp != backupCacheFp) { backupCache = playBackup.serialize(); backupCacheFp = fp; backupCacheOk = true; }
+        // The title bar asks every frame. Only applying live code edits the backup.
+        if (!backupCacheOk) { backupCache = playBackup.serialize(); backupCacheOk = true; }
         return backupCache != savedState;
     }
     return currentText() != savedState;
@@ -732,8 +733,11 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
     if (claudeFlash > 0) claudeFlash -= dt;
     if (keepOffer && !playing) { keepTimer -= dt; if (keepTimer <= 0) keepOffer = false; }
 
-    scene.refresh();
-    layoutGui();
+    // Play updates lay out the GUI before input and refresh the scene after scripts.
+    if (!playing || rewinding) {
+        scene.refresh();
+        layoutGui();
+    }
     if (!playing) updateCamAnim(dt);
     if (hasProject && !playing && collapsed != collapsedSaved) saveCollapsed();   // folded groups are remembered
     if (playing && rewinding) rewindUpdate(in, dt);
@@ -770,7 +774,7 @@ void Editor::frame(const plat::Input& input, float dt, int w, int h) {
             joinError = mp.error();
         }
     }
-    scene.refresh();
+    if (!playing) scene.refresh();
     if (!playing) vfx::update(scene, dt, false);   // live preview of effects in the editor
     if (!playing && !modal) {
         diskCheck += dt;
@@ -1461,6 +1465,7 @@ void Editor::drawScene(const Camera& cam, const Light& light, bool editorView) {
     // collect what to draw
     std::optional<prof::Scope> collectScope(std::in_place, prof::Collect);
     std::vector<DrawItem> items;
+    items.reserve(scene.entities.size());
     if (playing && !rewinding && mp.active()) {
         // the other players: a body, a head and a visor that shows where they look
         for (const net::PlayerInfo& o : mp.others()) {
@@ -2280,25 +2285,18 @@ void Editor::drawExplorer(const plat::Input& in, float x0, float y0, float w, fl
 
     // visible rows
     rows.clear();
-    // who is inside what: built once per frame (asking the scene for every row is slow in big scenes)
-    std::unordered_map<int, std::vector<int>> kidsOf;
-    kidsOf.reserve(scene.entities.size());
-    for (const Entity& e : scene.entities) kidsOf[e.parent].push_back(e.id);
     struct Walk {
         Editor* ed;
-        std::unordered_map<int, std::vector<int>>* kidsOf;
         void kids(int parent, int depth) {
-            auto it = kidsOf->find(parent);
-            if (it == kidsOf->end()) return;
-            for (int c : it->second) {
-                bool has = kidsOf->count(c) > 0;
+            for (int c : ed->scene.childIds(parent)) {
+                bool has = !ed->scene.childIds(c).empty();
                 ed->rows.push_back({c, depth, has});
                 if (has && !ed->collapsed.count(c)) kids(c, depth + 1);
             }
         }
-    } walk{this, &kidsOf};
+    } walk{this};
     for (int svc : {WORKSPACE, LIGHTING, GAMESTORAGE, GUI_SERVICE}) {
-        bool has = kidsOf.count(svc) > 0;
+        bool has = !scene.childIds(svc).empty();
         rows.push_back({svc, 0, has});
         if (has && !collapsed.count(svc)) walk.kids(svc, 1);
     }
@@ -3656,6 +3654,7 @@ void Editor::startPlay(bool here) {
     dataSave.open(gameName(), keepSaves);
     dataSaveFlush = 0;
     playBackup = scene;
+    backupCacheOk = false;
     playing = true;
     gemsTotal = gemsTaken = 0;
     won = false;
@@ -4146,8 +4145,16 @@ void Editor::playUpdate(const plat::Input& in, float dt) {
     // scripts: Touched events for parts the player just started touching, then timers and game.Update
     lookDir = playCam.forward();
     std::vector<int> now;
-    for (const Entity& e : scene.entities)
-        if (e.live && e.isGeometry() && !e.collected && e.bounds().overlaps(grow)) now.push_back(e.id);
+    for (const Entity& e : scene.entities) {
+        if (!e.live || !e.isGeometry() || e.collected) continue;
+        // A rotated unit part cannot extend farther than the sum of its half axes.
+        if (e.kind == Kind::Part) {
+            float extent = (std::fabs(e.scale.x) + std::fabs(e.scale.y) + std::fabs(e.scale.z)) * 0.501f;
+            if (e.pos.x - extent > grow.max.x || e.pos.x + extent < grow.min.x ||
+                e.pos.z - extent > grow.max.z || e.pos.z + extent < grow.min.z) continue;
+        }
+        if (e.bounds().overlaps(grow)) now.push_back(e.id);
+    }
     std::vector<int> fresh;
     for (int id : now)
         if (std::find(touching.begin(), touching.end(), id) == touching.end()) fresh.push_back(id);
@@ -4521,8 +4528,19 @@ void Editor::drawRewindHud(const plat::Input& in) {
     ui.end();
 }
 
+// Resolve each animation track once, not once for every entity in the scene.
+static std::unordered_set<int> animatedIds(const Scene& scene) {
+    std::unordered_set<int> ids;
+    for (const Entity& e : scene.entities) {
+        if (e.kind != Kind::Animation) continue;
+        for (const AnimTrack& tr : e.tracks) ids.insert(anim::targetOf(scene, e, tr.target));
+    }
+    return ids;
+}
+
 // the play-only state is removed; animated objects (spin, bob) go back to how they are in the editor
 void Editor::cleanAfterTest(Scene& s, const Scene& editorVersion) const {
+    const auto animated = animatedIds(editorVersion);
     std::vector<int> loose;
     for (const Entity& e : s.entities)
         if (e.parent == NO_PARENT) loose.push_back(e.id);
@@ -4537,7 +4555,7 @@ void Editor::cleanAfterTest(Scene& s, const Scene& editorVersion) const {
         e.animTime = 0;
         e.animRest.clear();
         if (e.behavior == Behavior::Rotate || e.behavior == Behavior::Bob || e.behavior == Behavior::Collect ||
-            anim::animates(editorVersion, e.id)) {
+            animated.count(e.id)) {
             if (const Entity* o = editorVersion.find(e.id)) { e.pos = o->pos; e.rot = o->rot; e.scale = o->scale; }
         }
     }
@@ -4556,11 +4574,12 @@ static bool differs(const Entity& a, const Entity& b, bool animated) {
 }
 
 int Editor::countTestChanges(const Scene& before, const Scene& after) const {
+    const auto animated = animatedIds(before);
     int n = 0;
     for (const Entity& e : after.entities) {
         if (e.parent == NO_PARENT) continue;
         const Entity* o = before.find(e.id);
-        if (!o || differs(e, *o, anim::animates(before, e.id))) ++n;
+        if (!o || differs(e, *o, animated.count(e.id) != 0)) ++n;
     }
     for (const Entity& o : before.entities)
         if (!after.find(o.id)) ++n;
@@ -4581,6 +4600,7 @@ void Editor::copyFromTest(const Scene& from, const std::vector<int>& ids) {
             keep.asleep = false;
             if (Entity* dst = scene.find(id)) {
                 if (!scene.find(keep.parent) && !isService(keep.parent)) keep.parent = dst->parent;
+                if (dst->parent != keep.parent) scene.invalidateIndex();
                 *dst = keep;
             }
         }
@@ -4675,7 +4695,7 @@ bool Editor::applyLiveCode() {
     }
     e->source = src;
     // the new code stays after the test, too
-    if (Entity* b = playBackup.find(e->id)) b->source = src;
+    if (Entity* b = playBackup.find(e->id)) { b->source = src; backupCacheOk = false; }
     addOutput("--- " + e->name + " reloaded ---", false);
     scripts.reloadScript(e->id, src);
     return true;
@@ -5596,12 +5616,12 @@ int Editor::vehicleNear() const {
     float bestD = 3.2f;
     for (const Entity& e : scene.entities) {
         if (!e.live || !e.vehicle) continue;
-        // the nearest of its parts
-        for (const Entity& p : scene.entities) {
+        // Only this vehicle's parts can affect its distance.
+        std::vector<int> parts;
+        scene.descendants(e.id, parts);
+        for (int id : parts) {
+            const Entity& p = *scene.find(id);
             if (!p.isGeometry() || !p.live) continue;
-            bool inside = false;
-            for (const Entity* q = scene.find(p.parent); q; q = scene.find(q->parent)) if (q->id == e.id) { inside = true; break; }
-            if (!inside) continue;
             AABB b = p.bounds();
             vec3 cl{clampf(c.x, b.min.x, b.max.x), clampf(c.y, b.min.y, b.max.y), clampf(c.z, b.min.z, b.max.z)};
             float d = length(c - cl);

@@ -7,12 +7,28 @@ bool Player::moveAxis(const Scene& s, int axis, float amount) {
     vec3 np = pos;
     (&np.x)[axis] += amount;
     if (!s.collides(boxAt(np))) { pos = np; return false; }
+    // Resolve the contact against just the parts along this axis sweep. Nothing
+    // in the scene moves between the ten bisection probes.
+    AABB sweep = boxAt(pos);
+    const AABB end = boxAt(np);
+    if (amount < 0) (&sweep.min.x)[axis] = (&end.min.x)[axis];
+    else (&sweep.max.x)[axis] = (&end.max.x)[axis];
+    std::vector<AABB> candidates;
+    for (const Entity& e : s.entities) {
+        if (!e.live || !e.isGeometry() || !e.solid || e.collected) continue;
+        if (e.kind == Kind::Part && (e.shape == Shape::Spawn || e.shape == Shape::Ramp)) continue;
+        AABB bounds = e.bounds();
+        if (bounds.overlaps(sweep)) candidates.push_back(bounds);
+    }
     float lo = 0.0f, hi = 1.0f;
     for (int i = 0; i < 10; ++i) {
         float mid = (lo + hi) * 0.5f;
         vec3 tp = pos;
         (&tp.x)[axis] += amount * mid;
-        if (s.collides(boxAt(tp))) hi = mid; else lo = mid;
+        const AABB probe = boxAt(tp);
+        bool hit = false;
+        for (const AABB& b : candidates) if (b.overlaps(probe)) { hit = true; break; }
+        if (hit) hi = mid; else lo = mid;
     }
     (&pos.x)[axis] += amount * lo;
     return true;

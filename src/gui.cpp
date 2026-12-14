@@ -45,7 +45,7 @@ static Rect intersect(const Rect& a, const Rect& b) {
 
 static void place(const Scene& s, int parent, const Rect& area, const Xf& parentXf, const Rect& clip, bool clipped, Layout& out) {
     std::vector<int> kids;
-    for (int id : s.children(parent)) {
+    for (int id : s.childIds(parent)) {
         const Entity* e = s.find(id);
         if (e && e->isGui() && e->visible) kids.push_back(id);
     }
@@ -89,7 +89,7 @@ static void place(const Scene& s, int parent, const Rect& area, const Xf& parent
         place(s, id, area2, n.xf, inner, innerClipped, out);
         // how tall the content is
         float bottom = 0;
-        for (int c : s.children(id)) {
+        for (int c : s.childIds(id)) {
             auto it = out.rects.find(c);
             if (it != out.rects.end()) bottom = std::max(bottom, it->second.y + it->second.h - area2.y);
         }

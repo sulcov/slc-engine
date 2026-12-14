@@ -242,7 +242,9 @@ float lampShadow(int slot, vec3 d, vec3 n) {
     return sum / 5.0;
 }
 
-// the texture coordinates used for box mapping: the face that points most along the normal
+)"
+// Split the shader literal for MSVC's per-literal length limit.
+R"(// the texture coordinates used for box mapping: the face that points most along the normal
 vec2 boxUV(out float w) {
     vec3 a = abs(normalize(vObjNormal));
     vec3 p = vObjPos * uTexScale;

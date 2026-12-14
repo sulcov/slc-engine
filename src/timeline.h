@@ -21,7 +21,8 @@ struct TLObj {
 
 struct TLFrame {
     float time = 0;              // seconds since the test started
-    std::vector<TLObj> objs;
+    std::vector<int> ids;        // all objects present, in scene order
+    std::vector<TLObj> objs;     // only objects differing from their first observation
     vec3 playerPos;
     float yaw = 0, pitch = 0;
     Lighting lighting;

@@ -430,12 +430,11 @@ void ScriptRuntime::installGlobals(Interp& in, int scriptId) {
                        Kind::TextButton, Kind::TextBox, Kind::ImageLabel, Kind::Effect, Kind::Animation})
             if (cls == classOf(c)) k = c;
         if (k == Kind::Count) in.error("new() can create " + std::string(classes) + ", not '" + cls + "'", line);
-        Entity& e = ctx.scene->add(k, Shape::Cube, NO_PARENT);
+        Entity& e = ctx.scene->add(k, Shape::Cube, NO_PARENT, false);
         e.name = cls;
         int id = e.id;
         if (a.size() > 1 && a[1].t == Type::Object) setProp(in, id, "Parent", a[1], line);
         prepareNew(id);
-        ctx.scene->refresh();
         return Value::object(id);
     }));
 }
@@ -467,12 +466,12 @@ Entity* ScriptRuntime::entity(Interp& in, int id, int line) {
 }
 
 Value ScriptRuntime::childByName(int parent, const std::string& name, bool recursive) {
-    for (int c : ctx.scene->children(parent)) {
+    for (int c : ctx.scene->childIds(parent)) {
         const Entity* e = ctx.scene->find(c);
         if (e && e->name == name) return Value::object(c);
     }
     if (recursive)
-        for (int c : ctx.scene->children(parent)) {
+        for (int c : ctx.scene->childIds(parent)) {
             Value v = childByName(c, name, true);
             if (!v.isNil()) return v;
         }
@@ -921,7 +920,8 @@ void ScriptRuntime::setProp(Interp& in, int id, const std::string& n, const Valu
             if (t && (t->kind == Kind::Script || t->kind == Kind::Sound)) in.error("a " + std::string(classOf(t->kind)) + " can't hold objects", line);
             in.error("an object can't be put inside itself", line);
         }
-        if (e.kind == Kind::Sound && !e.live) sounds::stop(e);
+        Entity* moved = ctx.scene->find(id);
+        if (moved->kind == Kind::Sound && !moved->live) sounds::stop(*moved);
         return;
     }
     bool part = e.isGeometry();
@@ -1355,7 +1355,6 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
         int copy = ctx.scene->duplicate(id, NO_PARENT);
         if (!copy) return Value();
         prepareNew(copy);
-        ctx.scene->refresh();
         return Value::object(copy);
     }
     if (m == "Destroy") {
@@ -1367,7 +1366,6 @@ Value ScriptRuntime::callMethod(Interp& in, int id, const std::string& m, std::v
         for (Conn& c : conns)
             if (std::find(all.begin(), all.end(), c.owner) != all.end()) c.alive = false;
         ctx.scene->removeTree(id);
-        ctx.scene->refresh();
         return Value();
     }
     if (e.kind == Kind::Effect) {
