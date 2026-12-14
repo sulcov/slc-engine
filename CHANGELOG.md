@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Nothing yet.
 
+## [0.21.1] - 2026-12-14
+
+### Changed
+- Large maps run faster. The Explorer, GUI, scripts and vehicles now use an index to find children and descendants.
+- Physics updates only the static collision shapes that changed. Walking into a wall takes fewer collision checks.
+- Rewind uses less memory on large maps by storing changes relative to the first recorded state of each object.
+- The editor spends less time checking for changes while testing and when returning from a test.
+- `--bench` reports median, 95th percentile and maximum frame times, plus script errors.
+
+### Fixed
+- Resting objects fall again when the platform underneath them is removed.
+
 ## [0.21.0] - 2026-12-14
 
 Fixes and gaps found while building games with the MCP tools. 🔧
@@ -542,7 +554,8 @@ First version of SLC Engine. 🎉
 - **Standalone game mode**: `SLCEngine.exe --play map.slc` runs a scene without the editor.
 - **Automatic build** of `SLCEngine.exe` on GitHub Actions.
 
-[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/sulcov/slc-engine/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/sulcov/slc-engine/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/sulcov/slc-engine/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/sulcov/slc-engine/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/sulcov/slc-engine/compare/v0.18.2...v0.19.0
